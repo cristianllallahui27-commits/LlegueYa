@@ -203,3 +203,9 @@ export function precioPlan(plan) {
   const periodo = { 30: 'mes', 31: 'mes', 365: 'año', 366: 'año' }[plan.duracion_dias] || `${plan.duracion_dias} días`;
   return `${simbolo} ${n.toFixed(2).replace(/\.00$/, '')} / ${periodo}`;
 }
+
+// Solo se pintan como enlace direcciones http(s) o rutas internas «#/»; cualquier otro esquema (javascript:, data:…) se descarta.
+export function hrefSeguro(url) {
+  const u = String(url ?? '').trim();
+  return /^https?:\/\/[^\s]+$/i.test(u) || /^#\/[^\s]*$/.test(u) ? u : null;
+}

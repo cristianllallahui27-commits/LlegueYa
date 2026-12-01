@@ -474,6 +474,14 @@ def test_candado_de_origen_e_ip_real(monkeypatch):
     assert ip_cliente(Peticion({'cf-connecting-ip': '190.12.1.9'})) == '190.12.1.9'
     monkeypatch.setenv('BORDE_CLAVE', '')
     assert ip_cliente(Peticion({'cf-connecting-ip': '190.12.1.9'})) == '10.0.0.1'   # sin candado no se confía
+    # X-LlegueYa-IP solo cuenta con la firma del borde válida
+    monkeypatch.setenv('BORDE_CLAVE', 'clave-de-prueba')
+    firmada = {'x-llegueya-borde': 'clave-de-prueba', 'x-llegueya-ip': '190.12.1.9', 'cf-connecting-ip': '104.1.1.1'}
+    assert ip_cliente(Peticion(firmada)) == '190.12.1.9'
+    assert ip_cliente(Peticion({**firmada, 'x-llegueya-borde': 'otra'})) == '104.1.1.1'   # firma falsa: se ignora
+    assert ip_cliente(Peticion({'x-llegueya-ip': '1.2.3.4'})) == '10.0.0.1'
+    monkeypatch.setenv('BORDE_CLAVE', '')
+    assert ip_cliente(Peticion({'x-llegueya-borde': '', 'x-llegueya-ip': '1.2.3.4'})) == '10.0.0.1'   # sin clave no se confía
     sin_cliente = Peticion({}); sin_cliente.client = None
     assert ip_cliente(sin_cliente) == 'desconocido'
 

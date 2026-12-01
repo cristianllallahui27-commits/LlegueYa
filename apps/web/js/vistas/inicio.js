@@ -3,7 +3,7 @@ import { botonWhatsapp } from './negocio.js';
 import { avatar, error, foto, iconoTipo, insigniaConfianza, postViajero, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
-import { TIPOS } from '../util.js';
+import { TIPOS, hrefSeguro } from '../util.js';
 import { ordenarPorInteres } from '../preferencias.js';
 
 function historias(destinos) {
@@ -58,7 +58,7 @@ function patrocinado(a) {
         a.contacto ? el('span', { class: 'nota' }, `Contacto: ${a.contacto}`) : null,
         a.lat !== null && a.lat !== undefined
           ? el('a', { class: 'enlace-suave', href: `https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lon}`, target: '_blank', rel: 'noopener' }, 'Cómo llegar') : null,
-        a.enlace ? el('a', { class: 'enlace-suave', href: a.enlace, target: '_blank', rel: 'noopener sponsored' }, 'Ver más') : null)));
+        hrefSeguro(a.enlace) ? el('a', { class: 'enlace-suave', href: hrefSeguro(a.enlace), target: '_blank', rel: 'noopener sponsored' }, 'Ver más') : null)));
 }
 
 function compositor() {

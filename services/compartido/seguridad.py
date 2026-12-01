@@ -29,10 +29,20 @@ def clave_borde() -> str:
     return os.getenv('BORDE_CLAVE', '')
 
 
+def borde_valido(request: Request) -> bool:
+    """True si la petición trae la cabecera firmada del Worker (comparación en tiempo constante)."""
+    clave = clave_borde()
+    return bool(clave) and hmac.compare_digest(request.headers.get('x-llegueya-borde', ''), clave)
+
+
 def ip_cliente(request: Request) -> str:
     """IP del visitante. Detrás del Worker, la conexión llega desde Cloudflare y la IP
     real viene en CF-Connecting-IP; solo se confía en ella si el candado de origen está
     activo, porque entonces nadie puede llegar al backend saltándose Cloudflare."""
+    if borde_valido(request) and request.headers.get('x-llegueya-ip'):
+        # El Worker copia aquí la IP real: en la subpetición Worker->backend, CF-Connecting-IP
+        # llega como la IP del propio Worker (onrender.com también pasa por Cloudflare).
+        return request.headers['x-llegueya-ip'][:64]
     if clave_borde() and request.headers.get('cf-connecting-ip'):
         return request.headers['cf-connecting-ip'][:64]
     return request.client.host if request.client else 'desconocido'

@@ -2,62 +2,70 @@
 
 [Índice](README.md) · [Anterior](08-seguridad.md) · [Siguiente](10-trazabilidad-y-validacion.md)
 
-## 9.1 Topología de referencia
+> **Estado:** este capítulo se actualizó en el Sprint 3 con el despliegue implementado (§9.1 a §9.6). La topología propuesta originalmente (Nginx, siete procesos, RabbitMQ, Storage) se conserva en §9.7 como evolución prevista. Documentación del sprint: [Sprint 3](../08-sprint3/README.md).
 
-WEB se publica como activos estáticos en el origen Nginx del alojamiento elegido. Cloudflare gestiona el borde del dominio y proxy HTTPS. Nginx enruta a siete procesos API separados ejecutados con Docker. Supabase gestionado aporta PostgreSQL, Auth y Storage. Gemini y el proveedor de teselas son externos. El servidor/plan de alojamiento de Docker sigue pendiente de presupuesto y operación, sin presuponer que Cloudflare aloje automáticamente todos los contenedores.
+## 9.1 Topología implementada
 
-[Vista de despliegue canónica](../../modelo-c4/Despliegue-e-infraestructura.md). La distribución física no cambia la propiedad por esquema ni la regla de dependencia interior.
+El navegador entra por un **Worker de Cloudflare** (`llegueya-borde`, en `*.workers.dev`) que sirve `apps/web` como activos estáticos y reenvía `/api/*` con una cabecera firmada (`X-LlegueYa-Borde`, más `X-LlegueYa-IP` con la IP real) al **backend Docker en Render** (servicio `llegueya-api`, plan free, región Virginia): un gateway FastAPI que ejecuta los siete servicios en un solo proceso. Los datos y la autenticación están en **Supabase** (PostgreSQL por *Session pooler* y Auth con correo, código y Google). **Google Gemini** es externo y opcional: solo redacta, y únicamente desde el backend. El proveedor de teselas es externo y lo consulta el navegador.
 
-## 9.2 Servicios y redes de Compose
+[Vista de despliegue canónica](../../modelo-c4/Despliegue-e-infraestructura.md). La distribución física no cambia la propiedad por esquema ni la regla de dependencia interior. Arquitectura as-built y decisiones: [Sprint 3, Doc. 1](../08-sprint3/01-arquitectura-implementada.md).
 
-| Unidad | Red/volumen y exposición |
+## 9.2 Unidades de despliegue y configuración
+
+| Unidad | Proveedor y exposición |
 |---|---|
-| web-gateway | Único punto de acceso del origen; puertos HTTPS/publicación controlados. |
-| identidad, catalogo, comunidad, eventos, publicidad, recomendaciones, asistente | Red privada de aplicaciones; puertos no expuestos al Internet. Cuenta de ejecución sin root y filesystem de solo lectura cuando sea posible. |
-| broker | Red interna; volumen durable, usuarios/vhosts de alcance mínimo y consola no pública. |
-| ejecutores E/P | Parte del despliegue de su servicio; coordinación por tareas/leases persistidos. No cron de una sola memoria de proceso. |
-| Supabase gestionado | Conexiones TLS y pools acotados por servicio; no se crea otro PostgreSQL incompatible con el esquema de producción. |
+| Worker `llegueya-borde` | Cloudflare Workers; único punto público. Solo `/api/*` y `/__borde/*` ejecutan código; lo demás son activos estáticos. Config: `infra/cloudflare/borde/wrangler.jsonc` |
+| `llegueya-api` | Render Web Service Docker. Escucha en el puerto de `PORT`; usuario sin root; *healthcheck* `/api/v1/health`. Rechaza con 403 las peticiones a `/api/*` sin la cabecera firmada del Worker (candado de origen, `BORDE_CLAVE`). Config: `Dockerfile`, `render.yaml` |
+| PostgreSQL y Auth | Supabase. El backend usa los logins `llegueya_catalogo` y `llegueya_comunidad`, que hacen `set local role svc_*`; nunca `postgres` ni `service_role` |
+| Gemini | Google AI, API REST `generateContent`; clave solo en el entorno del backend |
+| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) |
+| Local con contenedores | `compose.yaml`: aplicación más PostgreSQL 16 con volumen y *healthcheck*, mismas imágenes que producción |
 
-Para desarrollo, se permite Supabase local con su herramienta oficial y datos ficticios, o un proyecto de pruebas separado; nunca compartir base productiva para pruebas. Docker reduce diferencias de entorno y no elimina errores, fallos de red o necesidad de restauración. No se incluye Compose ejecutable ni código de aplicación en esta entrega de diseño.
+Los secretos se inyectan al iniciar (variables de Render, secretos de Wrangler, *secrets* de GitHub), no al construir la imagen; `.env.example` y `env.docker.ejemplo` son inventarios vacíos. Tabla completa de variables y su origen: [Sprint 3, Doc. 3](../08-sprint3/03-configuracion.md). Imagen: `python:3.12-slim`; la fijación de versiones por *digest* sigue pendiente (DP05).
 
-Cada imagen fijará versión y digest tras validación, usuario de ejecución y healthcheck. No se usarán etiquetas `latest` para una liberación. Los secretos se montan al iniciar, no al construir. Un archivo `.env.example` vacío sirve de inventario, no constituye configuración lista para producción.
+Para desarrollo se usa el repositorio en memoria o Docker Compose con datos ficticios; no se comparte la base productiva con pruebas. Docker reduce diferencias de entorno y no elimina errores, fallos de red ni la necesidad de restauración.
 
-## 9.3 Cloudflare y almacenamiento de imágenes
+## 9.3 Cloudflare, caché y almacenamiento de imágenes
 
-| Tipo de tráfico | Política |
+| Tipo de tráfico | Política implementada |
 |---|---|
-| HTML/CSS/JS públicos versionados | Caché explícita para activos con hash y actualización controlada del HTML. |
-| Derivados públicos aprobados | Cacheables con clave versionada y mecanismo de purga al retirar. |
-| API, perfil, sesiones, conversaciones y métricas privadas | Bypass de caché compartida y cabeceras privadas. |
-| Galería/evidencia | Servicio dueño valida acceso y transmite desde Storage privado. No CDN pública. |
-| Teselas | Petición directa al proveedor permitido respetando atribución, Referer y caché. No proxy masivo de teselas en Cloudflare. |
+| HTML/CSS/JS públicos | Activos estáticos del Worker, servidos desde Cloudflare sin tocar el backend |
+| Lecturas públicas del catálogo (`/api/v1/catalogo/lugares`, `/mapa`, `/destinos`) | Cacheables en el borde solo sin sesión y si el backend declara `Cache-Control` público. En `*.workers.dev` la Cache API del Worker no actúa; solo lo haría con dominio propio |
+| API privada, sesiones, perfil y asistente | Sin caché compartida: `Cache-Control: no-store` por defecto |
+| Fotos subidas | Disco del contenedor (efímero en Render free). El almacén de objetos con CDN para derivados públicos queda como evolución |
+| Teselas | Petición directa del navegador al proveedor permitido, con atribución; no se hace *proxy* masivo |
 
-Las reglas WAF y de abuso disponibles dependen del plan. Se probará que no bloqueen autenticación ni carga válida. El TLS entre navegador/borde y borde/origen debe verificarse; no basta cifrar solo el primer tramo. La protección del origen y los tokens de purga se administran aparte del código.
+TLS cubre navegador-Worker, Worker-Render, Render-Supabase y Render-Gemini. La CSP fija `connect-src 'self'`: el navegador no habla con terceros salvo teselas e imágenes permitidas y las redirecciones OAuth.
 
-## 9.4 Presupuestos operativos propuestos
+## 9.4 Presupuestos operativos
 
-| Operación | Valor inicial para validar |
+| Operación | Valor |
 |---|---|
-| API de consulta normal | Timeout interno 3 s por dependencia y presupuesto total acotado; meta p95 <=2 s en escenario de carga acordado. |
-| Generación Gemini | Timeout 15 s; límite de contexto configurable y respuesta alternativa si falla. |
-| Carga de foto/evidencia | Límites del capítulo 05; nunca registrar binario o credencial en logs. |
-| Pool PostgreSQL | Límite explícito por servicio según capacidad del proyecto; comprobar suma de pools antes de producción. |
-| Ejecución de tareas | Lease propuesto 60 s con renovación y recuperación al expirar. |
-| Caché pública | Purga/revocación con meta de propagación <=60 s por validar; privados se autorizan en cada entrega. |
-| Disponibilidad | Medir por capacidad de negocio; un fallo de Gemini no cuenta como caída de tarjetas independientes. |
+| API de consulta normal | Meta p95 ≤ 2 s en el escenario de carga acordado (medida en [Sprint 2](../07-sprint2/07-validacion-atributos-calidad.md) contra el servidor de pruebas, no contra el plan gratuito de producción) |
+| Generación Gemini | Tiempo de espera corto y respuesta alternativa por reglas si falla; tope por usuario y por día |
+| Carga de foto/evidencia | Límites del capítulo 05; nunca registrar binario o credencial en logs |
+| Pool PostgreSQL | Conexión por *Session pooler* de Supabase; comprobar el límite del plan antes de aumentar tráfico |
+| Disponibilidad | Medir por capacidad de negocio; un fallo de Gemini no cuenta como caída del asistente porque responde con reglas |
+| Arranque en frío | Render free se duerme tras unos 15 minutos sin tráfico y la primera petición tarda cerca de 1 minuto |
 
-Estos valores son metas de diseño, no garantías ni mediciones. El dimensionamiento de CPU/RAM, almacenamiento, cuota IA y ancho de banda requiere prueba representativa y presupuesto real.
+Los valores de esta tabla son metas o límites de configuración, no garantías. El dimensionamiento real requiere prueba representativa en un plan de pago.
 
 ## 9.5 Observabilidad y recuperación
 
-Cada petición genera `request_id` y correlación entre servicios. Logs estructurados con servicio, operación, duración, error tipado y versión, evitando PII y secretos. Métricas: latencia por API, errores, pool de conexiones, outbox pendiente, retraso/duplicados de consumidores, tareas vencidas, cargas huérfanas y respuestas IA rechazadas. Alertas dirigidas a operación, sin enviar credenciales o conversaciones completas.
+Implementado: *healthchecks* (`/api/v1/health` y `/__borde/salud`, este último público y sin detalle), registro de peticiones del Worker (`observability` activado), registros del servicio en Render y mensajes de error genéricos sin credenciales ni contenido de conversaciones. Pendiente: `request_id` y correlación entre servicios, métricas y alertas.
 
-El respaldo cubre PostgreSQL y binarios Storage por separado: no se presupone que una copia de la base contenga los archivos. Exportaciones cifradas fuera del repositorio, inventario de objetos y prueba de restauración en entorno aislado. RPO propuesto inicial 24 h y RTO 8 h para piloto, sujetos a aceptación de negocio y capacidad contratada. Los mecanismos específicos de backups/PITR dependen del plan elegido y no se afirman habilitados.
+Los respaldos de PostgreSQL dependen del plan de Supabase y **no se afirma** ninguna copia ni restauración verificada. Las fotos subidas no tienen respaldo: viven en disco efímero. RPO 24 h y RTO 8 h siguen siendo metas propuestas para un piloto y deben validarse con un ensayo de restauración documentado después de ejecutarlo.
 
-Al restaurar, conciliar outbox/inbox, archivos y versiones para no reenviar avisos duplicados ni reactivar campañas vencidas. La fecha actual y elegibilidad se revalidan; restaurar un estado antiguo no concede nuevos beneficios. Documentar ensayos y resultados solo después de ejecutarlos.
+Un reinicio o redespliegue del backend borra el estado en memoria (sesiones, eventos, negocios, recomendaciones) y las fotos subidas; las personas deben volver a iniciar sesión.
 
-## 9.6 Liberación y evolución
+## 9.6 Liberación, reversión y verificación
 
-Secuencia: revisión de contratos y seguridad, pruebas con dobles, integración por servicio, prueba de permisos de datos, imagen fijada, migración compatible, despliegue gradual y comprobación de salud. El rollback de aplicación requiere compatibilidad del esquema; no se elimina una columna como primer paso. Un incidente revoca accesos afectados y mantiene trazabilidad sin publicar secretos.
+Secuencia implementada: *push* o *pull request* en GitHub → Actions ejecuta pytest con PostgreSQL, cobertura por servicio, contrato OpenAPI, Jest, Playwright, k6 (perfil humo) y construcción de la imagen con Compose → en `main`, si todo pasa, Render redespliega solo (`autoDeployTrigger: checksPass`) y el job `desplegar` publica el Worker con `wrangler`. Detalle: [Sprint 3, Doc. 4](../08-sprint3/04-integracion-y-despliegue.md).
 
-La evolución inicial prioriza identidad/perfil, catálogo/movilidad/mapa y lectura social; después calendario, publicidad y planificación asistida, conservando los contratos. Cada entrega puede implementarse de forma incremental sin afirmar que la documentación ya implementó la plataforma.
+- **Reversión:** en Render, redesplegar una versión anterior desde el panel; en Cloudflare, `wrangler rollback`. El *rollback* de aplicación exige compatibilidad del esquema: no se elimina una columna como primer paso.
+- **Verificación posterior:** `/api/v1/health` en Render y por el Worker, `/__borde/salud`, 403 en `/api/*` directo a Render y flujo de inicio de sesión.
+- **Incidente:** se revocan los accesos afectados (rotación de `BORDE_CLAVE`, claves de Supabase o de Gemini) manteniendo trazabilidad y sin publicar secretos.
+
+## 9.7 Evolución prevista (propuesta original, no implementada)
+
+La propuesta del Sprint 1 sigue siendo el objetivo de crecimiento: Nginx como entrada API y publicación de la web en el origen; siete procesos independientes con Docker y réplicas; mensajería durable (RabbitMQ) con ejecutores de tareas persistidas en Eventos y Publicidad (lease propuesto de 60 s); Supabase Storage con derivados públicos tras CDN y evidencia privada servida por la API dueña; WAF y reglas de abuso según plan; `request_id`, métricas y alertas; respaldo de base y archivos por separado con restauración ensayada y conciliación de *outbox/inbox*. Antes de cada paso se revisan contratos, permisos de datos y compatibilidad del esquema. La evolución inicial priorizó identidad, catálogo, mapa y lectura social; después calendario, publicidad y planificación asistida, conservando los contratos.

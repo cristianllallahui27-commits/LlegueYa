@@ -1,0 +1,45 @@
+# Blueprint de Render: backend de LlegueYa (gateway FastAPI, un solo servicio Docker).
+# Guía paso a paso: docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md
+# Las variables con «sync: false» NO llevan valor aquí: Render las pide en el panel al crear el Blueprint.
+services:
+  - type: web
+    name: llegueya-api
+    runtime: docker
+    plan: free
+    region: virginia            # EE. UU. este: la región de Render más cercana a Perú
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: checksPass   # redespliega en main cuando pasa el CI (no usar además DEPLOY_HOOK_URL)
+    envVars:
+      # URL pública https del Worker de Cloudflare (workers.dev), sin barra final.
+      - key: APP_ORIGIN
+        sync: false
+      # Secreto compartido con el Worker (wrangler secret put BORDE_CLAVE). Mismo valor en ambos.
+      - key: BORDE_CLAVE
+        sync: false
+      - key: SUPABASE_PROJECT_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_GOOGLE_ACTIVO
+        sync: false
+      - key: ADMIN_CORREOS
+        sync: false
+      # Cadenas de conexión PostgreSQL de Supabase (Session pooler) con los logins llegueya_catalogo y llegueya_comunidad
+      # (se crean con supabase/manual/crear-logins-servicios.sql; el backend hace «set local role svc_*»).
+      - key: DB_CATALOGO_DSN
+        sync: false
+      - key: DB_COMUNIDAD_DSN
+        sync: false
+      - key: COMUNIDAD_AUTOPUBLICAR
+        value: "false"
+      # Asistente Willaq Uma
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: ASISTENTE_CACHE_TTL
+        value: "600"
+      - key: ASISTENTE_GEMINI_DIARIO
+        value: "500"

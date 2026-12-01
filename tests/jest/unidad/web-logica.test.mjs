@@ -170,3 +170,13 @@ test('precioPlan muestra moneda y periodo del plan', () => {
   assert.equal(precioPlan({ precio: '59', moneda: 'USD', duracion_dias: 365 }), 'US$ 59 / año');
   assert.equal(precioPlan({ precio: '12.50', moneda: 'PEN', duracion_dias: 90 }), 'S/ 12.50 / 90 días');
 });
+
+test('hrefSeguro solo deja pasar http(s) y rutas internas', async () => {
+  const { hrefSeguro } = await import('../../../apps/web/js/util.js');
+  assert.equal(hrefSeguro('https://es.wikipedia.org/wiki/Wari'), 'https://es.wikipedia.org/wiki/Wari');
+  assert.equal(hrefSeguro('http://ejemplo.pe'), 'http://ejemplo.pe');
+  assert.equal(hrefSeguro('#/servicios'), '#/servicios');
+  for (const malo of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<b>', 'vbscript:x', '//evil.com', '/ruta', 'https://a b', '', null, undefined]) {
+    assert.equal(hrefSeguro(malo), null, String(malo));
+  }
+});

@@ -340,6 +340,7 @@ textarea { resize: vertical; }
 .burbuja .enlaces a { font-size: .82rem; font-weight: 600; background: var(--verde-suave); padding: 5px 10px; border-radius: 999px; text-decoration: none; }
 .burbuja .fuente { font-size: .76rem; color: var(--texto-2); }
 .burbuja .dato-general { font-size: .76rem; color: #7a5a06; }
+.burbuja .marca-ia { font-size: .7rem; color: var(--texto-2); margin: .3rem 0 0; }
 .willaq-sugerencias { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 0; background: var(--marfil); }
 .willaq-sugerencias .chip { white-space: nowrap; font-size: .82rem; padding: 6px 11px; }
 .willaq-form { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--piedra); }

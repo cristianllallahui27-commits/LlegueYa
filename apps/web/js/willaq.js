@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, estado, pedirAcceso } from './estado.js';
-import { colocarPanel, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
+import { colocarPanel, hrefSeguro, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
 
 const CLAVE_POSICION = 'ly_willaq_posicion';
 const CLAVE_REGISTRO = 'ly_willaq_registro';
@@ -59,6 +59,16 @@ function tarjetaPlan(plan) {
       el('button', { class: 'boton boton-borde', type: 'button', onclick: () => preguntar('Arma otro plan con más naturaleza') }, 'Pedir otro')));
 }
 
+// Las fuentes vienen de datos: solo se enlazan si el esquema es seguro; si no, se muestra el nombre sin enlace.
+function fuentes(lista) {
+  if (!lista || !lista.length) return null;
+  return el('p', { class: 'fuente' }, 'Fuente: ', lista.map(f => {
+    const href = hrefSeguro(f.url);
+    if (!href) return el('span', {}, f.nombre);
+    return el('a', { href, ...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, f.nombre);
+  }));
+}
+
 function respuesta(r) {
   mensaje('bot',
     r.parrafos.map(p => el('p', {}, p)),
@@ -68,7 +78,8 @@ function respuesta(r) {
     r.eventos.length ? el('div', { class: 'enlaces' }, el('a', { href: '#/calendario' }, 'Ver calendario')) : null,
     r.requiere_sesion ? el('p', {}, el('button', { class: 'boton boton-texto', type: 'button', onclick: () => pedirAcceso('Inicia sesión para que Willaq Uma te dé la ficha completa.') }, 'Iniciar sesión')) : null,
     r.dato_general ? el('p', { class: 'dato-general' }, 'Dato general: todavía no está publicado en LlegueYa.') : null,
-    r.fuentes.length ? el('p', { class: 'fuente' }, 'Fuente: ', r.fuentes.map(f => el('a', { href: f.url, ...(f.url.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {}) }, f.nombre))) : null);
+    fuentes(r.fuentes),
+    r.redactado_con_ia ? el('p', { class: 'marca-ia' }, 'Redactado con IA') : null);
   sugerencias(r.sugerencias);
 }
 

@@ -91,11 +91,11 @@ Y en Supabase → Authentication → URL Configuration: Site URL con el dominio 
 ```bash
 curl -sI https://<dominio>/api/v1/catalogo/lugares | grep -iE "x-cache-borde|x-llegueya-backend|cache-control"
 # 1.ª vez: X-Cache-Borde: MISS · 2.ª vez: HIT
-curl -s https://<dominio>/__borde/salud        # {"origenes":2,"caidos":[]}
+curl -s https://<dominio>/__borde/salud        # {"estado":"ok"}  (o "degradado")
 curl -s -o /dev/null -w "%{http_code}\n" https://llegueya-api-1.onrender.com/api/v1/catalogo/destinos   # 403: candado activo
 ```
 
-Para mostrar el failover: apaga un backend, recarga la web varias veces y mira `/__borde/salud` (aparece en `caidos`) y la cabecera `X-LlegueYa-Backend`.
+Para mostrar el failover: apaga un backend, recarga la web varias veces y mira `/__borde/salud` (pasa a `"degradado"`) y la cabecera `X-LlegueYa-Backend`.
 
 ## 7. Pruebas del borde
 

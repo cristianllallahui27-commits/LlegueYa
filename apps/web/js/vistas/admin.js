@@ -5,7 +5,7 @@ import { avatar, carruselNegocio, error, foto, iconoTipo, vacio } from '../compo
 import { confirmar, pedirTexto } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
-import { TIPOS, precioPlan, precioSoles, rangoFechas, tiempoRelativo } from '../util.js';
+import { TIPOS, hrefSeguro, precioPlan, precioSoles, rangoFechas, tiempoRelativo } from '../util.js';
 import { extrasNegocio } from './negocio.js';
 import { selectorUbicacion } from './mapa.js';
 
@@ -435,7 +435,7 @@ function tarjetaSolicitud(s, recargar) {
     carruselNegocio(s.fotos, s.negocio),
     el('p', {}, s.descripcion),
     extrasNegocio(s),
-    el('p', { class: 'nota' }, `Contacto: ${s.contacto}`, s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', s.enlace ? [' · ', el('a', { href: s.enlace, target: '_blank', rel: 'noopener' }, s.enlace)] : null),
+    el('p', { class: 'nota' }, `Contacto: ${s.contacto}`, s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', hrefSeguro(s.enlace) ? [' · ', el('a', { href: hrefSeguro(s.enlace), target: '_blank', rel: 'noopener' }, s.enlace)] : null),
     el('p', { class: 'nota' }, `Plan ${s.plan.nivel_nombre}: ${s.plan.nombre} (${precioPlan(s.plan)}) · ${pago}`),
     s.motivo ? el('p', { class: 'nota' }, `Motivo: ${s.motivo}`) : null,
     el('h3', { class: 'subtitulo' }, 'Requisitos verificados por LlegueYa'), requisitos, acciones);

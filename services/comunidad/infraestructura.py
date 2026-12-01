@@ -28,7 +28,7 @@ class RepositorioMemoria:
         return p if p and p.visible_para(viewer) else None
 
     def publicaciones(self, viewer, desde, limite, lugar=None, autor=None, con_foto=False):
-        items = [p for p in self.pubs.values() if p.visible_para(viewer)
+        items = [p for p in list(self.pubs.values()) if p.visible_para(viewer)
                  and (lugar is None or p.lugar_slug == lugar) and (autor is None or p.autor.id == autor)
                  and (not con_foto or p.foto_id)]
         items.sort(key=lambda p: p.creado_en, reverse=True)

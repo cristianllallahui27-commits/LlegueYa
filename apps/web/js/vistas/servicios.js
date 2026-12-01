@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { error, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
-import { enlaceComoLlegar, precioSoles } from '../util.js';
+import { enlaceComoLlegar, hrefSeguro, precioSoles } from '../util.js';
 import { crearMapa, marcarNegocio } from './mapa.js';
 import { botonWhatsapp, extrasNegocio, galeria } from './negocio.js';
 
@@ -23,7 +23,7 @@ function contacto(n) {
   if (!n.whatsapp && !n.contacto) return null;
   return el('p', { class: 'negocio-contacto' }, botonWhatsapp(n.whatsapp, n.negocio),
     n.contacto ? [el('strong', {}, ' Teléfono: '), n.contacto] : null,
-    n.enlace ? [' · ', el('a', { href: n.enlace, target: '_blank', rel: 'noopener noreferrer' }, 'Página del negocio')] : null);
+    hrefSeguro(n.enlace) ? [' · ', el('a', { href: hrefSeguro(n.enlace), target: '_blank', rel: 'noopener noreferrer' }, 'Página del negocio')] : null);
 }
 
 export function fichaNegocio(n, alUbicar) {
