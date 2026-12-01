@@ -1,4 +1,4 @@
-// Lógica del borde de LlegueYa (probada en tests/borde.test.mjs). El punto de entrada es index.js.
+// Lógica del borde de LlegueYa (probada en tests/jest/unidad/borde.test.mjs). El punto de entrada es borde.js.
 // Borde de LlegueYa en Cloudflare Workers (plan gratuito).
 //
 //  · La web (apps/web) se sirve como «static assets»: gratis, ilimitado y desde la CDN.
@@ -69,6 +69,8 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
     for (const [i, origen] of orden.entries()) {
       const cabeceras = new Headers(request.headers);
       cabeceras.set('X-LlegueYa-Borde', env.BORDE_CLAVE || '');
+      // IP real del visitante (set sobrescribe lo que mande el cliente); el backend solo la usa con la firma válida.
+      cabeceras.set('X-LlegueYa-IP', request.headers.get('cf-connecting-ip') || '');
       cabeceras.set('X-Forwarded-Host', url.host);
       cabeceras.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
       try {
@@ -93,7 +95,9 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
       const url = new URL(request.url);
       if (url.pathname === '/__borde/salud') {
         const origenes = listarOrigenes(env.ORIGENES);
-        return json({ origenes: origenes.length, caidos: origenes.map((o, i) => (caidos.get(o) > ahora() ? i + 1 : null)).filter(Boolean) });
+        // Público: solo ok/degradado, sin revelar cuántos backends hay ni cuáles están caídos.
+        const hayCaidos = origenes.some((o) => caidos.get(o) > ahora());
+        return json({ estado: hayCaidos ? 'degradado' : 'ok' });
       }
       if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 

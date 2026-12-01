@@ -79,8 +79,8 @@ Las metas EQ existentes se evalúan en un entorno definido, con carga y conjunto
 
 | ID | Tema y responsable | Acción necesaria antes de producción |
 |---|---|---|
-| DP01 | Modelo Gemini · equipo técnico/propietario | Evaluar modelo disponible, cuotas, costo, privacidad y región. El proveedor está decidido; el modelo exacto no. |
-| DP02 | Hosting Docker · propietario/operación | Elegir capacidad y presupuesto, TLS de origen, red y recuperación. No se contrata recurso en esta entrega. |
+| DP01 | Modelo Gemini · equipo técnico/propietario | Integrado como redactor opcional con modelo configurable (`GEMINI_MODEL`; por defecto, uno de la familia Flash). Falta evaluar cuotas, costo, privacidad y región antes de un uso con tráfico real. |
+| DP02 | Hosting Docker · propietario/operación | Resuelto para la demostración (Sprint 3): Render, plan free, detrás de un Worker de Cloudflare. Para uso real falta elegir capacidad y presupuesto, y mover a almacenamiento externo lo que hoy vive en memoria o disco efímero. |
 | DP03 | Proveedor de teselas · equipo técnico | Piloto de bajo volumen sujeto a política OSM; revisar proveedor al crecer. No prometer gratuidad ilimitada. |
 | DP04 | Tarifas y exposición · administrador | Definir importes, cuota, frecuencia y condiciones comerciales sin alterar contratos previos. |
 | DP05 | Versiones y capacidad · equipo técnico | Fijar versiones compatibles/digests, pools y recursos tras prueba local. |
@@ -94,4 +94,4 @@ Riesgos: base y proyecto Supabase compartidos concentran disponibilidad; siete s
 
 El diseño se considera listo para iniciar implementación por capacidad cuando el equipo puede identificar: requisito, dueño, datos, permiso, contrato, estados, fallos y escenario de comprobación. Un pendiente comercial o de contratación debe estar identificado y no sustituirse por un valor ficticio. La línea base se actualiza mediante cambios revisables en Git, sin duplicar versiones «final».
 
-Esta entrega no contiene secretos reales, no crea cuentas ni servicios externos y no realiza commit/push. La aplicación, pruebas de ejecución y despliegue permanecen por desarrollar.
+El repositorio no contiene secretos reales. La aplicación y sus pruebas se implementaron en el Sprint 2 y el despliegue en Render, Cloudflare y Supabase en el Sprint 3 ([capítulo 09](09-despliegue-y-operacion.md) y [Sprint 3](../08-sprint3/README.md)); los pendientes de esta sección que siguen abiertos se resumen allí como limitaciones.

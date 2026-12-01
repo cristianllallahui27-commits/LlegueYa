@@ -8,10 +8,12 @@ infra/nginx). Aquí la sesión se verifica en proceso.
 import os
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from services.asistente.aplicacion import Experiencia, WillaqUma
+from services.asistente.aplicacion import Experiencia, TopeDiario, WillaqUma
+from services.asistente.infraestructura import crear_redactor
 from services.asistente.presentacion import crear_router as router_asistente
 from services.catalogo.composicion import crear_catalogo, crear_terminales
 from services.catalogo.presentacion import crear_router as router_catalogo
+from services.compartido.cache import CacheTTL
 from services.compartido.documentacion import publicar_documentacion
 from services.compartido.seguridad import aplicar_seguridad
 from services.comunidad.composicion import crear_comunidad
@@ -49,7 +51,11 @@ def crear_app(configuracion=None):
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
     publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenCarpeta(carpeta_negocios))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
-                          negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar())
+                          negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
+                          # Gemini solo redacta; sin GEMINI_API_KEY(_FILE) no hay redactor y todo sigue con reglas.
+                          redactor=crear_redactor(),
+                          cache=CacheTTL(ttl=float(os.getenv('ASISTENTE_CACHE_TTL', '600')), maximo=500),
+                          tope_diario=TopeDiario(int(os.getenv('ASISTENTE_GEMINI_DIARIO', '500'))))
 
     app = FastAPI(title='LlegueYa', docs_url=None, redoc_url=None, openapi_url=None)
     aplicar_seguridad(app, origin)

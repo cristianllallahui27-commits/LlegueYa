@@ -2,6 +2,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
 from services.compartido.seguridad import ip_cliente
@@ -29,7 +30,8 @@ def crear_router(asistente: WillaqUma, verificar: VerificadorSesion, limite=None
         if u is None:
             # Conversar con Willaq Uma es una función de la cuenta, como comentar o publicar.
             return JSONResponse({'detail': 'Inicia sesión para conversar con Willaq Uma.', 'requiere_sesion': True}, status_code=401)
-        r = asistente.responder(entrada.texto, autenticado=True, nombre=u.nombre)
+        # Puede llamar a Gemini (red, hasta 8 s): fuera del bucle de eventos para no congelar el servidor.
+        r = await run_in_threadpool(asistente.responder, entrada.texto, autenticado=True, nombre=u.nombre, usuario_id=u.id)
         return {'asistente': 'Willaq Uma', **asdict(r)}
 
     return router

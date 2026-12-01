@@ -6,11 +6,12 @@ El navegador solo habla con nuestra API (CSP `connect-src 'self'`); aquí se gua
 en memoria para no repetir consultas y se limitan las solicitudes por IP. Si el proveedor falla,
 se responde 503 y la pantalla sigue funcionando (distancia en línea recta).
 """
-import time
 import httpx
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
+from services.compartido.cache import CacheTTL
 from services.compartido.limite import LimiteSimple
+from services.compartido.seguridad import ip_cliente
 
 PHOTON = 'https://photon.komoot.io/api/'
 NOMINATIM = 'https://nominatim.openstreetmap.org/search'
@@ -23,23 +24,6 @@ AYACUCHO = (-13.1588, -74.2239)
 CABECERAS = {'User-Agent': 'LlegueYa-UNSCH/1.0 (proyecto academico)'}
 
 
-class CacheTTL:
-    def __init__(self, ttl=600.0, maximo=500, reloj=time.monotonic):
-        self.ttl, self.maximo, self.reloj, self.datos = ttl, maximo, reloj, {}
-
-    def obtener(self, clave):
-        hallado = self.datos.get(clave)
-        if hallado and hallado[0] > self.reloj():
-            return hallado[1]
-        self.datos.pop(clave, None)
-        return None
-
-    def guardar(self, clave, valor):
-        if len(self.datos) >= self.maximo:
-            self.datos.pop(next(iter(self.datos)))
-        self.datos[clave] = (self.reloj() + self.ttl, valor)
-
-
 def crear_router_geo(cliente=None, limite=None) -> APIRouter:
     router = APIRouter()
     cache = CacheTTL()
@@ -47,7 +31,7 @@ def crear_router_geo(cliente=None, limite=None) -> APIRouter:
     http = cliente or httpx.Client(timeout=6.0, headers=CABECERAS)
 
     def frenar(request):
-        ip = request.client.host if request.client else '?'
+        ip = ip_cliente(request)
         if not limite.permitir(ip):
             return JSONResponse({'detail': 'Demasiadas consultas de mapa. Espera un momento.'}, status_code=429)
 

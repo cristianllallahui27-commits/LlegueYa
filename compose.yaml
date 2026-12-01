@@ -46,6 +46,12 @@ services:
       DB_CATALOGO_DSN: postgresql://svc_catalogo:${DB_CATALOGO_PASSWORD}@db:5432/llegueya
       DB_COMUNIDAD_DSN: postgresql://svc_comunidad:${DB_COMUNIDAD_PASSWORD}@db:5432/llegueya
       COMUNIDAD_AUTOPUBLICAR: ${COMUNIDAD_AUTOPUBLICAR:-true}
+      # Opcionales: vacíos = sin candado de origen y asistente sin Gemini.
+      BORDE_CLAVE: ${BORDE_CLAVE:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      ASISTENTE_CACHE_TTL: ${ASISTENTE_CACHE_TTL:-600}
+      ASISTENTE_GEMINI_DIARIO: ${ASISTENTE_GEMINI_DIARIO:-500}
       CATALOGO_FOTOS_DIR: /app/data/fotos/catalogo
       COMUNIDAD_FOTOS_DIR: /app/data/fotos
       PUBLICIDAD_FOTOS_DIR: /app/data/fotos/negocios

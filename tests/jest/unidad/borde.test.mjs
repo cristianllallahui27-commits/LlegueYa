@@ -65,7 +65,7 @@ test('Estáticos sin tocar el backend y salud del borde', async () => {
   const { pedir, llamadas } = backends({});
   const borde = crearBorde({ fetch: pedir, cache: cacheMemoria() });
   assert.equal(await (await borde.fetch(new Request('https://app.pe/'), env)).text(), '<html>web</html>');
-  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json(), { origenes: 2, caidos: [] });
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json(), { estado: 'ok' });
   assert.equal(llamadas.length, 0);
 });
 
@@ -79,6 +79,7 @@ test('Firma, cabeceras y redirecciones pasan intactas', async () => {
   assert.equal(r.headers.get('x-llegueya-backend'), '1');
   const h = llamadas[0].init.headers;
   assert.equal(h.get('x-llegueya-borde'), 'secreto');
+  assert.equal(h.get('x-llegueya-ip'), '');   // sin CF-Connecting-IP no hay IP que reenviar
   assert.equal(h.get('x-forwarded-host'), 'app.pe');
   assert.equal(h.get('origin'), 'https://app.pe');
   assert.equal(llamadas[0].init.redirect, 'manual');
@@ -117,12 +118,12 @@ test('Failover: lectura salta al otro backend y lo recuerda 30 s', async () => {
   const r = await borde.fetch(new Request('https://app.pe/api/v1/comunidad/muro'), env);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-llegueya-backend'), '2');
-  igual((await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json()).caidos, [1]);
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json(), { estado: 'degradado' });
   await borde.fetch(new Request('https://app.pe/api/v1/comunidad/muro'), env);
   assert.equal(llamadas.at(-1).url.startsWith(B), true);
   assert.equal(llamadas.length, 3);                       // no reintenta A mientras está en pausa
   reloj += PAUSA_CAIDO_MS + 1;
-  igual((await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json()).caidos, []);
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), env)).json(), { estado: 'ok' });
 });
 
 test('Failover por 503 en lecturas; escrituras nunca se repiten', async () => {
@@ -168,4 +169,11 @@ test('Sin BORDE_CLAVE firma vacío y POST con backend sano no reintenta', async 
   assert.equal(r.status, 200);
   assert.equal(llamadas[0].init.headers.get('x-llegueya-borde'), '');
   assert.equal(llamadas.length, 1);
+});
+
+test('X-LlegueYa-IP lleva la IP real y pisa una falsificada por el cliente', async () => {
+  const { pedir, llamadas } = backends({});
+  const borde = crearBorde({ fetch: pedir, azar: () => 0 });
+  await borde.fetch(new Request('https://app.pe/api/v1/auth/login', { method: 'GET', headers: { 'cf-connecting-ip': '190.12.1.9', 'x-llegueya-ip': '6.6.6.6' } }), env);
+  assert.equal(llamadas[0].init.headers.get('x-llegueya-ip'), '190.12.1.9');
 });

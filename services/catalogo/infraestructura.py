@@ -12,7 +12,7 @@ class RepositorioMemoria:
         self._estados = {i: 'publicado' for i in self._lugares}
 
     def listar(self):
-        return [l for i, l in self._lugares.items() if self._estados[i] == 'publicado']
+        return [l for i, l in list(self._lugares.items()) if self._estados.get(i) == 'publicado']
 
     def obtener(self, slug):
         return next((l for l in self.listar() if l.slug == slug), None)

@@ -1,0 +1,75 @@
+# 1. Arquitectura implementada
+
+## 1.1 Qué se implementó
+
+La arquitectura del [SDD](../05-sdd/README.md) (servicios de negocio detrás de una entrada única, Clean Architecture dentro de cada servicio, datos en Supabase y borde en Cloudflare) quedó desplegada así:
+
+| Capa | Implementación en producción | Dónde está en el repositorio |
+|---|---|---|
+| Cliente | Aplicación web en JavaScript puro (módulos ESM) sin compilación | `apps/web/` |
+| Borde y estáticos | Worker `llegueya-borde` en `*.workers.dev`: sirve `apps/web` como *static assets* y reenvía `/api/*` al backend con cabecera firmada | `infra/cloudflare/borde/` |
+| Entrada API y servicios | Un gateway FastAPI que compone los siete servicios (Identidad, Catálogo, Comunidad, Eventos, Publicidad, Recomendaciones, Asistente) en **un solo proceso**, empaquetado en Docker | `services/gateway/composicion.py`, `Dockerfile` |
+| Datos | Supabase PostgreSQL por *Session pooler* con los logins `llegueya_catalogo` y `llegueya_comunidad`, que hacen `set local role svc_*` (RLS activo) | `supabase/migrations/`, `supabase/manual/` |
+| Identidad | Supabase Auth (correo con código de 6 dígitos y Google OAuth con PKCE); sesión HttpOnly propia del backend | `services/identidad/` |
+| IA | Google Gemini por API REST `generateContent`, llamada solo desde el backend y solo para redactar | `services/asistente/` |
+| Integración y entrega | GitHub Actions: pruebas, imagen Docker y despliegue; Render redespliega con `autoDeployTrigger: checksPass` | `.github/workflows/ci.yml`, `render.yaml` |
+
+Cada servicio conserva su estructura `dominio.py` → `aplicacion.py` → `infraestructura.py` / `presentacion.py`, y la regla de dependencias se sigue vigilando con `tests/test_arquitectura.py` ([Sprint 2, Doc. 1](../07-sprint2/01-estilo-y-patron-arquitectonico.md)).
+
+### Qué servicio usa qué almacén
+
+| Servicio | Almacén en producción |
+|---|---|
+| Identidad | Supabase Auth; las sesiones de la aplicación viven en la memoria del proceso |
+| Catálogo | PostgreSQL (`DB_CATALOGO_DSN`); caché en proceso con TTL; fotos del catálogo en disco del contenedor |
+| Comunidad | PostgreSQL (`DB_COMUNIDAD_DSN`); fotos subidas en disco del contenedor |
+| Eventos, Publicidad, Recomendaciones | Memoria del proceso (los puertos de repositorio permiten añadir el adaptador PostgreSQL sin tocar el dominio) |
+| Asistente | Sin base propia: lee Catálogo, Eventos, Comunidad y Publicidad; caché de respuestas en memoria |
+
+## 1.2 Frente al SDD: implementado y propuesto
+
+| Elemento del SDD | Estado al cierre del Sprint 3 | Detalle |
+|---|---|---|
+| Siete servicios con Clean Architecture | Implementado | Código por servicio y prueba de arquitectura |
+| Entrada API única | Implementado de otra forma | La entrada es el Worker de Cloudflare más el gateway FastAPI; **no** se usa Nginx |
+| Nginx como gateway y publicación de la web | **Propuesta no adoptada** | `infra/nginx/llegueya.conf` quedó en el repositorio como referencia del Sprint 2 (medición con réplicas), pero no forma parte del despliegue ni de `compose.yaml`; lo sustituyen los *static assets* del Worker |
+| Siete procesos independientes | **Propuesta conservada, no desplegada** | Cada servicio sigue pudiendo arrancar solo (`composicion.py` por servicio y verificador de sesión por HTTP con `IDENTIDAD_URL`); en producción corren juntos |
+| Dos o más réplicas con *failover* | Implementado en el borde, **inactivo en producción** | El Worker balancea y hace *failover* entre los `ORIGENES` configurados; hoy hay uno solo. Se midió con dos réplicas locales en [Sprint 2, Doc. 7](../07-sprint2/07-validacion-atributos-calidad.md) |
+| RabbitMQ y mensajería durable | **Propuesta, no implementada** | No hay *broker*. Los avisos y eventos se resuelven dentro del proceso; `RABBITMQ_CREDENTIAL_FILE` solo figura como inventario en `.env.example` |
+| Supabase Storage para fotos | **Propuesta, no implementada** | Las fotos subidas van al disco del contenedor (puerto `AlmacenFotos`), que es efímero en Render |
+| Supabase PostgreSQL con un esquema por servicio y RLS | Implementado | 67 tablas, 33 políticas; conexión con roles `svc_*` |
+| Adaptadores PostgreSQL de todos los servicios | Parcial | Solo Catálogo y Comunidad; los demás usan memoria |
+| Supabase Auth con Google | Implementado | La app OAuth de Google está en modo Prueba |
+| Cloudflare CDN y caché del borde | Parcial | Los activos estáticos se sirven desde Cloudflare. La Cache API del Worker no actúa en `workers.dev`, así que la caché de lecturas públicas del borde solo se activaría con dominio propio |
+| Gemini como asistente | Implementado como **redactor opcional** | Ver §1.3 y [Doc. 5](05-seguridad-ia-y-cache.md) |
+| Observabilidad (logs, métricas, trazas) | Mínima | Registro de peticiones del Worker (`observability` activado), registros del servicio en Render y *healthchecks* |
+| Copias de seguridad y RPO/RTO | Dependen del plan de Supabase | No se verificó una restauración; no se afirma |
+
+## 1.3 Decisiones del Sprint 3
+
+| # | Decisión | Por qué | Consecuencia |
+|---|---|---|---|
+| D1 | **Render** (Web Service Docker, plan free, región Virginia) para el backend | Ejecuta la misma imagen Docker del repositorio sin cambios, tiene plan gratuito y redespliega solo desde `main` cuando el CI pasa (`checksPass`); Virginia es la región más cercana a Perú | El plan free se duerme tras unos 15 minutos sin tráfico; al despertar se pierde el estado en memoria |
+| D2 | **Worker de Cloudflare** como única entrada pública (`*.workers.dev`) | Sirve la web como activos estáticos gratuitos desde la CDN y deja a Render solo lo dinámico; da HTTPS sin comprar dominio; permite firmar cada petición a la API | El backend no es accesible directamente: responde 403 a `/api/*` sin la cabecera `X-LlegueYa-Borde`, salvo `/api/v1/health` |
+| D3 | **Un solo backend** (gateway con los siete servicios en un proceso) en lugar de siete despliegues | El plan gratuito ofrece un servicio; un proceso reduce latencia, coste y operación para esta etapa. Las fronteras entre servicios siguen en el código | Se pierde el despliegue y escalado independientes por servicio hasta que se necesite |
+| D4 | **Supabase** como base gestionada y proveedor de identidad | Ya estaba en la línea base; el *Session pooler* es compatible con IPv4, que Render necesita; los logins `llegueya_*` mantienen RLS y mínimo privilegio | Supabase Free pausa el proyecto tras 7 días sin actividad |
+| D5 | **Gemini solo redacta**: el motor de reglas decide qué lugares, eventos y negocios se mencionan, y el modelo reescribe los párrafos con esos hechos ya filtrados | Mantiene la regla de producto de que Willaq Uma solo recomienda lo publicado y verificado; limita el daño de una inyección o una alucinación; permite funcionar sin IA | La calidad de redacción depende del modelo, pero la corrección no |
+| D6 | Candado de origen con secreto compartido `BORDE_CLAVE` y confianza en `X-LlegueYa-IP` solo si la firma es válida | Evita saltarse el borde y falsear la IP usada por los límites de intentos | El secreto debe ser idéntico en Render y en el Worker |
+| D7 | Despliegue de Render por `autoDeployTrigger: checksPass`, sin *deploy hook* | Un solo mecanismo de redespliegue; un hook adicional causaría doble despliegue | El Worker se publica desde el job `desplegar` del CI |
+| D8 | `COMUNIDAD_AUTOPUBLICAR=false` en producción | Mantiene la moderación previa de publicaciones | En la demo, una publicación nueva queda «En revisión» hasta que administración la aprueba |
+
+## 1.4 Limitaciones conocidas
+
+| Limitación | Efecto | Salida prevista |
+|---|---|---|
+| Eventos, negocios (Publicidad), recomendaciones y sesiones viven en memoria; las fotos subidas, en disco efímero | Se pierden al reiniciar, al redesplegar o cuando Render free se duerme (~15 min sin tráfico); se cierran las sesiones | Adaptadores PostgreSQL para esos servicios; fotos en Supabase Storage o R2; sesiones compartidas |
+| Render free tarda cerca de 1 minuto en despertar | La primera petición tras una pausa es lenta | Abrir la URL antes de la demostración; plan de pago |
+| La Cache API del Worker no actúa en `*.workers.dev` | No se observa caché de lecturas públicas en el borde | Dominio propio en Cloudflare |
+| Un solo backend | El *failover* del borde está inactivo; un fallo del servicio deja la API caída | Segundo origen en `ORIGENES` y sesiones compartidas |
+| Google OAuth en modo Prueba | Solo entran los usuarios de prueba registrados | Publicar la pantalla de consentimiento |
+| Supabase Free se pausa tras 7 días sin actividad | La base deja de responder hasta reactivarla desde el panel | Mantener actividad o plan de pago |
+| Gemini sujeto a cuota | Si se agota o falla, el asistente responde solo con reglas | El respaldo ya está implementado |
+
+## 1.5 Evolución prevista
+
+Se conserva como propuesta, sin comprometer fecha: adaptadores PostgreSQL para Eventos, Publicidad y Recomendaciones; almacenamiento de objetos para fotos; sesiones compartidas; un segundo origen para activar el *failover*; dominio propio para la caché del borde; despliegue independiente por servicio y mensajería durable cuando la carga lo justifique. El diseño objetivo sigue descrito en el [SDD](../05-sdd/README.md) y en la [vista de despliegue](../../modelo-c4/Despliegue-e-infraestructura.md).

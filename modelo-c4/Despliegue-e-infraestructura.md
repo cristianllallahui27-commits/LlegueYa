@@ -1,51 +1,49 @@
 # Despliegue e infraestructura de LlegueYa
 
-![LlegueYa · infraestructura y despliegue propuestos](diagramas/despliegue.svg)
+![LlegueYa · infraestructura y despliegue implementados](diagramas/despliegue.svg)
 
 [Diagramas ampliables en navegador](diagramas/index.html) · [Archivo editable Draw.io](diagramas/LlegueYa-C4.drawio)
 
-Vista complementaria a C4. Las mediciones de la primera versión (réplicas, caída de un backend y carga) están en [Sprint 2](../docs/07-sprint2/07-validacion-atributos-calidad.md). La ubicación física no cambia las responsabilidades de C2. Clean Architecture se mantiene dentro de cada servicio.
+Vista complementaria a C4. **Estado: implementado en el Sprint 3.** Muestra dónde corre cada contenedor de C2 en producción. Las mediciones de la primera versión (réplicas, caída de un backend y carga) están en [Sprint 2](../docs/07-sprint2/07-validacion-atributos-calidad.md); la documentación del despliegue, en [Sprint 3](../docs/08-sprint3/README.md). La ubicación física no cambia las responsabilidades de C2. Clean Architecture se mantiene dentro de cada servicio.
 
 ```mermaid
-flowchart TB
-    B["Dispositivo del usuario<br/>Navegador / aplicación WEB"]
-    CF["Cloudflare<br/>Borde DNS, HTTPS, CDN público y protección según plan"]
-    subgraph EDGE["Origen WEB y entrada API — alojamiento/capacidad por definir"]
-      TLS["HTTPS y entrada API GW<br/>Nginx*; límites de tráfico y enrutamiento"]
-      STATIC["Publicación de archivos WEB<br/>HTML/CSS/JavaScript*"]
+flowchart LR
+    B["Navegador del usuario<br/>Aplicación WEB (JavaScript ESM)"]
+    GH["GitHub<br/>Repositorio y Actions CI/CD"]
+    subgraph CF["Cloudflare — plan gratuito"]
+      W["Worker llegueya-borde (*.workers.dev)<br/>Activos estáticos de apps/web<br/>Proxy /api/* con X-LlegueYa-Borde"]
     end
-    subgraph APP["Red privada de aplicaciones — uno o más nodos por definir"]
-      S["Procesos independientes I, C, M, E, P, R y A<br/>Python/FastAPI*; empaquetado Docker elegido<br/>Tareas persistidas dentro de E y P"]
+    subgraph RN["Render — Web Service Docker, plan free, región Virginia"]
+      API["llegueya-api<br/>Gateway FastAPI con los servicios I, C, M, E, P, R y A<br/>Un proceso, puerto $PORT, healthcheck /api/v1/health"]
     end
-    subgraph DATA["Zona de datos — acceso restringido"]
-      DB[("Supabase PostgreSQL gestionado<br/>Una base con siete esquemas privados<br/>Roles y pools limitados por servicio")]
-      BUS["Mensajería BUS<br/>RabbitMQ* y almacenamiento durable"]
-      OBJ[("Supabase Storage OBJ<br/>Fotos, galerías y evidencias con políticas separadas")]
-      BACKUP[("Copias de seguridad cifradas<br/>Retención y recuperación por definir")]
+    subgraph SB["Supabase — plan Free"]
+      DB[("PostgreSQL gestionado<br/>Session pooler :5432<br/>Roles svc_* con RLS")]
+      AU["Auth y SMTP<br/>Correo con código y Google OAuth"]
     end
-    OBS["Observabilidad de procesos y solicitudes<br/>Herramientas y alojamiento por definir"]
-    EXT["Gemini y Supabase Auth<br/>Correo opcional por definir"]
-    MAP["Teselas OpenStreetMap<br/>Proveedor configurable; sin GPS del usuario"]
-    B -->|"Accede al dominio / HTTPS"| CF
-    CF -->|"Entrega interfaz pública / HTTPS"| STATIC
-    CF -->|"Enruta operaciones sin caché privada / HTTPS"| TLS
-    B -->|"WEB carga cartografía / HTTPS"| MAP
-    TLS -->|"Enruta al servicio solicitado / HTTPS JSON"| S
-    S -->|"Cada servicio usa solo su esquema / SQL TLS"| DB
-    S <-->|"Publicación y entrega / AMQP*"| BUS
-    S -->|"Archivos según autorización / HTTPS"| OBJ
-    S -->|"Exporta logs, métricas y trazas"| OBS
-    S -->|"Solicita capacidades externas / HTTPS o protocolo acordado"| EXT
-    DB -->|"Genera respaldo para recuperación"| BACKUP
-    OBJ -->|"Respalda originales y evidencia según retención"| BACKUP
+    GM["Google Gemini<br/>API REST generateContent<br/>Solo redacta hechos filtrados"]
+    MAP["Teselas OpenStreetMap<br/>Cargadas por el navegador; sin GPS enviado"]
+    B -->|"Accede / HTTPS 443"| W
+    B -->|"Carga cartografía / HTTPS"| MAP
+    W -->|"Reenvía /api con cabecera firmada / HTTPS 443"| API
+    API -->|"Cada servicio usa su rol / SQL TLS 5432"| DB
+    API -->|"Cuentas y sesiones / HTTPS 443"| AU
+    API -->|"Redacción opcional / HTTPS 443"| GM
+    GH -->|"wrangler deploy / job desplegar"| W
+    GH -->|"Checks en verde en main / autoDeploy checksPass"| API
 ```
 
-**Leyenda:** marco = zona de despliegue propuesta, no contenedor C4; caja = proceso o recurso operativo; cilindro = almacenamiento. (*) indica candidato. No representa un clúster ya implementado. Una instancia física inicial compartida implica un fallo común y no sustituye aislamiento de permisos. La alta disponibilidad requiere concretar réplicas, recuperación y presupuesto.
+**Leyenda:** marco = plataforma de despliegue, no contenedor C4; caja = proceso o recurso operativo; cilindro = almacenamiento. Flechas: quién inicia la comunicación, con protocolo y puerto. La web y el borde son el mismo Worker; los siete servicios corren juntos en un solo proceso. Eventos, negocios, recomendaciones, sesiones y fotos subidas viven en la memoria o el disco efímero del contenedor.
 
-Cloudflare CDN distribuye únicamente derivados públicos de OBJ; galerías completas y evidencia privada se sirven mediante la API dueña con autorización actual. Las credenciales y claves se gestionan fuera de repositorios y del navegador. El SDD precisa topología y controles, con RPO/RTO propuestos y pendientes externos en sus capítulos 09–10.
+El Worker solo ejecuta código para `/api/*` y `/__borde/*`; el resto lo sirve Cloudflare como activos estáticos. El backend rechaza con 403 las peticiones a `/api/*` sin la cabecera `X-LlegueYa-Borde` válida (excepto `/api/v1/health`). Las credenciales y claves se gestionan fuera del repositorio y del navegador: variables de Render, secretos de Wrangler y *secrets* de GitHub ([configuración](../docs/08-sprint3/03-configuracion.md)).
 
-## Razones de la propuesta
+## Decisiones que explican esta vista
 
-La carga de lectura, fotos y conversación es distinta: la separación permite replicar Comunidad o Asistente según demanda. El almacenamiento de objetos evita guardar binarios voluminosos en tablas transaccionales. El transporte durable desacopla cambios y recordatorios. Los esquemas y permisos propios evitan que una función modifique tablas de otra; la instancia gestionada conserva un riesgo común de disponibilidad. Esta elección exige más operación, contratos y manejo de fallos parciales; no implica adoptar la infraestructura de Facebook o Instagram.
+Render ejecuta la misma imagen Docker del repositorio y redespliega cuando el CI pasa. El Worker da HTTPS y URL pública sin dominio propio y descarga a Render de servir archivos. Un solo backend reduce operación y coste en esta etapa; el borde ya sabe balancear entre varios orígenes (`ORIGENES`) cuando se agreguen. Supabase concentra PostgreSQL y Auth gestionados. Gemini es opcional: sin clave, Willaq Uma responde con su motor de reglas. Razones y consecuencias: [arquitectura implementada](../docs/08-sprint3/01-arquitectura-implementada.md).
+
+Limitaciones del plan gratuito: Render se duerme tras unos 15 minutos sin tráfico y al despertar pierde el estado en memoria; la Cache API del Worker no actúa en `workers.dev`; Supabase Free se pausa tras 7 días sin actividad; Google OAuth está en modo Prueba.
+
+## Evolución prevista (no implementada)
+
+La propuesta original del Sprint 1 sigue siendo el objetivo de crecimiento y **no** forma parte del despliegue actual: Nginx como entrada API y publicación de archivos (queda `infra/nginx/` como referencia), siete procesos independientes con réplicas, mensajería durable RabbitMQ con ejecutores en Eventos y Publicidad, Supabase Storage para fotos y evidencias (con CDN solo para derivados públicos), observabilidad de procesos y solicitudes, y copias de seguridad cifradas con RPO/RTO validados. El SDD detalla topología y controles en sus capítulos [09](../docs/05-sdd/09-despliegue-y-operacion.md) y [10](../docs/05-sdd/10-trazabilidad-y-validacion.md). El archivo Draw.io conserva la vista de despliegue propuesta original hasta que se actualice.
 
 [Diseño operativo y límites de caché](../docs/05-sdd/09-despliegue-y-operacion.md).

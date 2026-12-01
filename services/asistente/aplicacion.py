@@ -11,8 +11,15 @@ Aplica la misma regla de acceso que la web: sin sesión da la vista previa;
 el «cómo llegar» y los consejos completos requieren iniciar sesión.
 """
 import hashlib
+import json
 import re
+import threading
+from dataclasses import replace
+from datetime import date
 from typing import Callable, Optional
+
+from services.compartido.cache import CacheTTL
+from services.compartido.limite import LimiteSimple
 
 from .dominio import (  # noqa: F401  (se reexportan para quien importe desde aplicacion)
     DIAS_EN_TEXTO,
@@ -23,8 +30,13 @@ from .dominio import (  # noqa: F401  (se reexportan para quien importe desde ap
     TEMAS,
     TIPO_POR_PALABRA,
     VACIAS,
+    NEGATIVA_SEGURA,
     Experiencia,
+    Redactor,
     Respuesta,
+    es_intento_de_inyeccion,
+    limpiar_salida,
+    salida_valida,
     normalizar,
     palabras,
     raiz,
@@ -40,23 +52,104 @@ NOMBRE_TEMA = {'comida': 'restaurantes', 'paquete': 'paquetes o agencias', 'hosp
 # Los negocios con plan superior se recomiendan primero y con más detalle (siempre solo lo publicado en LlegueYa).
 PRIORIDAD_PLAN = {'premium': 2, 'plus': 1, 'basico': 0}
 
+INTRO_CITAS = 'Esto contaron viajeros que ya fueron:'
+# Datos de contacto y enlaces: los pone siempre el motor, tal cual; nunca pasan por el modelo de IA.
+# También los avisos de «precio referencial» y «confírmalo/confírmalas», para que la IA no los pierda.
+_DIRECTO = re.compile(r'WhatsApp:|Teléfono:|Compra anticipada:|https?://|referencial|confírma', re.IGNORECASE)
+_NUMERO_LARGO = re.compile(r'\+?\d[\d\s\-()]{6,}\d')
+
+
+class TopeDiario:
+    """Máximo de llamadas por día a la IA para toda la plataforma (en memoria)."""
+    def __init__(self, maximo=500, hoy=date.today):
+        self.maximo, self.hoy, self.dia, self.usadas = maximo, hoy, None, 0
+        self._cerrojo = threading.Lock()
+
+    def permitir(self) -> bool:
+        with self._cerrojo:
+            if self.hoy() != self.dia:
+                self.dia, self.usadas = self.hoy(), 0
+            if self.usadas >= self.maximo:
+                return False
+            self.usadas += 1
+            return True
+
 
 class WillaqUma:
     MAX_PREGUNTA = 500
 
     def __init__(self, lugares: Callable[[], list], eventos: Callable[[], list],
                  experiencias: Callable[[], list] = lambda: [],
-                 negocios: Callable[[], list] = lambda: [], transporte: Callable[[], dict] = lambda: {}):
+                 negocios: Callable[[], list] = lambda: [], transporte: Callable[[], dict] = lambda: {},
+                 redactor: Optional[Redactor] = None, cache: Optional[CacheTTL] = None,
+                 limite_usuario: Optional[LimiteSimple] = None, tope_diario: Optional[TopeDiario] = None):
         self.lugares, self.eventos, self.experiencias = lugares, eventos, experiencias
         self.negocios, self.transporte = negocios, transporte   # solo lo publicado y verificado en LlegueYa
+        # IA opcional: solo redacta; sin redactor todo sigue con el motor de reglas.
+        self.redactor = redactor
+        self.cache = cache if cache is not None else CacheTTL(ttl=600.0, maximo=500)
+        self.limite_usuario = limite_usuario if limite_usuario is not None else LimiteSimple(maximo=10, ventana=60.0)
+        self.tope_diario = tope_diario if tope_diario is not None else TopeDiario()
 
     def presentacion(self) -> Respuesta:
         return Respuesta(list(PRESENTACION), sugerencias=[
             'Arma mi viaje de 2 días', 'Recomiéndame según lo que me gusta', 'Me gusta la historia', '¿Qué fiestas se vienen?'])
 
     # -------------------------------------------------------------------
-    def responder(self, pregunta: str, autenticado: bool, nombre: Optional[str] = None) -> Respuesta:
+    def responder(self, pregunta: str, autenticado: bool, nombre: Optional[str] = None,
+                  usuario_id: Optional[str] = None) -> Respuesta:
+        """El motor de reglas elige los datos; la IA (si hay) solo reescribe los párrafos y siempre hay respaldo."""
         pregunta = (pregunta or '').strip()[:self.MAX_PREGUNTA]
+        r = self._reglas(pregunta, autenticado, nombre)
+        if es_intento_de_inyeccion(pregunta):
+            return replace(r, parrafos=[NEGATIVA_SEGURA] + r.parrafos)
+        if self.redactor is None:
+            return r
+        hechos, directos, cita = self._hechos(r)
+        if not hechos:
+            return r
+        texto = self._redactar(pregunta, hechos, usuario_id)
+        if not texto:
+            return r
+        parrafos = [p.strip() for p in texto.split('\n') if p.strip()] + directos + cita
+        return replace(r, parrafos=parrafos, redactado_con_ia=True)
+
+    @staticmethod
+    def _hechos(r: Respuesta):
+        """Hechos mínimos para el modelo: sin IDs, contactos, autores ni nombre del usuario."""
+        if not (r.lugares or r.eventos or r.negocios or r.plan):
+            return None, [], []
+        datos = [p for p in r.parrafos if p != INTRO_CITAS and not _DIRECTO.search(p)]
+        directos = [p for p in r.parrafos if _DIRECTO.search(p)]
+        if not datos:
+            return None, [], []
+        # El nombre del usuario solo aparece en las cortesías, que no van a la IA; aquí no hay nada que quitar.
+        hechos = {'datos': [_NUMERO_LARGO.sub('', p) for p in datos],
+                  'lugares': [l['nombre'] for l in r.lugares],
+                  'eventos': [e['titulo'] for e in r.eventos],
+                  'negocios': [{'nombre': n['nombre'], 'rubro': n['rubro']} for n in r.negocios],
+                  'plan': [{'dia': d['numero'], 'titulo': d['titulo'], 'lugares': [l['nombre'] for l in d['lugares']]}
+                           for d in (r.plan or {}).get('dias', [])]}
+        return {k: v for k, v in hechos.items() if v}, directos, [INTRO_CITAS] if INTRO_CITAS in r.parrafos else []
+
+    def _redactar(self, pregunta: str, hechos: dict, usuario_id: Optional[str]) -> Optional[str]:
+        clave = hashlib.sha256((normalizar(pregunta) + '\n' + json.dumps(hechos, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
+        if (guardado := self.cache.obtener(clave)) is not None:
+            return guardado
+        if not self.limite_usuario.permitir(usuario_id or 'anonimo') or not self.tope_diario.permitir():
+            return None
+        try:
+            bruto = self.redactor.redactar(pregunta, hechos) or ''
+        except Exception:  # cualquier falla del proveedor: se usan las reglas, sin error para el usuario
+            return None
+        # Se filtra el texto tal cual llegó (antes de quitar marcas) y otra vez ya limpio.
+        texto = limpiar_salida(bruto)
+        if not salida_valida(bruto, hechos) or not salida_valida(texto, hechos):
+            return None
+        self.cache.guardar(clave, texto)   # solo éxitos; los hechos no llevan datos personales
+        return texto
+
+    def _reglas(self, pregunta: str, autenticado: bool, nombre: Optional[str]) -> Respuesta:
         texto = normalizar(pregunta)
         temas = {t for t, claves in TEMAS.items() if any(re.search(r'\b' + re.escape(c) + r'\b', texto) for c in claves)}
         elegir = self._elegidor(pregunta)

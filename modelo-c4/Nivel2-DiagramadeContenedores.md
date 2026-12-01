@@ -6,9 +6,11 @@
 
 [Diagramas ampliables en navegador](diagramas/index.html) · [Archivo editable Draw.io](diagramas/LlegueYa-C4.drawio)
 
-**Alcance:** aplicaciones y almacenes dentro de LlegueYa y sus integraciones. **Público:** arquitectura y desarrollo. **Estado:** diseño sin implementación. El estilo es distribuido orientado a servicios de negocio; Clean Architecture se aplica dentro de cada API de negocio. C2 no mezcla componentes internos ni servidores físicos.
+**Alcance:** aplicaciones y almacenes dentro de LlegueYa y sus integraciones. **Público:** arquitectura y desarrollo. **Estado:** diseño base del Sprint 1; los contenedores se implementaron en el Sprint 3 con los ajustes de la nota siguiente. El estilo es distribuido orientado a servicios de negocio; Clean Architecture se aplica dentro de cada API de negocio. C2 no mezcla componentes internos ni servidores físicos.
 
 Supabase, Docker, Cloudflare y Gemini integran la línea base. (*) distingue propuestas técnicas complementarias documentadas en el SDD. Un contenedor C4 es una unidad de aplicación o un almacén de datos; Docker es una opción de despliegue distinta.
+
+**Nota de implementación (Sprint 3).** Dos ajustes respecto de los diagramas de esta página: (1) GW, la entrada API, se implementó como un Worker de Cloudflare (sirve la web y reenvía `/api` con una cabecera firmada) más un gateway FastAPI que compone los siete servicios en un proceso; no se usa Nginx. (2) Gemini se integró como **redactor opcional** del Asistente: el motor de reglas decide el contenido y el modelo solo reescribe hechos ya filtrados, con respaldo a reglas. BUS (RabbitMQ) y OBJ (almacén de objetos) siguen como propuesta no implementada. Detalle en [arquitectura implementada](../docs/08-sprint3/01-arquitectura-implementada.md) y [despliegue](Despliegue-e-infraestructura.md).
 
 ## C2-A: aplicaciones y propiedad de bases de datos
 
@@ -97,10 +99,10 @@ flowchart LR
     SA["Supabase Auth<br/>[Sistema externo gestionado]<br/>Autenticación técnica"]
     I -->|"Autentica y renueva sesión / HTTPS"| SA
     MAP["Teselas OpenStreetMap<br/>[Sistema externo]<br/>Piloto sujeto a política"]
-    IA["Gemini API<br/>[Sistema externo]<br/>Modelo configurable"]
+    IA["Gemini API<br/>[Sistema externo opcional]<br/>Redactor; modelo configurable"]
     MAIL["Correo<br/>[Sistema externo opcional]<br/>Proveedor por definir"]
     WEB -->|"Carga teselas / HTTPS"| MAP
-    A -->|"Solicita generación con contexto autorizado / HTTPS"| IA
+    A -->|"Pide redacción de hechos ya filtrados / HTTPS"| IA
     E -->|"Solicita aviso elegido / protocolo por definir"| MAIL
 ```
 

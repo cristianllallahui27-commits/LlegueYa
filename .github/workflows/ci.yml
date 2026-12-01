@@ -145,6 +145,14 @@ jobs:
         run: |
           if [ -z "$DEPLOY_HOOK_URL" ]; then echo "Sin DEPLOY_HOOK_URL: despliegue omitido"; exit 0; fi
           curl -fsS -X POST "$DEPLOY_HOOK_URL"
+      - uses: actions/setup-node@v4
+        if: ${{ env.CF_TOKEN != '' }}
+        with:
+          node-version: '22'   # wrangler 4.x exige Node >= 22.12
+      - name: Instalar dependencias del Worker
+        if: ${{ env.CF_TOKEN != '' }}
+        working-directory: infra/cloudflare/borde
+        run: npm ci
       - name: Publicar el borde en Cloudflare
         # Secretos: CLOUDFLARE_API_TOKEN (plantilla «Edit Cloudflare Workers») y CLOUDFLARE_ACCOUNT_ID.
         if: ${{ env.CF_TOKEN != '' }}
