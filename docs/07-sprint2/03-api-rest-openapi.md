@@ -1,6 +1,6 @@
 # 3. API REST documentada con OpenAPI / Swagger
 
-La API de LlegueYa tiene **80 operaciones REST** en 8 grupos, uno por servicio de la arquitectura más Administración. El contrato **se genera desde el código**: FastAPI lo deriva de las rutas y de los modelos Pydantic de entrada, así que no puede quedar desactualizado respecto a lo que se ejecuta.
+La API de LlegueYa tiene **79 operaciones REST** en 8 grupos, uno por servicio de la arquitectura más Administración. El contrato **se genera desde el código**: FastAPI lo deriva de las rutas y de los modelos Pydantic de entrada, así que no puede quedar desactualizado respecto a lo que se ejecuta.
 
 ## 3.1 Dónde verla
 
@@ -41,9 +41,8 @@ Cada operación del contrato indica en su descripción quién puede llamarla: **
 | `POST` | `/api/v1/auth/verificar` | Activar la cuenta con el código enviado al correo | Pública |
 | `POST` | `/api/v1/auth/reenviar` | Reenviar el código de verificación | Pública |
 | `POST` | `/api/v1/auth/entrar` | Iniciar sesión con correo y clave | Pública |
-| `POST` | `/api/v1/auth/recuperar` | Pedir enlace para recuperar la clave | Pública |
-| `GET` | `/api/v1/auth/recuperacion` | Volver del enlace de recuperación (redirección) | Pública |
-| `POST` | `/api/v1/auth/clave` | Cambiar la clave de la sesión actual | Sesión |
+| `POST` | `/api/v1/auth/recuperar` | Enviar código para recuperar la clave | Pública |
+| `POST` | `/api/v1/auth/recuperar/confirmar` | Cambiar la clave con el código recibido | Pública |
 | `POST` | `/api/v1/auth/google` | Iniciar sesión con Google (redirección PKCE) | Pública |
 | `GET` | `/api/v1/auth/callback` | Volver de Google o de la confirmación de correo | Pública |
 | `GET` | `/api/v1/auth/me` | Datos de la sesión actual (incluye si es admin) | Sesión |

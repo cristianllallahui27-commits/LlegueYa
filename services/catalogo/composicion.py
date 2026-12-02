@@ -1,6 +1,8 @@
 """Ensamblado del Catálogo: elige repositorio según configuración."""
 import os
 from fastapi import FastAPI
+from pathlib import Path
+from services.compartido.almacen import crear_almacen
 from services.compartido.seguridad import aplicar_seguridad
 from services.compartido.sesion import VerificadorHttp, sin_sesion
 from .aplicacion import Catalogo
@@ -23,6 +25,11 @@ def crear_terminales(dsn: str = '') -> Terminales:
     return Terminales(TerminalesPostgres(dsn) if dsn else TerminalesMemoria(TERMINALES_INICIALES))
 
 
+def crear_almacen_catalogo():
+    carpeta = os.getenv('CATALOGO_FOTOS_DIR') or Path(__file__).resolve().parents[2] / 'data' / 'fotos' / 'catalogo'
+    return crear_almacen(carpeta, 'catalogo')
+
+
 def crear_app():
     """Catálogo desplegado como servicio independiente (ver compose.yaml)."""
     origin = os.getenv('APP_ORIGIN', 'http://127.0.0.1:8000').rstrip('/')
@@ -31,5 +38,5 @@ def crear_app():
     aplicar_seguridad(app, origin)
     dsn = os.getenv('DB_CATALOGO_DSN', '')
     app.include_router(crear_router(crear_catalogo(dsn), VerificadorHttp(identidad) if identidad else sin_sesion,
-                                    crear_terminales(dsn)))
+                                    crear_terminales(dsn), crear_almacen_catalogo()))
     return app

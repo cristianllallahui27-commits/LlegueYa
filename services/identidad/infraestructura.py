@@ -77,10 +77,16 @@ class Supabase:
     async def entrar_con_clave(self, correo, clave):
         return self._credencial(await self.request('POST', 'token?grant_type=password', body={'email': correo, 'password': clave}))
 
-    async def recuperar(self, correo, challenge):
-        destino = urlencode({'redirect_to': self.origin + '/api/v1/auth/recuperacion'})
-        await self.request('POST', 'recover?' + destino, body={
-            'email': correo, 'code_challenge': challenge, 'code_challenge_method': 's256'})
+    async def recuperar(self, correo):
+        """Pide el correo «Reset password»; con {{ .Token }} en la plantilla lleva el código de 6 dígitos."""
+        await self.request('POST', 'recover', body={'email': correo})
+
+    async def verificar_recuperacion(self, correo, codigo):
+        return self._credencial(await self.request('POST', 'verify', body={'type': 'recovery', 'email': correo, 'token': codigo}))
+
+    async def cerrar_sesion(self, token):
+        """Revoca solo esta sesión (scope=local); se usa para no dejar viva la sesión de una recuperación fallida."""
+        await self.request('POST', 'logout?scope=local', token=token)
 
     async def refrescar(self, refresco):
         return self._credencial(await self.request('POST', 'token?grant_type=refresh_token', body={'refresh_token': refresco}))

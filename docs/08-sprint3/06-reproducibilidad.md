@@ -23,15 +23,15 @@ Para probar sin cuentas reales, `demo-admin.bat` abre el servidor de pruebas (`t
 
 ## 6.2 Docker Compose (aplicación + PostgreSQL)
 
-```bash
-copy env.docker.ejemplo .env.docker          # completar 3 contraseñas propias (sin @ : / ')
+```powershell
+Copy-Item env.docker.ejemplo .env.docker      # completar 3 contraseñas propias (sin @ : / ')
 docker compose --env-file .env.docker config
 docker compose --env-file .env.docker up --build -d
 docker compose --env-file .env.docker ps      # db y app en "healthy"
 curl http://127.0.0.1:8000/api/v1/health
 ```
 
-Levanta `db` (PostgreSQL 16 con volumen, migraciones y semilla de `supabase/`) y `app` (la misma imagen del `Dockerfile` que se despliega en Render: usuario sin root, sistema de archivos de solo lectura, *healthcheck*). Detener con `docker compose --env-file .env.docker down`; **nunca** `down -v`, que borra el volumen. Detalle: [Docker y laboratorios](../06-desarrollo/DOCKER-Y-LABS.md).
+Levanta `db` (PostgreSQL 16 con volumen, migraciones y semilla de `supabase/`) y `app` (la misma imagen del `Dockerfile` que se despliega en Render: usuario sin root y *healthcheck*; Compose además monta el sistema de archivos en solo lectura). Detener con `docker compose --env-file .env.docker down`; **nunca** `down -v`, que borra el volumen. Detalle: [Docker y laboratorios](../06-desarrollo/DOCKER-Y-LABS.md).
 
 ## 6.3 Pruebas
 

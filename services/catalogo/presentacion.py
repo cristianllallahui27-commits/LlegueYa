@@ -1,14 +1,14 @@
 """API HTTP del Catálogo (adaptador de entrada)."""
 import hashlib
 import json
-import os
 import re
 import uuid
-from pathlib import Path
 from typing import Optional
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from services.compartido.almacen import AlmacenMemoria
 from services.compartido.sesion import VerificadorSesion
 from .aplicacion import Catalogo
 from .geo import crear_router_geo
@@ -18,8 +18,7 @@ from .dominio import DatosLugarInvalidos, LugarNoEncontrado, TIPOS
 # Respuestas públicas: el navegador guarda 60 s y el CDN (Cloudflare) 5 min.
 CACHE_PUBLICA = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 
-# Fotos que sube administración desde su computadora (desarrollo local: carpeta data/fotos/catalogo).
-CARPETA_FOTOS = Path(os.getenv('CATALOGO_FOTOS_DIR') or Path(__file__).resolve().parents[2] / 'data' / 'fotos' / 'catalogo')
+# Fotos que sube administración desde su computadora: se guardan en el almacén inyectado (disco o Supabase Storage).
 FOTO_MAX_BYTES = 5 * 1024 * 1024
 FORMATOS_FOTO = {b'\xff\xd8\xff': ('jpg', 'image/jpeg'), b'\x89PNG\r\n\x1a\n': ('png', 'image/png'), b'RIFF': ('webp', 'image/webp')}
 NOMBRE_FOTO = re.compile(r'^[0-9a-f]{32}\.(jpg|png|webp)$')
@@ -103,7 +102,8 @@ class EstadoEntrada(BaseModel):
     publicado: bool
 
 
-def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=None) -> APIRouter:
+def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=None, almacen=None) -> APIRouter:
+    almacen = almacen if almacen is not None else AlmacenMemoria()
     router = APIRouter(prefix='/api/v1/catalogo')
 
     @router.get('/lugares')
@@ -237,18 +237,17 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
         if formato is None:
             return JSONResponse({'detail': 'Solo se aceptan fotos JPG, PNG o WebP.'}, status_code=422)
         nombre = f'{uuid.uuid4().hex}.{formato[0]}'
-        CARPETA_FOTOS.mkdir(parents=True, exist_ok=True)
-        (CARPETA_FOTOS / nombre).write_bytes(datos)
+        await run_in_threadpool(almacen.guardar, nombre, datos, formato[1])
         return JSONResponse({'url': f'/api/v1/catalogo/fotos/{nombre}'}, status_code=201)
 
     @router.get('/fotos/{nombre}')
     def foto_propia(nombre: str):
         if not NOMBRE_FOTO.match(nombre):
             return JSONResponse({'detail': 'Foto no disponible.'}, status_code=404)
-        ruta = CARPETA_FOTOS / nombre
-        if not ruta.is_file():
+        encontrada = almacen.leer(nombre)
+        if encontrada is None:
             return JSONResponse({'detail': 'Foto no disponible.'}, status_code=404)
         mime = {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}[nombre.rsplit('.', 1)[1]]
-        return Response(ruta.read_bytes(), media_type=mime, headers={'Cache-Control': 'public, max-age=86400'})
+        return Response(encontrada[0], media_type=mime, headers={'Cache-Control': 'public, max-age=86400'})
 
     return router

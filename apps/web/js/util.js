@@ -75,7 +75,7 @@ export function leerRuta(hash) {
   const [ruta, consulta = ''] = String(hash || '').replace(/^#\/?/, '').split('?');
   const [vista, ...resto] = ruta.split('/');
   const filtros = Object.fromEntries(new URLSearchParams(consulta));
-  const validas = ['inicio', 'explorar', 'mapa', 'terminales', 'calendario', 'servicios', 'willaq-uma', 'mi-espacio', 'lugar', 'admin', 'nueva-clave', 'legal'];
+  const validas = ['inicio', 'explorar', 'mapa', 'terminales', 'calendario', 'servicios', 'willaq-uma', 'mi-espacio', 'lugar', 'admin', 'legal'];
   if (!validas.includes(vista)) return { vista: 'inicio', parametro: null, filtros: {} };
   const parametro = resto.join('/') || null;
   if (vista === 'lugar' && !/^[a-z0-9-]{1,80}$/.test(parametro || '')) return { vista: 'inicio', parametro: null, filtros: {} };
@@ -102,7 +102,6 @@ export function textoComentarios(n) {
 
 export function mensajeEstadoAcceso(estado, configurado) {
   if (estado === 'suspendida') return 'Esta cuenta está suspendida por incumplir las normas de la comunidad. Si crees que es un error, escribe al equipo de LlegueYa.';
-  if (estado === 'enlace-vencido') return 'El enlace ya no es válido o se abrió en otro navegador. Pide uno nuevo desde «¿Olvidaste tu clave?».';
   if (!configurado) return 'Las cuentas se activan cuando el proyecto Supabase está configurado.';
   if (estado === 'error') return 'No pudimos completar el acceso. Vuelve a intentarlo.';
   if (estado === 'configuracion') return 'Falta configurar Google en Supabase. Mientras tanto, entra con tu correo.';

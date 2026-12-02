@@ -4,7 +4,8 @@ from fastapi import FastAPI
 from services.compartido.seguridad import aplicar_seguridad
 from services.compartido.sesion import VerificadorHttp, sin_sesion
 from .aplicacion import Comunidad
-from .infraestructura import AlmacenLocal, RepositorioMemoria, RepositorioPostgres
+from services.compartido.almacen import crear_almacen
+from .infraestructura import AlmacenComunidad, RepositorioMemoria, RepositorioPostgres
 from .presentacion import crear_router
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def crear_comunidad() -> Comunidad:
     dsn = os.getenv('DB_COMUNIDAD_DSN', '')
     repo = RepositorioPostgres(dsn) if dsn else RepositorioMemoria()
-    almacen = AlmacenLocal(os.getenv('COMUNIDAD_FOTOS_DIR', str(ROOT / 'data' / 'fotos')))
+    almacen = AlmacenComunidad(crear_almacen(os.getenv('COMUNIDAD_FOTOS_DIR') or str(ROOT / 'data' / 'fotos'), 'comunidad'))
     # Moderación previa por defecto (SDD). Solo en desarrollo local se puede autopublicar.
     autopublicar = os.getenv('COMUNIDAD_AUTOPUBLICAR', 'false').lower() == 'true'
     return Comunidad(repo, almacen, autopublicar=autopublicar)

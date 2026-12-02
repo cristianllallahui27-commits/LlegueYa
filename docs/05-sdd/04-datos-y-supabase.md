@@ -96,6 +96,8 @@ Las APIs validan JWT y permisos; para tablas personales con RLS, establecen cont
 
 ## 4.6 Archivos y ciclo de vida
 
+> **Estado (Sprint 3):** lo implementado es un único bucket privado `llegueya-fotos` (prefijos `catalogo/`, `comunidad/`, `negocios/`; 5 MB; JPEG, PNG y WebP), sin políticas para `anon` ni `authenticated` y servido siempre por el backend. La separación entre originales y derivados, la galería/comprobantes en buckets distintos, la autorización temporal y el retiro de EXIF de esta sección siguen siendo el diseño objetivo, aún no implementados.
+
 | Clase | Almacenamiento y entrega |
 |---|---|
 | Original pendiente | Bucket privado, solo autor autorizado y moderación. |

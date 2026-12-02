@@ -1,6 +1,7 @@
-// Acceso con correo (entrar, crear cuenta, recuperar clave) y reportes de publicaciones.
+// Acceso con correo (entrar, crear cuenta, recuperar clave con código) y reportes de publicaciones.
 // Google se resuelve con un formulario normal: el navegador sigue las redirecciones de Supabase.
 import { api } from './api.js';
+import { confirmar } from './confirmar.js';
 import { avisar, conOjito, el, vaciar } from './dom.js';
 import { cargarSesion, estado, pedirAcceso } from './estado.js';
 import { identidad } from './guardia.js';
@@ -16,13 +17,15 @@ function volver() {
 }
 
 const TITULOS = { bienvenida: '¡Bienvenido a LlegueYa!', entrar: 'Inicia sesión', registro: 'Crea tu cuenta',
-  recuperar: 'Recupera tu clave', verificar: 'Verifica tu correo' };
-const BAJADAS = { entrar: 'Qué bueno verte de nuevo por aquí.', registro: 'Es gratis y te toma un minuto.' };
+  recuperar: 'Recupera tu clave', 'recuperar-codigo': 'Crea tu nueva clave', verificar: 'Verifica tu correo' };
+const BAJADAS = { entrar: 'Qué bueno verte de nuevo por aquí.', registro: 'Es gratis y te toma un minuto.',
+  'recuperar-codigo': 'Escribe el código que te llegó y elige una clave nueva.' };
 
 // Primero la bienvenida (Google, crear cuenta o iniciar sesión); luego cada formulario por separado.
 function mostrar(pestana) {
   if (!TITULOS[pestana]) pestana = 'entrar';
-  const formularios = { entrar: $('form-entrar'), registro: $('form-registro'), recuperar: $('form-recuperar'), verificar: $('form-verificar') };
+  const formularios = { entrar: $('form-entrar'), registro: $('form-registro'), recuperar: $('form-recuperar'),
+    'recuperar-codigo': $('form-recuperar-codigo'), verificar: $('form-verificar') };
   const bienvenida = pestana === 'bienvenida';
   $('acceso-bienvenida').hidden = !bienvenida;
   $('acceso-correo').hidden = bienvenida;
@@ -39,6 +42,7 @@ function mostrar(pestana) {
   $('acceso-titulo').textContent = TITULOS[pestana];
   if (pestana === 'entrar' || pestana === 'registro') setTimeout(() => formularios[pestana].querySelector('input:not([type=hidden])')?.focus(), 60);
   if (pestana === 'verificar') setTimeout(() => $('verificar-codigo').focus(), 50);
+  if (pestana === 'recuperar-codigo') setTimeout(() => $('recuperar-codigo').focus(), 50);
 }
 
 async function enviar(form, accion) {
@@ -83,20 +87,44 @@ function pedirCodigo(correo, mensaje) {
   $('acceso-estado').textContent = mensaje || '';
 }
 
+// Paso de la clave nueva: el correo de recuperación trae un código de 6 dígitos.
+// Lo usan «¿Olvidaste tu clave?» y «Cambiar clave» de Mi espacio (que envía el código al correo de la sesión).
+function pedirCodigoRecuperacion(correo, mensaje) {
+  $('form-recuperar-codigo').reset();
+  $('recuperar-correo-oculto').value = correo;
+  $('recuperar-correo-texto').textContent = correo;
+  mostrar('recuperar-codigo');
+  $('acceso-estado').textContent = mensaje || '';
+  cuentaRegresiva($('recuperar-reenviar'), 65);
+}
+
+export async function iniciarCambioDeClave(correo) {
+  const r = await api.recuperar(correo);
+  pedirAcceso('', 'recuperar-codigo');
+  pedirCodigoRecuperacion(correo, r.detail);
+}
+
 let esperaReenvio = 0;
-function cuentaRegresiva(boton) {
-  esperaReenvio = 60;
+let temporizador = null;
+let botonEspera = null;
+function cuentaRegresiva(boton, segundos = 60) {
+  if (temporizador) { clearInterval(temporizador); botonEspera.disabled = false; botonEspera.textContent = 'Reenviar código'; }
+  esperaReenvio = segundos;
+  botonEspera = boton;
   boton.disabled = true;
-  const t = setInterval(() => {
+  boton.textContent = `Reenviar código (${esperaReenvio} s)`;
+  temporizador = setInterval(() => {
     esperaReenvio -= 1;
     boton.textContent = esperaReenvio > 0 ? `Reenviar código (${esperaReenvio} s)` : 'Reenviar código';
-    if (esperaReenvio <= 0) { clearInterval(t); boton.disabled = false; }
+    if (esperaReenvio <= 0) { clearInterval(temporizador); temporizador = null; boton.disabled = false; }
   }, 1000);
 }
 
 export function prepararAcceso() {
   conOjito($('entrar-clave'));
   conOjito($('registro-clave'));
+  conOjito($('recuperar-clave'));
+  conOjito($('recuperar-clave2'));
   document.addEventListener('ly:acceso-pestana', ev => mostrar(ev.detail));
   $('dialogo-acceso').addEventListener('click', ev => {
     const b = ev.target.closest('[data-pestana]');
@@ -140,11 +168,11 @@ export function prepararAcceso() {
   });
 
   const codigo = $('verificar-codigo');
-  codigo.addEventListener('input', () => { codigo.value = codigo.value.replace(/[^\d]/g, '').slice(0, 10); });
+  codigo.addEventListener('input', () => { codigo.value = codigo.value.replace(/[^\d]/g, '').slice(0, 6); });
   $('form-verificar').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async d => {
-      if (!/^\d{6,10}$/.test(d.codigo || '')) throw new Error('Escribe el código de 6 dígitos que te llegó al correo.');
+      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error('Escribe el código de 6 dígitos que te llegó al correo.');
       await api.verificarCodigo(d.correo, d.codigo);
       await entrarConSesion('¡Cuenta verificada! Bienvenido a LlegueYa.');
     });
@@ -160,39 +188,41 @@ export function prepararAcceso() {
     ev.preventDefault();
     enviar(ev.target, async (d, nota) => {
       if (!d.correo.trim()) throw new Error('Escribe el correo de tu cuenta.');
-      const r = await api.recuperar(d.correo.trim());
-      nota.textContent = r.detail;
+      const correo = d.correo.trim();
+      const r = await api.recuperar(correo);
+      pedirCodigoRecuperacion(correo, r.detail);
     });
   });
-}
 
-// ---------------------------------------------------------------- Vista #/nueva-clave
-export async function render(vista) {
-  if (!estado.usuario) {
-    vaciar(vista, el('section', { class: 'estrecho' }, el('h1', { class: 'titulo-vista' }, 'Nueva clave'),
-      el('p', { class: 'bajada' }, 'Abre el enlace que te enviamos al correo, en este mismo navegador, para crear tu clave nueva.'),
-      el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => pedirAcceso('', 'recuperar') }, 'Pedir otro enlace')));
-    return;
-  }
-  const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' }, 'De 8 a 72 caracteres, con letras y números.');
-  const form = el('form', { class: 'tarjeta form-plan', novalidate: true },
-    el('label', { class: 'etiqueta', for: 'nueva-clave' }, 'Clave nueva'),
-    el('input', { id: 'nueva-clave', name: 'clave', type: 'password', autocomplete: 'new-password', required: true, maxlength: 72 }),
-    el('label', { class: 'etiqueta', for: 'nueva-clave-2' }, 'Repítela'),
-    el('input', { id: 'nueva-clave-2', name: 'repetida', type: 'password', autocomplete: 'new-password', required: true, maxlength: 72 }),
-    nota, el('button', { class: 'boton boton-principal', type: 'submit' }, 'Guardar clave'));
-  form.addEventListener('submit', async ev => {
+  const codigoRecuperacion = $('recuperar-codigo');
+  codigoRecuperacion.addEventListener('input', () => { codigoRecuperacion.value = codigoRecuperacion.value.replace(/[^\d]/g, '').slice(0, 6); });
+  $('form-recuperar-codigo').addEventListener('submit', ev => {
     ev.preventDefault();
-    const d = Object.fromEntries(new FormData(form));
-    const problema = problemaClave(d.clave) || (d.clave !== d.repetida ? 'Las dos claves no coinciden.' : null);
-    if (problema) { nota.textContent = problema; return; }
-    try { await api.nuevaClave(d.clave); avisar('Tu clave se actualizó'); location.hash = '#/inicio'; }
-    catch (e) { nota.textContent = e.message; }
+    enviar(ev.target, async (d, nota) => {
+      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error('Escribe el código de 6 dígitos que te llegó al correo.');
+      const problema = problemaClave(d.clave) || (d.clave !== d.repetida ? 'Las dos claves no coinciden.' : null);
+      if (problema) throw new Error(problema);
+      nota.textContent = '';
+      if (!(await confirmar({ titulo: 'Cambiar tu clave', mensaje: 'Tu clave anterior dejará de funcionar y entrarás con la nueva.', aceptar: 'Cambiar clave' }))) return;
+      nota.textContent = 'Un momento…';
+      try { await api.confirmarRecuperacion(d.correo, d.codigo, d.clave); }
+      catch (e) {
+        // Con el código ya gastado (p. ej. clave igual a la anterior) hay que pedir otro, pero el servidor y Supabase
+        // siguen en enfriamiento: la cuenta atrás de «Reenviar código» sigue su curso y solo se avisa si aún corre.
+        codigoRecuperacion.value = '';
+        codigoRecuperacion.focus();
+        throw (/ya se usó/.test(e.message) && esperaReenvio > 0) ? new Error(e.message + ' Pide uno nuevo cuando se active el botón «Reenviar código».') : e;
+      }
+      ev.target.reset();
+      await entrarConSesion('Listo, tu clave se cambió');
+    });
   });
-  conOjito(form.querySelector('#nueva-clave'));
-  conOjito(form.querySelector('#nueva-clave-2'));
-  vaciar(vista, el('section', { class: 'estrecho' }, el('h1', { class: 'titulo-vista' }, 'Crea tu clave nueva'),
-    el('p', { class: 'bajada' }, `Hola, ${estado.usuario.nombre}. Elige una clave que no uses en otros sitios.`), form));
+  $('recuperar-reenviar').addEventListener('click', async ev => {
+    const boton = ev.currentTarget;
+    if (esperaReenvio > 0) return;
+    try { const r = await api.recuperar($('recuperar-correo-oculto').value); $('acceso-estado').textContent = r.detail; cuentaRegresiva(boton, 65); }
+    catch (e) { $('acceso-estado').textContent = e.message; }
+  });
 }
 
 // ---------------------------------------------------------------- Reportar publicación

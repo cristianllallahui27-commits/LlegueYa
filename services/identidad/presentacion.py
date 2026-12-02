@@ -1,7 +1,7 @@
 from dataclasses import asdict
 import os
 from typing import Optional
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -26,7 +26,9 @@ class RecuperarEntrada(BaseModel):
     correo: str = Field(max_length=254)
 
 
-class ClaveEntrada(BaseModel):
+class RecuperarConfirmarEntrada(BaseModel):
+    correo: str = Field(max_length=254)
+    codigo: str = Field(max_length=20)
     clave: str = Field(max_length=100)
 
 
@@ -131,49 +133,33 @@ def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=Tr
         return response
 
     @router.post('/api/v1/auth/recuperar')
-    async def recuperar(request: Request, e: RecuperarEntrada):
+    async def recuperar(request: Request, e: RecuperarEntrada, segundo_plano: BackgroundTasks):
         r = bloqueado(request)
         if r:
             return r
         try:
-            flow = await acceso.recuperar(e.correo)
+            enviar = acceso.reservar_recuperacion(e.correo)
         except DatosInvalidos as ex:
             return error(ex)
-        except AuthError as ex:
-            # Errores de envío sí se informan (p. ej. límite de correos); la existencia de la cuenta no.
-            if ex.mensaje != AuthError().mensaje:
-                return error(ex)
-            flow = None
-        response = JSONResponse({'detail': 'Si el correo tiene una cuenta, te llegará un enlace para crear una clave nueva. Ábrelo en este mismo navegador.'})
-        if flow:
-            poner_flujo(response, flow, 3600)
-        return response
+        # Siempre la misma respuesta al instante: ni la existencia de la cuenta, ni el enfriamiento, ni los
+        # límites de envío de Supabase se pueden deducir de ella. El envío ocurre después de responder.
+        if enviar:
+            segundo_plano.add_task(acceso.enviar_recuperacion, e.correo.strip().lower())
+        return {'detail': 'Si el correo tiene una cuenta, te llegará un código de 6 dígitos. Revisa también Spam.'}
 
-    @router.get('/api/v1/auth/recuperacion')
-    async def recuperacion(request: Request):
-        response = RedirectResponse('/?estado=enlace-vencido', status_code=303)
-        if acceso is not None:
-            try:
-                session = await acceso.completar(request.cookies.get('ly_flow'), request.query_params.get('code'))
-                acceso.salir(request.cookies.get('ly_session'))
-                response = RedirectResponse('/#/nueva-clave', status_code=303)
-                poner_sesion(response, session)
-            except AuthError:
-                pass
-        response.delete_cookie('ly_flow', path='/api/v1/auth')
-        return response
-
-    @router.post('/api/v1/auth/clave')
-    async def clave(request: Request, e: ClaveEntrada):
-        if acceso is None:
-            return JSONResponse({'detail': 'Las cuentas aún no están configuradas.'}, status_code=503)
+    @router.post('/api/v1/auth/recuperar/confirmar')
+    async def recuperar_confirmar(request: Request, e: RecuperarConfirmarEntrada):
+        r = bloqueado(request)
+        if r:
+            return r
         try:
-            await acceso.cambiar_clave(request.cookies.get('ly_session'), e.clave)
-        except DatosInvalidos as ex:
+            session = await acceso.confirmar_recuperacion(e.correo, e.codigo, e.clave)
+        except (AuthError, DatosInvalidos) as ex:
             return error(ex)
-        except AuthError as ex:
-            return JSONResponse({'detail': ex.mensaje if ex.mensaje != AuthError().mensaje else 'Inicia sesión para cambiar tu clave.'}, status_code=401)
-        return {'detail': 'Tu clave se actualizó.'}
+        acceso.salir(request.cookies.get('ly_session'))
+        response = JSONResponse({'estado': 'sesion'})
+        poner_sesion(response, session)
+        return response
 
     @router.post('/api/v1/auth/google')
     def google():

@@ -42,6 +42,9 @@ services:
       ADMIN_CORREOS: ${ADMIN_CORREOS:-}
       SUPABASE_PROJECT_URL: ${SUPABASE_PROJECT_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      # Opcionales: vacíos = fotos en el volumen local.
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-llegueya-fotos}
       SUPABASE_GOOGLE_ACTIVO: ${SUPABASE_GOOGLE_ACTIVO:-false}
       DB_CATALOGO_DSN: postgresql://svc_catalogo:${DB_CATALOGO_PASSWORD}@db:5432/llegueya
       DB_COMUNIDAD_DSN: postgresql://svc_comunidad:${DB_COMUNIDAD_PASSWORD}@db:5432/llegueya

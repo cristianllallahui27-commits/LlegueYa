@@ -84,7 +84,7 @@ En cada backend (panel del hosting, nunca en Git):
 
 Con `BORDE_CLAVE` puesta, el backend rechaza con 403 cualquier petición a `/api` que no venga del Worker (salvo `/api/v1/health`) y toma la IP real del visitante de `CF-Connecting-IP` para el límite de intentos.
 
-Y en Supabase → Authentication → URL Configuration: Site URL con el dominio nuevo y Redirect URLs `https://<dominio>/api/v1/auth/callback` y `https://<dominio>/api/v1/auth/recuperacion`. En Google Cloud, el origen autorizado es el dominio nuevo.
+Y en Supabase → Authentication → URL Configuration: Site URL con el dominio nuevo y Redirect URLs `https://<dominio>/api/v1/auth/callback`. En Google Cloud, el origen autorizado es el dominio nuevo.
 
 ## 6. Comprobar después de publicar
 

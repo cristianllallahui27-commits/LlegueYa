@@ -3,7 +3,7 @@
 El esquema `publicidad` de Supabase ya tiene tablas de campañas y planes; el
 adaptador PostgreSQL queda pendiente para la siguiente etapa (ver docs/06).
 """
-from pathlib import Path
+from services.compartido.almacen import mime_de_clave
 
 
 class RepositorioMemoria:
@@ -39,19 +39,18 @@ class RepositorioMemoria:
         return sum(1 for u in self._fotos.values() if u == usuario_id)
 
 
-class AlmacenCarpeta:
-    """Fotos en una carpeta local (desarrollo). En producción: Supabase Storage u otro bucket."""
+class AlmacenNegocios:
+    """Adapta el almacén común (disco, memoria o Supabase Storage) al puerto de Publicidad."""
 
-    def __init__(self, carpeta):
-        self.carpeta = Path(carpeta)
+    def __init__(self, almacen):
+        self.almacen = almacen
 
     def guardar(self, nombre, datos):
-        self.carpeta.mkdir(parents=True, exist_ok=True)
-        (self.carpeta / nombre).write_bytes(datos)
+        self.almacen.guardar(nombre, datos, mime_de_clave(nombre))
 
     def leer(self, nombre):
-        ruta = self.carpeta / nombre
-        return ruta.read_bytes() if ruta.is_file() else None
+        r = self.almacen.leer(nombre)
+        return r[0] if r else None
 
 
 class AlmacenMemoria:

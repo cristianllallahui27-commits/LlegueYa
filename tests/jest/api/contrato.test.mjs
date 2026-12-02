@@ -14,7 +14,7 @@ describe('OpenAPI / Swagger', () => {
 
   test('cada operación tiene resumen, grupo y declara si requiere sesión', () => {
     const ops = Object.entries(contrato.paths).flatMap(([ruta, m]) => Object.entries(m).map(([metodo, op]) => ({ ruta, metodo, op })));
-    expect(ops.length).toBeGreaterThanOrEqual(80);
+    expect(ops.length).toBeGreaterThanOrEqual(79);
     for (const { op } of ops) {
       expect(op.summary.length).toBeGreaterThan(5);
       expect(op.tags).toHaveLength(1);

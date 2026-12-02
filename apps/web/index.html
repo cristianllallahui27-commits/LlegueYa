@@ -210,17 +210,30 @@
         <p class="nota" id="verificar-nota">Te enviamos un código de 6 dígitos a <strong id="verificar-correo-texto"></strong>. Revisa también spam.</p>
         <input type="hidden" name="correo" id="verificar-correo">
         <label class="etiqueta sr-solo" for="verificar-codigo">Código de verificación</label>
-        <input id="verificar-codigo" class="campo-codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••••" required>
+        <input id="verificar-codigo" class="campo-codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required>
         <button class="boton boton-principal boton-grande" type="submit">Verificar y entrar</button>
         <button class="boton boton-texto" type="button" id="verificar-reenviar">Reenviar código</button>
         <button class="boton boton-texto" type="button" data-pestana="registro">Usar otro correo</button>
       </form>
       <form id="form-recuperar" class="form-acceso" novalidate hidden>
-        <p class="nota">Te enviaremos un enlace para crear una clave nueva. Ábrelo en este mismo navegador.</p>
+        <p class="nota">Te enviaremos un código de 6 dígitos a tu correo.</p>
         <label class="etiqueta sr-solo" for="recuperar-correo">Correo de tu cuenta</label>
         <input id="recuperar-correo" name="correo" type="email" autocomplete="email" required maxlength="254" placeholder="Correo de tu cuenta">
-        <button class="boton boton-principal boton-grande" type="submit">Enviar enlace</button>
+        <button class="boton boton-principal boton-grande" type="submit">Enviar código</button>
         <p class="acceso-cambio"><button class="boton-enlace" type="button" data-pestana="entrar">Volver a iniciar sesión</button></p>
+      </form>
+      <form id="form-recuperar-codigo" class="form-acceso" novalidate hidden>
+        <p class="nota" id="recuperar-codigo-nota">Te enviamos un código de 6 dígitos a <strong id="recuperar-correo-texto"></strong>. Revisa también Spam.</p>
+        <input type="hidden" name="correo" id="recuperar-correo-oculto">
+        <label class="etiqueta sr-solo" for="recuperar-codigo">Código de 6 dígitos</label>
+        <input id="recuperar-codigo" class="campo-codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required>
+        <label class="etiqueta sr-solo" for="recuperar-clave">Clave nueva</label>
+        <input id="recuperar-clave" name="clave" type="password" autocomplete="new-password" required minlength="8" maxlength="72" placeholder="Clave nueva (8 a 72, con letras y números)">
+        <label class="etiqueta sr-solo" for="recuperar-clave2">Repite la clave nueva</label>
+        <input id="recuperar-clave2" name="repetida" type="password" autocomplete="new-password" required minlength="8" maxlength="72" placeholder="Repite la clave nueva">
+        <button class="boton boton-principal boton-grande" type="submit">Cambiar clave</button>
+        <button class="boton boton-texto" type="button" id="recuperar-reenviar">Reenviar código</button>
+        <button class="boton boton-texto" type="button" data-pestana="recuperar">Usar otro correo</button>
       </form>
     </div>
     <p class="nota" id="acceso-estado" role="status" aria-live="polite"></p>

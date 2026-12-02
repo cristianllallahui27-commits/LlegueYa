@@ -4,6 +4,7 @@ Suspender una cuenta falsa bloquea su acceso en Identidad y oculta lo que
 publicó en Comunidad. Solo responde a sesiones con rol administrador
 (correo listado en ADMIN_CORREOS).
 """
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -131,7 +132,7 @@ def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
         if r:
             return r
         try:
-            comunidad.quitar_foto(pid[:40])
+            await run_in_threadpool(comunidad.quitar_foto, pid[:40])
         except NoEncontrado:
             return JSONResponse({'detail': 'Esa publicación no tiene foto.'}, status_code=404)
         return {'id': pid, 'foto': None}

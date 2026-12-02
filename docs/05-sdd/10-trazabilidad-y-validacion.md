@@ -80,7 +80,7 @@ Las metas EQ existentes se evalúan en un entorno definido, con carga y conjunto
 | ID | Tema y responsable | Acción necesaria antes de producción |
 |---|---|---|
 | DP01 | Modelo Gemini · equipo técnico/propietario | Integrado como redactor opcional con modelo configurable (`GEMINI_MODEL`; por defecto, uno de la familia Flash). Falta evaluar cuotas, costo, privacidad y región antes de un uso con tráfico real. |
-| DP02 | Hosting Docker · propietario/operación | Resuelto para la demostración (Sprint 3): Render, plan free, detrás de un Worker de Cloudflare. Para uso real falta elegir capacidad y presupuesto, y mover a almacenamiento externo lo que hoy vive en memoria o disco efímero. |
+| DP02 | Hosting Docker · propietario/operación | Resuelto para la demostración (Sprint 3): Render, plan free, detrás de un Worker de Cloudflare. Para uso real falta elegir capacidad y presupuesto, y mover a almacenamiento externo lo que hoy vive en memoria (eventos, negocios, sesiones); las fotos ya están en Supabase Storage. |
 | DP03 | Proveedor de teselas · equipo técnico | Piloto de bajo volumen sujeto a política OSM; revisar proveedor al crecer. No prometer gratuidad ilimitada. |
 | DP04 | Tarifas y exposición · administrador | Definir importes, cuota, frecuencia y condiciones comerciales sin alterar contratos previos. |
 | DP05 | Versiones y capacidad · equipo técnico | Fijar versiones compatibles/digests, pools y recursos tras prueba local. |

@@ -103,7 +103,7 @@ Comando: `npm run test:api`
 | Credenciales incorrectas | `identidad.test.mjs` | 401 con mensaje idéntico para correo y clave |
 | Datos protegidos en base de datos | RLS en PostgreSQL | 67 tablas y 33 políticas verificadas ([doc. 4](04-base-de-datos-y-cache.md)) |
 
-Además, el backend rechaza claves `service_role` y `sb_secret`, y ningún secreto se versiona.
+Además, el login exige la clave publicable y el backend rechaza `service_role` y `sb_secret` en ese uso; la clave secreta solo la usa el almacén de fotos del servidor (Sprint 3), y ningún secreto se versiona.
 
 **Veredicto:** cumple.
 
@@ -119,6 +119,8 @@ Además, el backend rechaza claves `service_role` y `sb_secret`, y ningún secre
 | Cuenta suspendida oculta su contenido | `permisos.test.mjs`, pytest | contenido no visible |
 | Verificación de negocios (requisitos) y datos de contacto solo con sesión | `publicidad.test.mjs` | cumple |
 | Willaq Uma solo recomienda lugares reales | `asistente.test.mjs` | cinco preguntas, solo *slugs* existentes; plan falso rechazado con 422 |
+
+> Medido sin Gemini; con Gemini activo, ver el riesgo residual en [seguridad de IA y caché](../08-sprint3/05-seguridad-ia-y-cache.md).
 
 **Veredicto:** cumple.
 

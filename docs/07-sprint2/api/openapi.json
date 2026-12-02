@@ -196,7 +196,7 @@
         "tags": [
           "Identidad"
         ],
-        "summary": "Pedir enlace para recuperar la clave",
+        "summary": "Enviar código para recuperar la clave",
         "operationId": "recuperar_api_v1_auth_recuperar_post",
         "requestBody": {
           "content": {
@@ -232,39 +232,18 @@
         "security": []
       }
     },
-    "/api/v1/auth/recuperacion": {
-      "get": {
-        "tags": [
-          "Identidad"
-        ],
-        "summary": "Volver del enlace de recuperación (redirección)",
-        "operationId": "recuperacion_api_v1_auth_recuperacion_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        },
-        "description": "Público.",
-        "security": []
-      }
-    },
-    "/api/v1/auth/clave": {
+    "/api/v1/auth/recuperar/confirmar": {
       "post": {
         "tags": [
           "Identidad"
         ],
-        "summary": "Cambiar la clave de la sesión actual",
-        "operationId": "clave_api_v1_auth_clave_post",
+        "summary": "Cambiar la clave con el código recibido",
+        "operationId": "recuperar_confirmar_api_v1_auth_recuperar_confirmar_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ClaveEntrada"
+                "$ref": "#/components/schemas/RecuperarConfirmarEntrada"
               }
             }
           },
@@ -290,12 +269,8 @@
             }
           }
         },
-        "description": "Requiere sesión (401 sin ella).",
-        "security": [
-          {
-            "sesion": []
-          }
-        ]
+        "description": "Público.",
+        "security": []
       }
     },
     "/api/v1/auth/google": {
@@ -3350,20 +3325,6 @@
         ],
         "title": "Body_subir_foto_api_v1_publicidad_fotos_post"
       },
-      "ClaveEntrada": {
-        "properties": {
-          "clave": {
-            "type": "string",
-            "maxLength": 100,
-            "title": "Clave"
-          }
-        },
-        "type": "object",
-        "required": [
-          "clave"
-        ],
-        "title": "ClaveEntrada"
-      },
       "CodigoEntrada": {
         "properties": {
           "correo": {
@@ -3888,6 +3849,32 @@
         },
         "type": "object",
         "title": "PlanCambio"
+      },
+      "RecuperarConfirmarEntrada": {
+        "properties": {
+          "correo": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Correo"
+          },
+          "codigo": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Codigo"
+          },
+          "clave": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Clave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "correo",
+          "codigo",
+          "clave"
+        ],
+        "title": "RecuperarConfirmarEntrada"
       },
       "RecuperarEntrada": {
         "properties": {

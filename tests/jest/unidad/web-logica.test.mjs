@@ -119,9 +119,9 @@ test('Precios en soles', () => {
 
 import { esCorreoInstitucional, limpiarOfertas, problemaClave } from '../../../apps/web/js/util.js';
 
-test('Rutas nuevas: servicios y nueva clave', () => {
+test('Rutas nuevas: servicios; la vieja ruta de nueva clave ya no existe', () => {
   assert.deepEqual(leerRuta('#/servicios?rubro=artesania'), { vista: 'servicios', parametro: null, filtros: { rubro: 'artesania' } });
-  assert.equal(leerRuta('#/nueva-clave').vista, 'nueva-clave');
+  assert.equal(leerRuta('#/nueva-clave').vista, 'inicio');
 });
 
 test('Acceso con correo: claves, correo institucional y avisos', () => {
@@ -136,7 +136,7 @@ test('Acceso con correo: claves, correo institucional y avisos', () => {
   assert.ok(!esCorreoInstitucional('ana@gmail.com'));
   assert.ok(!esCorreoInstitucional(null));
   assert.match(mensajeEstadoAcceso('suspendida', true), /suspendida/);
-  assert.match(mensajeEstadoAcceso('enlace-vencido', false), /enlace/);
+  assert.equal(mensajeEstadoAcceso('enlace-vencido', true), null);   // la recuperación ya no usa enlaces
 });
 
 test('Ofertas de un negocio: limpia filas vacías y limita a 8', () => {

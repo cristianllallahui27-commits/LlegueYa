@@ -1,3 +1,4 @@
+import { iniciarCambioDeClave } from '../acceso.js';
 import { api } from '../api.js';
 import { avatar, error, foto, insigniaConfianza, postViajero, vacio } from '../componentes.js';
 import { confirmar } from '../confirmar.js';
@@ -56,22 +57,19 @@ function miCuenta(u) {
     try { guardarAvatar(u.id, { tipo: 'foto', data: await reducirFoto(archivo.files[0]) }); repintar(); avisar('Foto de perfil actualizada'); }
     catch (e) { avisar(e.message); }
   });
-  const f1 = el('input', { id: 'clave-nueva', type: 'password', autocomplete: 'new-password', minlength: 8, required: true });
-  const f2 = el('input', { id: 'clave-repite', type: 'password', autocomplete: 'new-password', minlength: 8, required: true });
-  const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
+  // La clave nueva se confirma con un código de 6 dígitos enviado al correo de la cuenta.
+  const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' },
+    u.correo ? `Te enviaremos un código de 6 dígitos a ${u.correo} para crear tu clave nueva.` : 'Tu cuenta no tiene un correo asociado: entra con Google.');
+  const enviarCodigo = el('button', { class: 'boton boton-secundario', type: 'submit', disabled: !u.correo || null }, 'Enviar código a mi correo');
   const form = el('form', { class: 'tarjeta form-plan', novalidate: true },
-    el('h3', { class: 'titulo-bloque' }, 'Cambiar mi clave'),
-    el('label', { class: 'etiqueta', for: 'clave-nueva' }, 'Clave nueva'), f1,
-    el('label', { class: 'etiqueta', for: 'clave-repite' }, 'Repite la clave'), f2,
-    nota, el('button', { class: 'boton boton-secundario', type: 'submit' }, 'Guardar clave'),
-    el('p', { class: 'nota' }, '¿La olvidaste? Cierra sesión y usa «Recuperar clave»: te enviamos un enlace al correo.'));
+    el('h3', { class: 'titulo-bloque' }, 'Cambiar mi clave'), nota, enviarCodigo);
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
-    if (f1.value !== f2.value) { nota.textContent = 'Las dos claves deben ser iguales.'; return; }
-    if (!(await confirmar({ titulo: 'Cambiar tu clave', mensaje: 'Tu clave actual dejará de funcionar y usarás la nueva para entrar.', aceptar: 'Guardar clave' }))) return;
-    nota.textContent = 'Guardando…';
-    try { const r = await api.nuevaClave(f1.value); nota.textContent = (r.detail || 'Tu clave se actualizó.') + ' Si los avisos de seguridad están activados en el servidor, también te llegará un correo.'; form.reset(); }
+    enviarCodigo.disabled = true;
+    nota.textContent = 'Enviando el código…';
+    try { await iniciarCambioDeClave(u.correo); nota.textContent = `Te enviamos un código de 6 dígitos a ${u.correo}.`; }
     catch (e) { nota.textContent = e.message; }
+    finally { enviarCodigo.disabled = false; }
   });
   const casillaSonido = el('input', { type: 'checkbox', checked: sonidoActivo() || null });
   casillaSonido.addEventListener('change', async () => {
