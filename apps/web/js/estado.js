@@ -1,23 +1,71 @@
 // Estado compartido de la sesión y acciones que exigen cuenta.
 import { api } from './api.js';
-import { mensajeEstadoAcceso } from './util.js';
+import { MENSAJE_SERVIDOR_NO_DISPONIBLE, mensajeEstadoAcceso, sesionConfirmada } from './util.js';
 
-export const estado = { usuario: null, metodos: { google: false, correo: false }, lugares: [], cargado: false };
+// `avisoServidor`: texto cuando la sesión no se pudo confirmar por un problema del servidor (no por un 401).
+export const estado = { usuario: null, metodos: { google: false, correo: false }, lugares: [], cargado: false, avisoServidor: null };
 const oyentes = new Set();
 
 export function alCambiarSesion(fn) { oyentes.add(fn); return () => oyentes.delete(fn); }
 export const cuentasActivas = () => estado.metodos.google || estado.metodos.correo;
 
+// Solo hay sesión con una respuesta 200 válida de /me; cualquier otra cosa (401, 404, 5xx, red, timeout, no JSON) = sin sesión.
 export async function cargarSesion() {
-  try {
-    const salud = await api.salud();
-    const m = salud.metodos || { google: salud.google_configurado, correo: false };
+  const [salud, yo] = await Promise.allSettled([api.salud(), api.yo()]);
+  estado.avisoServidor = null;
+  if (salud.status === 'fulfilled' && salud.value) {
+    const m = salud.value.metodos || { google: salud.value.google_configurado, correo: false };
     estado.metodos = { google: Boolean(m.google), correo: Boolean(m.correo) };
-  } catch { estado.metodos = { google: false, correo: false }; }
-  try { estado.usuario = cuentasActivas() ? await api.yo() : null; } catch { estado.usuario = null; }
+  } else {
+    estado.metodos = { google: false, correo: false };
+    if (salud.status === 'rejected' && salud.reason && salud.reason.noDisponible) estado.avisoServidor = salud.reason.message;
+  }
+  estado.usuario = yo.status === 'fulfilled' && sesionConfirmada(yo.value) ? yo.value : null;
+  if (estado.usuario) estado.avisoServidor = null;
+  else if (yo.status === 'rejected') { if (yo.reason && yo.reason.estado !== 401) estado.avisoServidor = yo.reason.message || estado.avisoServidor; }
+  else estado.avisoServidor = estado.avisoServidor || MENSAJE_SERVIDOR_NO_DISPONIBLE;   // 200 que no es un usuario válido
   estado.cargado = true;
   oyentes.forEach(fn => fn(estado.usuario));
   return estado.usuario;
+}
+
+// Muestra u oculta el aviso «servidor no disponible» (con «Reintentar») dentro del diálogo de acceso.
+export function pintarAvisoServidor() {
+  const caja = document.getElementById('acceso-servidor');
+  if (!caja) return;
+  document.getElementById('acceso-servidor-texto').textContent = estado.avisoServidor || '';
+  document.getElementById('acceso-servidor-reintentar').hidden = !estado.avisoServidor;
+  caja.classList.toggle('con-aviso', Boolean(estado.avisoServidor));
+}
+
+// Google y correo aparecen solo si están activos (se actualiza sin tocar lo que la persona esté escribiendo).
+export function aplicarMetodos() {
+  document.querySelectorAll('.acceso-google-form, .acceso-con-google').forEach(n => { n.hidden = !estado.metodos.google; });
+  document.querySelectorAll('.solo-correo').forEach(n => { n.hidden = !estado.metodos.correo; });
+}
+
+// Vuelve a confirmar la sesión sin recargar. Si ahora hay sesión, recarga para montar la app completa.
+let reintentando = false;
+export async function reintentarSesion() {
+  if (reintentando) return false;
+  reintentando = true;
+  const boton = document.getElementById('acceso-servidor-reintentar');
+  if (boton) { boton.disabled = true; boton.textContent = 'Reintentando…'; }
+  try {
+    await cargarSesion();
+    if (estado.usuario) {
+      // Desde la puerta se recarga para montar la app; con la app ya montada (sesión vencida) solo se cierra el acceso.
+      if (document.body.classList.contains('con-puerta')) location.reload();
+      else document.getElementById('dialogo-acceso').close();
+      return true;
+    }
+    aplicarMetodos();
+    pintarAvisoServidor();
+    return !estado.avisoServidor;
+  } finally {
+    reintentando = false;
+    if (boton) { boton.disabled = false; boton.textContent = 'Reintentar'; }
+  }
 }
 
 // Abre el diálogo de acceso en la pestaña pedida: 'entrar', 'registro' o 'recuperar'.
@@ -28,9 +76,10 @@ export function pedirAcceso(motivo, pestana = 'entrar', aviso = null) {
   nodoMotivo.textContent = motivo
     || 'Con tu cuenta puedes dar me gusta, comentar, conversar con Willaq Uma y compartir tus fotos.';
   // Google solo aparece si está configurado; el correo, si las cuentas con correo están activas.
-  document.querySelectorAll('.acceso-google-form, .acceso-con-google').forEach(n => { n.hidden = !estado.metodos.google; });
-  document.querySelectorAll('.solo-correo').forEach(n => { n.hidden = !estado.metodos.correo; });
-  document.getElementById('acceso-estado').textContent = aviso || mensajeEstadoAcceso(null, cuentasActivas()) || '';
+  aplicarMetodos();
+  pintarAvisoServidor();
+  // Con el servidor caído no se afirma que «las cuentas no están configuradas»: el aviso de arriba lo explica.
+  document.getElementById('acceso-estado').textContent = aviso || (estado.avisoServidor ? '' : mensajeEstadoAcceso(null, cuentasActivas())) || '';
   document.dispatchEvent(new CustomEvent('ly:acceso-pestana', { detail: pestana }));
   // Recordamos a dónde volver tras el acceso (solo rutas internas).
   try { sessionStorage.setItem('ly_volver', location.hash.startsWith('#/') ? location.hash : '#/inicio'); } catch { /* sin almacenamiento */ }

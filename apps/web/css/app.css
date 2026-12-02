@@ -1812,3 +1812,14 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .hoja-semana, .hoja-dias { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .hoja-dia { min-width: 0; min-height: 0; width: 100%; margin: 0; }
 .hoja-hueco { visibility: hidden; }
+
+/* Aviso de servidor no disponible (puerta) y texto de carga */
+.acceso-servidor { display: grid; gap: 8px; justify-items: start; }
+.acceso-servidor.con-aviso { margin: 10px 0; padding: 10px 12px; border-radius: 12px;
+  background: #FFF3D6; border: 1px solid #E9C46A; color: #4A3520; font-size: .92rem; }
+.acceso-servidor p { margin: 0; }
+.puerta-cargando { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 10px;
+  color: #FFF6E6; font: 600 1.05rem/1.4 var(--display); text-align: center; padding: 16px; pointer-events: none; }
+.puerta-cargando p { margin: 0; }
+.puerta-cargando img { filter: drop-shadow(0 6px 18px rgba(0,0,0,.4)); }
+.puerta-sin-js { inset: auto 0 24px; }
