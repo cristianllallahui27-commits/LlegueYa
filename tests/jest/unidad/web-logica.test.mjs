@@ -180,3 +180,37 @@ test('hrefSeguro solo deja pasar http(s) y rutas internas', async () => {
     assert.equal(hrefSeguro(malo), null, String(malo));
   }
 });
+
+// ---- Servidor no disponible vs. errores normales del backend ----
+import { MENSAJE_SERVIDOR_NO_DISPONIBLE, servidorNoDisponible, sesionConfirmada } from '../../../apps/web/js/util.js';
+
+test('Clasifica cuándo el servidor no está disponible', () => {
+  assert.match(MENSAJE_SERVIDOR_NO_DISPONIBLE, /se está iniciando o no está disponible\. Espera un minuto/);
+  assert.equal(servidorNoDisponible({ estado: 0 }), true);                                   // red o timeout
+  for (const estado of [502, 503, 504]) assert.equal(servidorNoDisponible({ estado, tipoContenido: 'text/plain' }), true);
+  assert.equal(servidorNoDisponible({ estado: 404, tipoContenido: 'text/plain' }), true);      // 404 de Render sin servidor
+  assert.equal(servidorNoDisponible({ estado: 404, tipoContenido: '' }), true);
+  assert.equal(servidorNoDisponible({ estado: 500, tipoContenido: 'text/html' }), true);
+  assert.equal(servidorNoDisponible({ estado: 200, tipoContenido: 'text/html; charset=utf-8' }), true);
+  assert.equal(servidorNoDisponible({ estado: 418, tipoContenido: 'application/json', datos: { mantenimiento: true } }), true);
+  // Errores normales del backend: JSON con detail.
+  assert.equal(servidorNoDisponible({ estado: 404, tipoContenido: 'application/json', datos: { detail: 'No existe.' } }), false);
+  assert.equal(servidorNoDisponible({ estado: 401, tipoContenido: 'application/json; charset=utf-8', datos: { detail: 'Inicia sesión.' } }), false);
+  assert.equal(servidorNoDisponible({ estado: 422, tipoContenido: 'application/json', datos: { detail: [] } }), false);
+  assert.equal(servidorNoDisponible({ estado: 500, tipoContenido: 'application/json', datos: { detail: 'Falló.' } }), false);
+  assert.equal(servidorNoDisponible({ estado: 200, tipoContenido: 'application/json', datos: { id: 1 } }), false);
+  assert.equal(servidorNoDisponible({ estado: 401, tipoContenido: 'application/json' }), false);
+});
+
+test('Solo un usuario válido confirma la sesión', () => {
+  assert.equal(sesionConfirmada({ id: 'u1', correo: 'a@b.pe', nombre: 'Ana' }), true);
+  assert.equal(sesionConfirmada({ nombre: 'Ana' }), true);
+  for (const x of [null, undefined, '', 'html', 5, [], {}, { detail: 'x' }]) assert.equal(sesionConfirmada(x), false);
+});
+
+test('503 JSON con detail es error normal; con mantenimiento o sin JSON es servidor no disponible', () => {
+  assert.equal(servidorNoDisponible({ estado: 503, tipoContenido: 'application/json', datos: { detail: 'Las cuentas aún no están configuradas.' } }), false);
+  assert.equal(servidorNoDisponible({ estado: 503, tipoContenido: 'application/json', datos: { detail: 'x', mantenimiento: true } }), true);
+  assert.equal(servidorNoDisponible({ estado: 502, tipoContenido: 'text/html' }), true);
+  assert.equal(servidorNoDisponible({ estado: 504, tipoContenido: 'application/json', datos: null }), true);
+});

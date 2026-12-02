@@ -1,7 +1,7 @@
 // Pruebas Jest del Worker de borde (infra/cloudflare/borde) sin Cloudflare: fetch y caché simulados.
 import { expect, test } from '@jest/globals';
 import assert from 'node:assert/strict';
-import { crearBorde, esCacheable, hash, leerCookie, listarOrigenes, ordenDeIntento, respuestaGuardable, PAUSA_CAIDO_MS }
+import { crearBorde, esCacheable, hash, leerCookie, listarOrigenes, ordenDeIntento, respuestaGuardable, PAUSA_CAIDO_MS, MENSAJE_NO_DISPONIBLE, origenCaido }
   from '../../../infra/cloudflare/borde/src/logica.js';
 
 // Las respuestas JSON vienen de otro «realm» (fetch de Node): se comparan por valor con expect().toEqual.
@@ -134,12 +134,14 @@ test('Failover por 503 en lecturas; escrituras nunca se repiten', async () => {
   const post = new Request('https://app.pe/api/v1/comunidad/likes', { method: 'POST', body: '{"id":1}', headers: { 'content-type': 'application/json' } });
   const r2 = await crearBorde({ fetch: p2, azar: () => 0 }).fetch(post, env);
   assert.equal(r2.status, 503);
-  assert.match((await r2.json()).detail, /mantenimiento/);
+  assert.match((await r2.json()).detail, /no está disponible/);
   assert.equal(llamadas.length, 1);
-  // Un 503 en escritura se devuelve tal cual (no se reintenta).
-  const { pedir: p3 } = backends({ [A]: { estado: 503, cuerpo: '{"detail":"x"}' }, [B]: { cuerpo: '{}' } });
+  // Un 503 JSON del backend en escritura se devuelve tal cual (con su detail) y no se reintenta.
+  const { pedir: p3, llamadas: l3 } = backends({ [A]: { estado: 503, cuerpo: '{"detail":"x"}', cabeceras: { 'content-type': 'application/json' } }, [B]: { cuerpo: '{}' } });
   const r3 = await crearBorde({ fetch: p3, azar: () => 0 }).fetch(new Request('https://app.pe/api/v1/comunidad/likes', { method: 'POST', body: '{}' }), env);
   assert.equal(r3.status, 503);
+  igual(await r3.json(), { detail: 'x' });
+  assert.equal(l3.length, 1);
 });
 
 test('Todos caídos o sin configuración', async () => {
@@ -147,7 +149,7 @@ test('Todos caídos o sin configuración', async () => {
   assert.equal((await crearBorde({ fetch: pedir }).fetch(new Request('https://app.pe/api/v1/eventos'), env)).status, 503);
   const r = await crearBorde({ fetch: pedir }).fetch(new Request('https://app.pe/api/v1/eventos'), { ...env, ORIGENES: '' });
   assert.equal(r.status, 500);
-  // Último backend con 503 en lectura: se entrega su respuesta.
+  // Último backend con 503 no JSON en lectura: aviso de mantenimiento (503 JSON del Worker).
   const { pedir: p2 } = backends({ [A]: { estado: 503 }, [B]: { estado: 503 } });
   assert.equal((await crearBorde({ fetch: p2 }).fetch(new Request('https://app.pe/api/v1/eventos'), env)).status, 503);
 });
@@ -176,4 +178,80 @@ test('X-LlegueYa-IP lleva la IP real y pisa una falsificada por el cliente', asy
   const borde = crearBorde({ fetch: pedir, azar: () => 0 });
   await borde.fetch(new Request('https://app.pe/api/v1/auth/login', { method: 'GET', headers: { 'cf-connecting-ip': '190.12.1.9', 'x-llegueya-ip': '6.6.6.6' } }), env);
   assert.equal(llamadas[0].init.headers.get('x-llegueya-ip'), '190.12.1.9');
+});
+
+// ---- Servidor caído: Render sin servicio (no-server), 502/503/504, conexión y timeout ----
+const MENSAJE = 'El servidor se está iniciando o no está disponible. Espera un minuto y vuelve a intentarlo.';
+const unico = { ...env, ORIGENES: A };
+const noServer = () => new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain', 'x-render-routing': 'no-server' } });
+
+async function esMantenimiento(r) {
+  assert.equal(r.status, 503);
+  assert.match(r.headers.get('content-type'), /application\/json/);
+  assert.equal(r.headers.get('retry-after'), '60');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  igual(await r.json(), { detail: MENSAJE, mantenimiento: true });
+}
+
+test('Render sin servidor (404 x-render-routing: no-server) → 503 JSON de mantenimiento', async () => {
+  const { pedir } = backends({ [A]: noServer });
+  const borde = crearBorde({ fetch: pedir });
+  await esMantenimiento(await borde.fetch(new Request('https://app.pe/api/v1/auth/me'), unico));
+  assert.equal(MENSAJE_NO_DISPONIBLE, MENSAJE);
+  // Queda marcado como caído, igual que en el failover.
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), unico)).json(), { estado: 'degradado' });
+  // También en escrituras (no se reintentan).
+  const post = new Request('https://app.pe/api/v1/auth/entrar', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
+  await esMantenimiento(await crearBorde({ fetch: pedir }).fetch(post, unico));
+});
+
+test('no-server en un backend: la lectura pasa al siguiente', async () => {
+  const { pedir } = backends({ [A]: noServer, [B]: { cuerpo: '{"ok":1}' } });
+  const r = await crearBorde({ fetch: pedir, azar: () => 0 }).fetch(new Request('https://app.pe/api/v1/eventos'), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-llegueya-backend'), '2');
+});
+
+test('502, 503, 504 y fallos de conexión o timeout → 503 JSON de mantenimiento', async () => {
+  for (const estado of [502, 503, 504]) {
+    const { pedir } = backends({ [A]: { estado, cuerpo: '<html>gateway</html>', cabeceras: { 'content-type': 'text/html' } } });
+    await esMantenimiento(await crearBorde({ fetch: pedir }).fetch(new Request('https://app.pe/api/v1/auth/me'), unico));
+  }
+  const tiempo = Object.assign(new Error('tiempo agotado'), { name: 'TimeoutError' });
+  for (const falla of [new Error('ECONNREFUSED'), tiempo]) {
+    const { pedir } = backends({ [A]: falla });
+    await esMantenimiento(await crearBorde({ fetch: pedir }).fetch(new Request('https://app.pe/api/v1/auth/me'), unico));
+  }
+});
+
+test('Un 404 JSON del backend (FastAPI) y los errores normales pasan tal cual', async () => {
+  const { pedir } = backends({ [A]: { estado: 404, cuerpo: '{"detail":"Lugar no encontrado."}', cabeceras: { 'content-type': 'application/json' } } });
+  const borde = crearBorde({ fetch: pedir });
+  const r = await borde.fetch(new Request('https://app.pe/api/v1/catalogo/lugares/nada'), unico);
+  assert.equal(r.status, 404);
+  igual(await r.json(), { detail: 'Lugar no encontrado.' });
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), unico)).json(), { estado: 'ok' });   // no quedó «caído»
+  const { pedir: p2 } = backends({ [A]: { estado: 401, cuerpo: '{"detail":"Inicia sesión para continuar."}' } });
+  assert.equal((await crearBorde({ fetch: p2 }).fetch(new Request('https://app.pe/api/v1/auth/me'), unico)).status, 401);
+  assert.equal(origenCaido(new Response('x', { status: 404 })), false);
+  assert.equal(origenCaido(noServer()), true);
+});
+
+test('La petición al origen lleva timeout y las cabeceras de firma se conservan', async () => {
+  const { pedir, llamadas } = backends({ [A]: { cuerpo: '{}' } });
+  await crearBorde({ fetch: pedir }).fetch(new Request('https://app.pe/api/v1/health', { headers: { 'cf-connecting-ip': '1.2.3.4' } }), unico);
+  assert.ok(llamadas[0].init.signal instanceof AbortSignal);
+  assert.equal(llamadas[0].init.headers.get('x-llegueya-borde'), 'secreto');
+  assert.equal(llamadas[0].init.headers.get('x-llegueya-ip'), '1.2.3.4');
+});
+
+test('Un 503 JSON legítimo del backend pasa tal cual y no marca el origen como caído', async () => {
+  const { pedir } = backends({ [A]: { estado: 503, cuerpo: '{"detail":"Las cuentas aún no están configuradas."}', cabeceras: { 'content-type': 'application/json' } } });
+  const borde = crearBorde({ fetch: pedir });
+  const r = await borde.fetch(new Request('https://app.pe/api/v1/auth/me'), unico);
+  assert.equal(r.status, 503);
+  igual(await r.json(), { detail: 'Las cuentas aún no están configuradas.' });
+  igual(await (await borde.fetch(new Request('https://app.pe/__borde/salud'), unico)).json(), { estado: 'ok' });
+  assert.equal(origenCaido(new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })), false);
+  assert.equal(origenCaido(new Response('x', { status: 503, headers: { 'content-type': 'text/html' } })), true);
 });

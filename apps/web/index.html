@@ -14,7 +14,7 @@
   <script src="vendor/leaflet/leaflet.js" defer></script>
   <script type="module" src="js/app.js"></script>
 </head>
-<body>
+<body class="con-puerta">
   <!-- Iconos propios (trazos simples, sin marcas de terceros) -->
   <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-ojo" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -135,9 +135,14 @@
   </section>
 
   <!-- Puerta de entrada: sin sesión solo se ve esto (fotos del catálogo en movimiento, desenfocadas) -->
-  <div id="puerta" class="puerta" hidden>
+  <div id="puerta" class="puerta">
     <div id="puerta-fondo" class="puerta-fondo" aria-hidden="true"></div>
     <div class="puerta-velo" aria-hidden="true"></div>
+    <div id="puerta-cargando" class="puerta-cargando" role="status">
+      <img src="logo.png" alt="" width="96" height="96">
+      <p>Conectando con LlegueYa…</p>
+    </div>
+    <noscript><p class="puerta-cargando puerta-sin-js">LlegueYa necesita JavaScript para funcionar. Actívalo en tu navegador y recarga la página.</p></noscript>
     <div class="puerta-marca">
       <img src="logo.png" alt="" width="84" height="84">
       <p class="puerta-nombre">Llegue<span>Ya</span></p>
@@ -158,6 +163,10 @@
     <img src="logo.png" alt="LlegueYa: llama, montañas y patrimonio de Ayacucho" class="acceso-logo" width="120" height="120">
     <h2 id="acceso-titulo">¡Bienvenido a LlegueYa!</h2>
     <p id="acceso-motivo">Lugares, fiestas y experiencias reales de viajeros en Ayacucho.</p>
+    <div id="acceso-servidor" class="acceso-servidor">
+      <p id="acceso-servidor-texto" role="status" aria-live="polite"></p>
+      <button id="acceso-servidor-reintentar" class="boton boton-secundario" type="button" hidden>Reintentar</button>
+    </div>
 
     <!-- Paso 1: bienvenida con las tres formas de entrar -->
     <div id="acceso-bienvenida" class="acceso-paso">

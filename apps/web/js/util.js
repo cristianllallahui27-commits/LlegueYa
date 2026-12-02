@@ -100,6 +100,28 @@ export function textoComentarios(n) {
   return n === 1 ? 'Ver 1 comentario' : `Ver los ${n} comentarios`;
 }
 
+export const MENSAJE_SERVIDOR_NO_DISPONIBLE = 'El servidor se está iniciando o no está disponible. Espera un minuto y vuelve a intentarlo.';
+export const MENSAJE_SERVIDOR_FALLO = 'Algo falló en el servidor. Vuelve a intentarlo.';
+
+// ¿La respuesta de una ruta /api indica que el servidor no está disponible (arrancando, caído o sin desplegar)?
+// `estado` 0 = error de red o timeout. Los errores normales del backend traen JSON con `detail` y NO cuentan.
+export function servidorNoDisponible({ estado, tipoContenido = '', datos = null } = {}) {
+  const json = /json/i.test(String(tipoContenido));
+  if (estado === 0) return true;
+  if (datos && datos.mantenimiento === true) return true;              // JSON de mantenimiento del Worker
+  // Un 502/503/504 con JSON y detail de texto es un error normal del backend: se muestra ese detail.
+  if ([502, 503, 504].includes(estado)) return !(json && datos && typeof datos.detail === 'string');
+  if ((estado === 404 || estado >= 500) && !json) return true;         // p. ej. el 404 text/plain de Render sin servidor
+  if (estado >= 200 && estado < 300 && /html/i.test(String(tipoContenido))) return true;   // un proxy devolvió una página, no la API
+  return false;
+}
+
+// Una sesión solo está confirmada con un objeto de usuario válido (la respuesta 200 de /me).
+export function sesionConfirmada(datos) {
+  return Boolean(datos) && typeof datos === 'object' && !Array.isArray(datos)
+    && ['id', 'correo', 'nombre'].some(k => typeof datos[k] === 'string' || typeof datos[k] === 'number');
+}
+
 export function mensajeEstadoAcceso(estado, configurado) {
   if (estado === 'suspendida') return 'Esta cuenta está suspendida por incumplir las normas de la comunidad. Si crees que es un error, escribe al equipo de LlegueYa.';
   if (!configurado) return 'Las cuentas se activan cuando el proyecto Supabase está configurado.';

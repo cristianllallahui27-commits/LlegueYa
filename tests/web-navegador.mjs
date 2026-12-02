@@ -56,6 +56,21 @@ try {
     await page.goto(BASE + '/#/explorar');                     // ninguna sección se ve sin cuenta
     assert.ok(await page.locator('#puerta').isVisible());
   });
+  await paso('Servidor caído: la puerta se muestra con aviso y «Reintentar», nunca la app interna', async () => {
+    const caido = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    // Simula el 404 text/plain de Render sin servicio en toda la API.
+    await caido.route('**/api/**', r => r.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found', headers: { 'x-render-routing': 'no-server' } }));
+    await caido.goto(BASE + '/#/inicio');
+    await caido.locator('#puerta').waitFor();
+    const aviso = caido.locator('#acceso-servidor');
+    await aviso.waitFor();
+    assert.match(await aviso.innerText(), /El servidor se está iniciando o no está disponible\. Espera un minuto y vuelve a intentarlo\./);
+    assert.equal(await caido.locator('.marco').isVisible(), false);
+    assert.equal(await caido.locator('#puerta-fondo img').count() > 0, true);   // fondo con imágenes locales
+    await caido.getByRole('button', { name: 'Reintentar' }).click();
+    assert.ok(await caido.locator('#puerta').isVisible());
+    await caido.close();
+  });
   await paso('Acceso con Google (doble) abre la aplicación', async () => {
     await entrarConGoogle(page, 'Viajera de Prueba');
     await page.locator('.perfil-flotante [data-perfil]').click();

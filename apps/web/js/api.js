@@ -1,38 +1,51 @@
 // Acceso a la API. Mismo origen: el navegador envía la cookie HttpOnly y el
 // encabezado Origin que el backend exige en cada escritura.
+import { MENSAJE_SERVIDOR_FALLO, MENSAJE_SERVIDOR_NO_DISPONIBLE, servidorNoDisponible } from './util.js';
+
 export class ErrorApi extends Error {
-  constructor(estado, mensaje, requiereSesion = false) {
+  constructor(estado, mensaje, requiereSesion = false, noDisponible = false) {
     super(mensaje);
     this.estado = estado;
     this.requiereSesion = requiereSesion;
+    this.noDisponible = noDisponible;   // servidor arrancando, caído o inalcanzable (no es un error normal del backend)
   }
 }
 
-async function pedir(ruta, opciones = {}) {
+// `timeoutMs` (opcional) corta la petición con AbortController: así no se queda colgada mientras el servidor despierta.
+async function pedir(ruta, { timeoutMs = 0, ...opciones } = {}) {
   let respuesta;
+  const control = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const reloj = control ? setTimeout(() => control.abort(), timeoutMs) : null;
   try {
-    respuesta = await fetch(ruta, { credentials: 'same-origin', ...opciones });
+    respuesta = await fetch(ruta, { credentials: 'same-origin', ...opciones, ...(control ? { signal: control.signal } : {}) });
   } catch {
-    throw new ErrorApi(0, 'No pudimos conectar. Revisa tu conexión y vuelve a intentarlo.');
-  }
+    // Sin red del dispositivo se pide revisar la conexión; si hay red, es el servidor (o el tiempo se agotó).
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ErrorApi(0, 'No pudimos conectar. Revisa tu conexión y vuelve a intentarlo.');
+    throw new ErrorApi(0, MENSAJE_SERVIDOR_NO_DISPONIBLE, false, true);
+  } finally { if (reloj) clearTimeout(reloj); }
   if (respuesta.status === 204) return null;
+  const tipoContenido = respuesta.headers.get('content-type') || '';
   let datos = null;
   try { datos = await respuesta.json(); } catch { /* respuesta sin cuerpo JSON */ }
+  if (servidorNoDisponible({ estado: respuesta.status, tipoContenido, datos })) {
+    throw new ErrorApi(respuesta.status, MENSAJE_SERVIDOR_NO_DISPONIBLE, false, true);
+  }
   if (!respuesta.ok) {
     // Sesión perdida o rol retirado: avisamos a la guardia (js/guardia.js) sin tocar el flujo de quien llamó.
     if (respuesta.status === 401 && !ruta.startsWith('/api/v1/auth/')) document.dispatchEvent(new CustomEvent('ly:sesion-vencida'));
     if (respuesta.status === 403 && ruta.includes('/admin')) document.dispatchEvent(new CustomEvent('ly:sin-permiso'));
     throw new ErrorApi(respuesta.status, (datos && datos.detail && typeof datos.detail === 'string')
-      ? datos.detail : 'Algo falló en el servidor. Vuelve a intentarlo.', Boolean(datos && datos.requiere_sesion) || respuesta.status === 401);
+      ? datos.detail : MENSAJE_SERVIDOR_FALLO, Boolean(datos && datos.requiere_sesion) || respuesta.status === 401);
   }
   return datos;
 }
 
+const TIMEOUT_SESION_MS = 20_000;
 const json = (metodo, cuerpo) => ({ method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
 
 export const api = {
-  salud: () => pedir('/api/v1/health'),
-  yo: () => pedir('/api/v1/auth/me'),
+  salud: () => pedir('/api/v1/health', { timeoutMs: TIMEOUT_SESION_MS }),
+  yo: () => pedir('/api/v1/auth/me', { timeoutMs: TIMEOUT_SESION_MS }),
   registrar: datos => pedir('/api/v1/auth/registro', json('POST', datos)),
   entrar: (correo, clave) => pedir('/api/v1/auth/entrar', json('POST', { correo, clave })),
   recuperar: correo => pedir('/api/v1/auth/recuperar', json('POST', { correo })),

@@ -3,23 +3,32 @@
 // Solo animación CSS (transform), sin librerías ni estilos en línea; respeta «reducir movimiento».
 import { api } from './api.js';
 import { el, vaciar } from './dom.js';
-import { cuentasActivas, estado, pedirAcceso } from './estado.js';
+import { estado, pedirAcceso, reintentarSesion } from './estado.js';
 
 const $ = id => document.getElementById(id);
-let fotosCargadas = false;
+let fondoListo = false, cargandoFondo = false;
+
+// Imágenes propias del proyecto (sin CDN) para el fondo cuando la API no responde.
+const FOTOS_LOCALES = ['img/icono-templos.png', 'img/icono-artesania.png', 'img/icono-aventura.png', 'img/icono-comunidad.png'];
 
 export const puertaActiva = () => document.body.classList.contains('con-puerta');
-export const debeMostrarse = () => cuentasActivas() && !estado.usuario;
+// Sin una sesión confirmada por /me, siempre se muestra la puerta (nunca la app interna).
+export const debeMostrarse = () => !estado.usuario;
 
 async function pintarFondo() {
-  if (fotosCargadas) return;
-  fotosCargadas = true;
+  if (fondoListo || cargandoFondo) return;
+  cargandoFondo = true;
   let urls = [];
-  try {
-    const { items } = await api.lugares({ limite: 48 });
-    urls = items.filter(l => l.portada && l.portada.url).map(l => l.portada.url.replace(/width=\d+/, 'width=480'));
-  } catch { /* sin fotos: queda el degradado de fondo */ }
-  if (!urls.length) return;
+  // Con el servidor caído no se pide el catálogo: el fondo usa imágenes locales y se renueva al recuperarse.
+  if (!estado.avisoServidor) {
+    try {
+      const { items } = await api.lugares({ limite: 48 });
+      urls = items.filter(l => l.portada && l.portada.url).map(l => l.portada.url.replace(/width=\d+/, 'width=480'));
+    } catch { /* sin fotos del catálogo: se usan las locales */ }
+  }
+  cargandoFondo = false;
+  if (urls.length) fondoListo = true;
+  else { if ($('puerta-fondo').childElementCount) return; urls = FOTOS_LOCALES; }
   while (urls.length < 12) urls = urls.concat(urls);
   const columnas = 4;
   const fondo = $('puerta-fondo');
@@ -31,11 +40,28 @@ async function pintarFondo() {
   }));
 }
 
+const REINTENTO_MS = 15_000, REINTENTO_MAX_MS = 120_000;
+let reloj = null;
+
+// Si la puerta se abrió por un servidor caído, reintenta sola cada ~15 s durante 2 min.
+function programarReintentos() {
+  if (reloj || !estado.avisoServidor) return;
+  const inicio = Date.now();
+  reloj = setInterval(async () => {
+    if (!puertaActiva() || !estado.avisoServidor || Date.now() - inicio >= REINTENTO_MAX_MS) { clearInterval(reloj); reloj = null; return; }
+    if (document.hidden) return;
+    if (await reintentarSesion()) pintarFondo();
+  }, REINTENTO_MS);
+}
+
 export async function abrirPuerta(aviso = null, pestana = 'bienvenida') {
   document.body.classList.add('con-puerta');
   $('puerta').hidden = false;
+  const cargando = $('puerta-cargando');
+  if (cargando) cargando.remove();
   pedirAcceso('Lugares, fiestas y experiencias reales de viajeros en Ayacucho, en un solo lugar.', pestana, aviso);
   pintarFondo();
+  programarReintentos();
 }
 
 export function cerrarPuerta() {
@@ -47,6 +73,8 @@ export function cerrarPuerta() {
 // Mientras la puerta está activa, el acceso no se puede cerrar (Esc o clic afuera).
 export function prepararPuerta() {
   const dialogo = $('dialogo-acceso');
+  const reintentar = $('acceso-servidor-reintentar');
+  if (reintentar) reintentar.addEventListener('click', async () => { if (await reintentarSesion()) pintarFondo(); });
   dialogo.addEventListener('cancel', ev => { if (puertaActiva()) ev.preventDefault(); });
   // Privacidad y términos sí se pueden leer sin cuenta.
   dialogo.addEventListener('click', ev => {
