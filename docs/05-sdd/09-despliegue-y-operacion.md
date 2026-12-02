@@ -19,7 +19,7 @@ El navegador entra por un **Worker de Cloudflare** (`llegueya-borde`, en `*.work
 | PostgreSQL y Auth | Supabase. El backend usa los logins `llegueya_catalogo` y `llegueya_comunidad`, que hacen `set local role svc_*`; nunca `postgres` ni `service_role` |
 | Gemini | Google AI, API REST `generateContent`; clave solo en el entorno del backend |
 | CI/CD | GitHub Actions (`.github/workflows/ci.yml`) |
-| Local con contenedores | `compose.yaml`: aplicación más PostgreSQL 16 con volumen y *healthcheck*, mismas imágenes que producción |
+| Local con contenedores | `compose.yaml`: aplicación más PostgreSQL 16 con volumen y *healthcheck*; la imagen de la aplicación es la misma que en producción (la base local es `postgres:16-alpine`, en producción es Supabase) |
 
 Los secretos se inyectan al iniciar (variables de Render, secretos de Wrangler, *secrets* de GitHub), no al construir la imagen; `.env.example` y `env.docker.ejemplo` son inventarios vacíos. Tabla completa de variables y su origen: [Sprint 3, Doc. 3](../08-sprint3/03-configuracion.md). Imagen: `python:3.12-slim`; la fijación de versiones por *digest* sigue pendiente (DP05).
 
@@ -32,7 +32,7 @@ Para desarrollo se usa el repositorio en memoria o Docker Compose con datos fict
 | HTML/CSS/JS públicos | Activos estáticos del Worker, servidos desde Cloudflare sin tocar el backend |
 | Lecturas públicas del catálogo (`/api/v1/catalogo/lugares`, `/mapa`, `/destinos`) | Cacheables en el borde solo sin sesión y si el backend declara `Cache-Control` público. En `*.workers.dev` la Cache API del Worker no actúa; solo lo haría con dominio propio |
 | API privada, sesiones, perfil y asistente | Sin caché compartida: `Cache-Control: no-store` por defecto |
-| Fotos subidas | Disco del contenedor (efímero en Render free). El almacén de objetos con CDN para derivados públicos queda como evolución |
+| Fotos subidas | Implementado: un bucket privado de Supabase Storage (`llegueya-fotos`) al que solo accede el backend con la clave secreta; las fotos se sirven desde el backend con las mismas URLs. Sin la clave (local, Docker, pruebas) se usa el disco. Quedan como evolución los originales y derivados, el retiro de EXIF y la CDN para derivados públicos |
 | Teselas | Petición directa del navegador al proveedor permitido, con atribución; no se hace *proxy* masivo |
 
 TLS cubre navegador-Worker, Worker-Render, Render-Supabase y Render-Gemini. La CSP fija `connect-src 'self'`: el navegador no habla con terceros salvo teselas e imágenes permitidas y las redirecciones OAuth.
@@ -54,9 +54,9 @@ Los valores de esta tabla son metas o límites de configuración, no garantías.
 
 Implementado: *healthchecks* (`/api/v1/health` y `/__borde/salud`, este último público y sin detalle), registro de peticiones del Worker (`observability` activado), registros del servicio en Render y mensajes de error genéricos sin credenciales ni contenido de conversaciones. Pendiente: `request_id` y correlación entre servicios, métricas y alertas.
 
-Los respaldos de PostgreSQL dependen del plan de Supabase y **no se afirma** ninguna copia ni restauración verificada. Las fotos subidas no tienen respaldo: viven en disco efímero. RPO 24 h y RTO 8 h siguen siendo metas propuestas para un piloto y deben validarse con un ensayo de restauración documentado después de ejecutarlo.
+Los respaldos de PostgreSQL dependen del plan de Supabase y **no se afirma** ninguna copia ni restauración verificada. Las fotos subidas viven en Supabase Storage, cuyo respaldo depende del plan y tampoco se afirma verificado. RPO 24 h y RTO 8 h siguen siendo metas propuestas para un piloto y deben validarse con un ensayo de restauración documentado después de ejecutarlo.
 
-Un reinicio o redespliegue del backend borra el estado en memoria (sesiones, eventos, negocios, recomendaciones) y las fotos subidas; las personas deben volver a iniciar sesión.
+Un reinicio o redespliegue del backend borra el estado en memoria (sesiones, eventos, negocios, recomendaciones); las fotos subidas se conservan en Storage, aunque queden sin su negocio o evento; las personas deben volver a iniciar sesión.
 
 ## 9.6 Liberación, reversión y verificación
 

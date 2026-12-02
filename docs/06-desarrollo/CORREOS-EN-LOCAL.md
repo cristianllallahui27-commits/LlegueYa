@@ -17,13 +17,14 @@ LlegueYa no guarda claves ni envía correos por su cuenta. Delega la identidad e
 | Correo ya registrado | 409 |
 | Cuenta suspendida o sin confirmar | 403 |
 | Demasiados intentos por minuto desde una IP | 429 |
+| Tras 5 códigos incorrectos (registro o recuperación) para el mismo correo | 429 durante 10 minutos |
 
 ## Modo de pruebas (el actual)
 
 - En Supabase, **Authentication → Sign In / Providers → Email → Confirm email** está desactivado.
 - Cualquier correo que se registre queda activo al instante, sin recibir mensaje y sin costo.
 - Sirve para probar el chatbot, publicar, comentar y administrar.
-- La recuperación de clave sí envía un correo desde Supabase. Con el servicio de correo predefinido de Supabase solo llega a los miembros del equipo del proyecto y tiene un límite bajo de envíos por hora.
+- La recuperación de clave sí envía un correo desde Supabase con un **código de 6 dígitos** (no un enlace): la persona lo escribe en LlegueYa junto con su clave nueva. Con el servicio de correo predefinido de Supabase solo llega a los miembros del equipo del proyecto y tiene un límite bajo de envíos por hora; con el SMTP propio (Gmail) llega a cualquier correo. La plantilla se configura como se explica en `CORREO-VERIFICACION.md`.
 
 ## Cuentas de prueba
 
@@ -41,7 +42,7 @@ El administrador ve la pestaña **Administración**; el usuario común no.
 - Las configuraciones privadas van en `.env`, en la raíz del proyecto. `.gitignore` lo excluye, así que no se sube a GitHub.
 - Lo único que se versiona es `.env.example`, con los nombres de las variables y los valores en blanco.
 - `PGPASSWORD` solo lo usan los scripts de migración. Se escribe a mano en `.env`.
-- Nunca se usan claves `service_role` ni `sb_secret`: el backend las rechaza.
+- Nunca se usan claves `service_role` ni `sb_secret` para el inicio de sesión ni los correos: el login exige la clave publicable y el backend rechaza las demás. La clave secreta solo la usa el almacén de fotos del servidor (`SUPABASE_SECRET_KEY`), y en local puede quedar vacía.
 - Si una clave se filtra, se cambia en Supabase (Database → Settings) y se actualiza en `.env`.
 
 ## Ejecutar el proyecto

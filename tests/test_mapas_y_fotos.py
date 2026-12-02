@@ -148,7 +148,7 @@ def test_terminales_ordena_genera_enlaces_unicos_y_valida_existencia():
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv('COMUNIDAD_FOTOS_DIR', str(tmp_path / 'comunidad'))
     monkeypatch.setenv('ADMIN_CORREOS', 'admin@llegueya.test')
-    monkeypatch.setattr(presentacion, 'CARPETA_FOTOS', tmp_path / 'catalogo')
+    monkeypatch.setenv('CATALOGO_FOTOS_DIR', str(tmp_path / 'catalogo'))
     return crear_app((ORIGIN, Acceso(GoogleDoble())))
 
 

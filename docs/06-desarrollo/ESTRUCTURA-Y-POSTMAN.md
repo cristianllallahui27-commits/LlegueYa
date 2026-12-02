@@ -10,7 +10,7 @@
 | Infraestructura | `infra/` y `.github/` | Cloudflare Worker, nginx, inicialización de PostgreSQL para Docker, colección de Postman y CI de GitHub Actions (`.github/workflows/ci.yml`) |
 | Pruebas | `tests/` | `test_*.py` (pytest), `jest/` (Jest), `carga/` (k6) y `web-navegador.mjs` (Playwright) |
 | Documentación | `docs/` | Sprint 1 y Sprint 2, desarrollo y arquitectura (`modelo-c4/`) |
-| Datos locales | `data/` | Fotos que sube administración (`data/fotos/catalogo/`). No se sube a GitHub |
+| Datos locales | `data/` | Fotos que se suben en local, Docker y pruebas (`data/fotos/`); en producción van a Supabase Storage. No se sube a GitHub |
 
 Dentro de cada servicio del backend se repite la misma estructura de Clean Architecture:
 `dominio.py` (reglas), `aplicacion.py` (casos de uso), `infraestructura.py` (base de datos o memoria),

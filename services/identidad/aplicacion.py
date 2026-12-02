@@ -1,10 +1,13 @@
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from typing import Protocol
-from .dominio import (CLAVE_INCORRECTA, CODIGO_BLOQUEADO, CUENTA_BLOQUEADA, CUENTA_SUSPENDIDA, AuthError, Credencial, Usuario, validar_clave,
-                      validar_codigo, validar_correo, validar_nombre)
+from .dominio import (CLAVE_INCORRECTA, CODIGO_BLOQUEADO, CODIGO_INVALIDO, CODIGO_USADO_MISMA_CLAVE, CUENTA_BLOQUEADA, CUENTA_SUSPENDIDA,
+                      MENSAJE_GENERICO, AuthError, Credencial, Usuario, validar_clave, validar_codigo, validar_correo, validar_nombre)
+
+log = logging.getLogger('llegueya.identidad')
 
 
 class ProveedorIdentidad(Protocol):
@@ -14,10 +17,12 @@ class ProveedorIdentidad(Protocol):
     # Correo y clave (Supabase Auth). Devuelven Credencial o None si falta confirmar el correo.
     async def registrar(self, correo: str, clave: str, nombre: str, challenge: str): ...
     async def entrar_con_clave(self, correo: str, clave: str) -> Credencial: ...
-    async def recuperar(self, correo: str, challenge: str) -> None: ...
+    async def recuperar(self, correo: str) -> None: ...
+    async def verificar_recuperacion(self, correo: str, codigo: str) -> Credencial: ...
     async def verificar_codigo(self, correo: str, codigo: str) -> Credencial: ...
     async def reenviar_codigo(self, correo: str) -> None: ...
     async def cambiar_clave(self, token: str, clave: str) -> None: ...
+    async def cerrar_sesion(self, token: str) -> None: ...
     async def refrescar(self, refresco: str) -> Credencial: ...
 
 
@@ -41,11 +46,13 @@ class Acceso:
         self.conocidos = {}     # usuario_id -> Usuario (cuentas que ya entraron; para el panel admin)
         self.fallos_codigo = {}  # correo -> (fallos, hasta) de códigos de verificación
         self.fallos_clave = {}   # correo -> (fallos, hasta): bloqueo por cuenta contra adivinar claves
+        self.recuperaciones = {}  # correo -> hasta: enfriamiento silencioso entre envíos de códigos de recuperación
 
     def limpiar(self):
         now = self.reloj()
         self.flujos = {k: v for k, v in self.flujos.items() if v[1] > now}
         self.sesiones = {k: v for k, v in self.sesiones.items() if v[1] > now}
+        self.recuperaciones = {k: v for k, v in self.recuperaciones.items() if v > now}
 
     def _nuevo_flujo(self, vigencia=600):
         self.limpiar()
@@ -111,24 +118,63 @@ class Acceso:
         self.flujos.pop(flow, None)
         return 'sesion', await self._abrir(credencial)
 
+    def _reservar(self, tabla, llave, maximo, bloqueo, bloqueado):
+        """Reserva un intento ANTES de esperar a Supabase (así peticiones simultáneas no se cuelan por encima del límite)."""
+        ahora = self.reloj()
+        fallos, hasta = tabla.get(llave, (0, 0))
+        if hasta <= ahora:
+            fallos = 0
+        if fallos >= maximo:
+            raise AuthError(bloqueado)
+        previo = tabla.get(llave)
+        reservado = (fallos + 1, ahora + bloqueo)
+        tabla[llave] = reservado
+        return previo, reservado
+
+    def _descontar(self, tabla, llave, reserva):
+        """Devuelve el intento reservado (el error no fue culpa de quien escribió el código/clave).
+
+        Si nadie tocó el contador entretanto, restaura exactamente el estado anterior (sin alargar la ventana de bloqueo);
+        si hubo intentos simultáneos, solo resta uno y conserva la ventana.
+        """
+        previo, reservado = reserva
+        actual = tabla.get(llave)
+        if actual == reservado:
+            if previo is None or previo[1] <= self.reloj():
+                tabla.pop(llave, None)
+            else:
+                tabla[llave] = previo
+        elif actual is not None:
+            fallos, hasta = actual
+            if fallos <= 1:
+                tabla.pop(llave, None)
+            else:
+                tabla[llave] = (fallos - 1, hasta)
+
+    async def _con_intentos(self, tabla, llave, llamada, cuenta):
+        """Ejecuta `llamada` con un intento reservado. Solo los errores para los que `cuenta(mensaje)` es verdadero
+        gastan el intento; límites de Supabase, caídas de red y errores 5xx lo devuelven."""
+        reserva = self._reservar(tabla, llave, 5, 600, CODIGO_BLOQUEADO)
+        try:
+            resultado = await llamada()
+        except AuthError as ex:
+            if not cuenta(ex.mensaje):
+                self._descontar(tabla, llave, reserva)
+            raise
+        except BaseException:
+            self._descontar(tabla, llave, reserva)
+            raise
+        tabla.pop(llave, None)
+        return resultado
+
     async def verificar_correo(self, correo, codigo):
         """Activa la cuenta con el código que llegó al correo y abre la sesión.
 
-        Supabase ya limita los intentos; además cortamos a los 5 fallos por correo durante 10 minutos.
+        Supabase ya limita los intentos; además cortamos a los 5 códigos inválidos por correo durante 10 minutos.
         """
         correo, codigo = validar_correo(correo), validar_codigo(codigo)
-        ahora = self.reloj()
-        fallos, hasta = self.fallos_codigo.get(correo, (0, 0))
-        if hasta <= ahora:
-            fallos = 0
-        if fallos >= 5:
-            raise AuthError(CODIGO_BLOQUEADO)
-        try:
-            credencial = await self.proveedor.verificar_codigo(correo, codigo)
-        except AuthError:
-            self.fallos_codigo[correo] = (fallos + 1, ahora + 600)
-            raise
-        self.fallos_codigo.pop(correo, None)
+        credencial = await self._con_intentos(self.fallos_codigo, correo, lambda: self.proveedor.verificar_codigo(correo, codigo),
+                                              lambda m: m == CODIGO_INVALIDO)
         return await self._abrir(credencial)
 
     async def reenviar_codigo(self, correo):
@@ -140,37 +186,75 @@ class Acceso:
     async def entrar(self, correo, clave):
         """Correo y clave. Tras 5 claves incorrectas la cuenta se bloquea 15 minutos (aunque cambie la IP)."""
         correo = validar_correo(correo)
-        ahora = self.reloj()
-        fallos, hasta = self.fallos_clave.get(correo, (0, 0))
-        if hasta <= ahora:
-            fallos = 0
-        if fallos >= self.INTENTOS_CLAVE:
-            raise AuthError(CUENTA_BLOQUEADA)
         if not isinstance(clave, str) or not clave or len(clave) > 72:
+            ahora = self.reloj()
+            fallos, hasta = self.fallos_clave.get(correo, (0, 0))
+            if hasta > ahora and fallos >= self.INTENTOS_CLAVE:
+                raise AuthError(CUENTA_BLOQUEADA)
             raise AuthError(CLAVE_INCORRECTA)
+        reserva = self._reservar(self.fallos_clave, correo, self.INTENTOS_CLAVE, self.BLOQUEO_CLAVE, CUENTA_BLOQUEADA)
         try:
             credencial = await self.proveedor.entrar_con_clave(correo, clave)
         except AuthError as ex:
-            if ex.mensaje == CLAVE_INCORRECTA:
-                fallos += 1
-                self.fallos_clave[correo] = (fallos, ahora + self.BLOQUEO_CLAVE)
-                if fallos >= self.INTENTOS_CLAVE:
-                    raise AuthError(CUENTA_BLOQUEADA) from ex
+            if ex.mensaje != CLAVE_INCORRECTA:
+                self._descontar(self.fallos_clave, correo, reserva)
+            elif self.fallos_clave.get(correo, (0, 0))[0] >= self.INTENTOS_CLAVE:
+                raise AuthError(CUENTA_BLOQUEADA) from ex
+            raise
+        except BaseException:
+            self._descontar(self.fallos_clave, correo, reserva)
             raise
         self.fallos_clave.pop(correo, None)
         return await self._abrir(credencial)
 
-    async def recuperar(self, correo):
-        """Envía el enlace para crear una clave nueva. Responde igual exista o no la cuenta."""
-        correo = validar_correo(correo)
-        flow, challenge = self._nuevo_flujo(vigencia=3600)
-        await self.proveedor.recuperar(correo, challenge)
-        return flow
+    ESPERA_RECUPERACION = 65   # 5 s más que el límite de 60 s entre correos de Supabase, para no chocar con él
 
-    async def cambiar_clave(self, session, clave):
-        clave = validar_clave(clave)
-        await self.actual(session)
-        await self.proveedor.cambiar_clave(self.sesiones[session][0], clave)
+    def reservar_recuperacion(self, correo):
+        """Valida el correo y decide si hay que enviar el código. Devuelve False durante el enfriamiento de 60 s por correo.
+
+        La respuesta HTTP es idéntica en ambos casos y no depende de que la cuenta exista.
+        """
+        correo = validar_correo(correo)
+        self.limpiar()
+        ahora = self.reloj()
+        if self.recuperaciones.get(correo, 0) > ahora or len(self.recuperaciones) >= 5000:
+            return False
+        self.recuperaciones[correo] = ahora + self.ESPERA_RECUPERACION
+        return True
+
+    async def enviar_recuperacion(self, correo):
+        """Pide a Supabase el correo con el código. Corre en segundo plano: nunca lanza ni cambia la respuesta al usuario."""
+        try:
+            await self.proveedor.recuperar(correo)
+        except AuthError as ex:
+            log.warning('recuperación: no se pudo enviar el código (%s)', ex.mensaje)
+        except Exception as ex:  # noqa: BLE001 - el envío es de mejor esfuerzo
+            log.warning('recuperación: error inesperado al enviar el código (%s)', type(ex).__name__)
+
+    async def confirmar_recuperacion(self, correo, codigo, clave):
+        """Cambia la clave con el código recibido y abre la sesión. Devuelve el id de sesión.
+
+        Valida todo antes de tocar a Supabase (así un error de formato no gasta el código). Los códigos inválidos
+        se cuentan por correo en un contador propio de recuperación (no el del registro, para que nadie pueda
+        bloquear el registro ajeno ni al revés): 5 fallos bloquean 10 minutos. Los límites de Supabase y las
+        caídas no cuentan.
+        """
+        correo, codigo, clave = validar_correo(correo), validar_codigo(codigo), validar_clave(clave)
+        credencial = await self._con_intentos(self.fallos_codigo, ('recuperar', correo),
+                                              lambda: self.proveedor.verificar_recuperacion(correo, codigo), lambda m: m == CODIGO_INVALIDO)
+        try:
+            await self.proveedor.cambiar_clave(credencial.token, clave)
+        except AuthError as ex:
+            # El código ya se consumió: se revoca la sesión de recuperación y se pide uno nuevo. No cuenta como fallo.
+            try:
+                await self.proveedor.cerrar_sesion(credencial.token)
+            except Exception:  # noqa: BLE001
+                pass
+            if 'distinta de la anterior' in ex.mensaje:
+                raise AuthError(CODIGO_USADO_MISMA_CLAVE) from ex
+            motivo = '' if ex.mensaje == MENSAJE_GENERICO else ex.mensaje + ' '
+            raise AuthError(f'El código ya se usó. {motivo}Pide uno nuevo e inténtalo otra vez.') from ex
+        return await self._abrir(credencial)
 
     async def actual(self, session):
         self.limpiar()

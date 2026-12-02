@@ -17,11 +17,10 @@ Convención de pruebas: `pytest` = `tests/test_*.py`, `jest-api` = `tests/jest/a
 | CA3 | **Dado** un correo ya registrado, **cuando** intento registrarlo otra vez, **entonces** recibo 409 | jest-api `identidad` |
 | CA4 | **Dado** una clave equivocada, **cuando** inicio sesión, **entonces** recibo 401 con el mismo mensaje exista o no el correo (no se revelan cuentas) | jest-api `identidad` |
 | CA5 | **Dado** 10 intentos fallidos desde una IP en un minuto, **cuando** hago el siguiente, **entonces** recibo 429 y otras IP siguen funcionando | jest-api `identidad` · pytest `test_cuentas` |
-| CA6 | **Dado** que olvidé mi clave, **cuando** pido recuperarla y abro el enlace en el mismo navegador, **entonces** puedo crear una clave nueva y entrar con ella | e2e «recuperación de clave» · pytest `test_cuentas` |
+| CA6 | **Dado** que olvidé mi clave, **cuando** pido recuperarla, escribo el código de 6 dígitos que llega a mi correo y elijo una clave nueva, **entonces** mi clave cambia y entro con ella | e2e «recuperación de clave» · pytest `test_cuentas` |
 | CA7 | **Dado** que Google está activo en Supabase, **cuando** elijo «Continuar con Google», **entonces** vuelvo con sesión mediante PKCE | e2e «Acceso con Google (doble)» · pytest `test_identidad` |
 | CA8 | **Dado** una petición de escritura sin el `Origin` del sitio, **entonces** se rechaza con 403 (CSRF) | jest-api `identidad` |
-
-Tareas técnicas: puerto `ProveedorIdentidad` y adaptador `Supabase` (signup, token, recover, PKCE) · reglas `validar_correo/clave/nombre` en el dominio · códigos HTTP por tipo de fallo (`ESTADOS_HTTP`) · `LimiteSimple` por IP · cookies `ly_session` (path `/api`) y `ly_flow` · diálogo de acceso con pestañas Entrar, Crear cuenta y Recuperar · vista `#/nueva-clave`.
+Tareas técnicas: puerto `ProveedorIdentidad` y adaptador `Supabase` (signup, token, recover, PKCE) · reglas `validar_correo/clave/nombre` en el dominio · códigos HTTP por tipo de fallo (`ESTADOS_HTTP`) · `LimiteSimple` por IP · cookies `ly_session` (path `/api`) y `ly_flow` · diálogo de acceso con pestañas Entrar, Crear cuenta y Recuperar, y el paso «Crea tu nueva clave» (código de 6 dígitos + clave nueva) · recuperación con `POST /auth/recuperar` (envío en segundo plano y enfriamiento de 65 s por correo) y `POST /auth/recuperar/confirmar`.
 
 ## F02 · Explorar lugares, ficha y mapa
 
@@ -86,6 +85,8 @@ Tareas técnicas: `Catalogo.guardar_lugar/cambiar_estado_lugar` · `construir_lu
 | CA3 | **Dado** «arma un viaje de N días», **entonces** propone un plan por días que puedo aceptar y queda en «Mi viaje» | jest-api `asistente` · pytest `test_willaq_propone_plan…` |
 | CA4 | **Dado** un plan alterado con lugares que no existen, **cuando** intento guardarlo, **entonces** recibo 422 | jest-api `asistente` |
 | CA5 | **Dado** que no inicié sesión, **cuando** escribo a Willaq Uma, **entonces** me pide entrar (401) | jest-api `permisos` |
+
+> Medido sin Gemini; con Gemini activo, ver el riesgo residual en [seguridad de IA y caché](../08-sprint3/05-seguridad-ia-y-cache.md).
 
 ## F07 · Negocios verificados: Servicios y artesanía
 

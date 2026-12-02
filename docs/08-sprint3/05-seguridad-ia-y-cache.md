@@ -26,7 +26,7 @@ flowchart LR
 Principios:
 
 1. **El contenido lo decide el motor de reglas**, no el modelo. Qué lugares, eventos, negocios y planes se mencionan sale de lo publicado y verificado en LlegueYa (regla de producto). Gemini no consulta datos ni herramientas: recibe texto y devuelve texto.
-2. **Gemini solo reescribe** los párrafos que el motor ya produjo, a partir de «hechos mínimos»: nombres de lugares, eventos y negocios con su rubro, y los párrafos descriptivos sin números largos (teléfonos). Sin IDs, sin autores, sin nombre del usuario.
+2. **Gemini solo reescribe** los párrafos que el motor ya produjo, a partir de «hechos mínimos»: nombres de lugares, eventos y negocios con su rubro, y los párrafos descriptivos sin números largos (teléfonos). Sin IDs, sin autores, sin nombre del usuario ni datos de contacto. Lo que sí viaja a Google es el texto de la pregunta que escribió la persona (recortado y delimitado).
 3. **Los datos sensibles no pasan por el modelo.** Los párrafos con teléfonos, WhatsApp, enlaces, precios de compra anticipada o avisos de «referencial» se reinsertan tal cual después de la redacción; el modelo nunca los reescribe.
 4. **Siempre hay respaldo.** Sin clave, con error de red, tiempo agotado, cuota excedida o salida rechazada, la persona recibe la respuesta del motor de reglas, sin error visible. La marca «Redactado con IA» solo aparece cuando de verdad se usó el modelo.
 5. **Sesión obligatoria**: sin cuenta, el endpoint del asistente responde 401.
@@ -40,13 +40,13 @@ Principios:
 | Inyección indirecta | Texto malicioso incrustado en publicaciones, reseñas, nombres de negocios o fichas que luego llega al modelo | El modelo solo recibe hechos mínimos filtrados por el motor (nombres y rubros, párrafos de plantilla); las experiencias de usuarios y las citas se reinsertan fuera del modelo; la salida se valida antes de mostrarse; el modelo no puede ejecutar acciones, solo producir texto |
 | Fuga del prompt de sistema | Pedirle al modelo que repita sus instrucciones | Las instrucciones viven solo en el servidor y no se envían al navegador; el prefiltro bloquea las peticiones típicas; el filtro de salida rechaza textos que contengan fragmentos de esas instrucciones |
 | Fuga de clave de API | Que la clave aparezca en una respuesta, un registro o la URL | La clave va en una cabecera (`x-goog-api-key`), nunca en la URL; solo existe como variable de entorno del backend; el filtro de salida rechaza patrones de claves y cabeceras; los registros usan mensajes genéricos sin pregunta, respuesta ni clave |
-| Fuga de datos de otros usuarios | Que el modelo reciba o revele datos personales | No se envían IDs, autores, correos, nombre ni contactos; la caché guarda solo respuestas de hechos sin datos personales; el modelo no tiene acceso a la base de datos |
+| Fuga de datos de otros usuarios | Que el modelo reciba o revele datos personales | No se envían IDs, autores, correos, nombre ni contactos (el texto libre de la pregunta sí se envía a Google, y la persona puede escribir en él datos propios: no se le piden ni se guardan); la caché guarda solo respuestas de hechos sin datos personales; el modelo no tiene acceso a la base de datos |
 | Alucinación de precios, teléfonos o enlaces | El modelo inventa un precio, un número o una URL | Las instrucciones prohíben inventar; el filtro de salida rechaza enlaces, dominios, correos, marcas de markdown y números largos; los teléfonos y precios se reinsertan desde el motor, no los genera el modelo; si la salida no pasa el filtro, se usa el respaldo |
 | Abuso y coste | Consumo de la cuota gratuita o del presupuesto | Sesión obligatoria; límite de llamadas por usuario y por minuto; tope diario global (`ASISTENTE_GEMINI_DIARIO`); caché de respuestas repetidas; tiempo de espera corto hacia Gemini |
 | Dependencia del proveedor | Gemini caído o sin cuota | Respaldo inmediato a reglas: el asistente nunca depende del modelo para responder |
 | Contenido fuera de alcance | Peticiones ajenas al turismo de Ayacucho | El motor de reglas solo conoce lo publicado; lo que no está publicado se dice como tal |
 
-Residuo aceptado: una redacción del modelo puede ser estilísticamente imperfecta aunque cumpla los filtros. No puede introducir lugares, negocios o cifras ajenos a los hechos, y siempre se puede responder sin él.
+Residuo aceptado: una redacción del modelo puede ser estilísticamente imperfecta aunque cumpla los filtros. La garantía técnica del filtro de salida cubre cifras que no estén en los hechos, números largos, enlaces, dominios y `@`, claves y fragmentos de las instrucciones. **No** impide por código que el modelo nombre un lugar o negocio ajeno: eso solo lo prohíben las instrucciones del sistema. Es un riesgo residual mitigado porque las fichas, los enlaces y los contactos los pone el motor de reglas, no el modelo, y porque siempre se puede responder sin él.
 
 ## 5.3 Caché del asistente
 

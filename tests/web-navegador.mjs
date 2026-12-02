@@ -289,14 +289,16 @@ try {
     await p.getByRole('button', { name: '¿Olvidaste tu clave?' }).click();
     await p.fill('#recuperar-correo', 'rosa.e@unsch.edu.pe');
     await p.locator('#form-recuperar button[type=submit]').click();
-    await p.locator('#acceso-estado', { hasText: 'te llegará un enlace' }).waitFor();
-    // El doble no envía correos: abrimos el enlace que Supabase enviaría.
-    await p.goto(BASE + '/api/v1/auth/recuperacion?code=' + encodeURIComponent('correo:rosa.e@unsch.edu.pe'));
-    await p.getByRole('heading', { name: 'Crea tu clave nueva' }).waitFor();
-    await p.fill('#nueva-clave', 'retablos2027');
-    await p.fill('#nueva-clave-2', 'retablos2027');
-    await p.getByRole('button', { name: 'Guardar clave' }).click();
-    await p.getByText('Tu clave se actualizó').waitFor();
+    // Recuperación por código: el doble de pruebas guarda el código fijo 246810 en lugar de enviar el correo.
+    await p.getByRole('heading', { name: 'Crea tu nueva clave' }).waitFor();
+    await p.locator('#acceso-estado', { hasText: 'código de 6 dígitos' }).waitFor();
+    await p.fill('#recuperar-codigo', '246810');
+    await p.fill('#recuperar-clave', 'retablos2027');
+    await p.fill('#recuperar-clave2', 'retablos2027');
+    await p.locator('#form-recuperar-codigo button[type=submit]').click();
+    await confirmarEn(p);
+    await p.locator('#puerta').waitFor({ state: 'hidden' });
+    await cerrarAvisos(p);
     await p.locator('.perfil-flotante [data-salir] button').click();
     await confirmarEn(p);
     await p.locator('#puerta').waitFor();

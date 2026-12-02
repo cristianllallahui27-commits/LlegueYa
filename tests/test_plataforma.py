@@ -535,7 +535,7 @@ def test_foto_propia_no_exige_autor_ni_licencia_y_la_externa_si():
 
 def test_subir_foto_valida_formato_y_solo_admin(tmp_path, monkeypatch):
     from services.catalogo import presentacion
-    monkeypatch.setattr(presentacion, 'CARPETA_FOTOS', tmp_path)
+    monkeypatch.setenv('CATALOGO_FOTOS_DIR', str(tmp_path))
     assert presentacion.detectar_formato(b'\xff\xd8\xff\xe0' + b'0' * 20)[0] == 'jpg'
     assert presentacion.detectar_formato(b'\x89PNG\r\n\x1a\n' + b'0')[0] == 'png'
     assert presentacion.detectar_formato(b'RIFF1234WEBPVP8 ')[0] == 'webp'

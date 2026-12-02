@@ -4,10 +4,12 @@ Toda escritura recibe un usuario ya verificado por Identidad; nunca un id
 enviado por el navegador. Los contadores salen de likes reales.
 """
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, Protocol
+from services.compartido.errores import AlmacenNoDisponible
 from .dominio import (nivel_de_confianza, COMENTARIO_MAXIMO, MOTIVOS_REPORTE, OBJETIVOS_LIKE, PROFUNDIDAD_MAXIMA, TEXTO_MAXIMO, Autor,
                       Comentario, NoEncontrado, Publicacion, ReglaVulnerada, Reporte, limpiar_texto, tipo_de_imagen)
 
@@ -30,13 +32,17 @@ class RepositorioComunidad(Protocol):
     def likes_de(self, usuario: str, tipo: str, ids: list) -> set: ...
     def marcar_guardado(self, usuario: str, publicacion: str, activo: bool) -> None: ...
     def guardados(self, usuario: str) -> list: ...
-    def registrar_foto(self, id: str, propietario: str, clave: str, mime: str, bytes_: int, sha: str) -> None: ...
-    def foto(self, id: str, viewer: Optional[str]) -> Optional[tuple]: ...
+    def registrar_foto(self, id: str, propietario: str, clave: str, mime: str, bytes_: int, sha: str,
+                       bucket: str = 'local') -> None: ...
+    def foto(self, id: str, viewer: Optional[str], es_admin: bool = False) -> Optional[tuple]: ...
 
 
 class AlmacenFotos(Protocol):
-    def guardar(self, datos: bytes) -> str: ...
-    def leer(self, clave: str) -> bytes: ...
+    bucket: str
+
+    def guardar(self, datos: bytes, mime: str = None) -> str: ...
+    def leer(self, clave: str) -> bytes: ...          # FileNotFoundError si no existe
+    def eliminar(self, clave: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -87,8 +93,9 @@ class Comunidad:
         mios = self.repo.likes_de(viewer, 'comentario', ids) if viewer else set()
         return [VistaComentario(c, likes.get(c.id, 0), c.id in mios) for c in coms]
 
-    def foto(self, foto_id: str, viewer: Optional[str]):
-        meta = self.repo.foto(foto_id, viewer)
+    def foto(self, foto_id: str, viewer: Optional[str], es_admin: bool = False):
+        """Un administrador (verificado por la capa HTTP) ve también fotos en revisión, para moderarlas."""
+        meta = self.repo.foto(foto_id, viewer, es_admin)
         if meta is None:
             raise NoEncontrado(foto_id)
         clave, mime = meta
@@ -104,9 +111,10 @@ class Comunidad:
         foto_id = None
         if foto:
             mime = tipo_de_imagen(foto)
-            clave = self.almacen.guardar(foto)
+            clave = self.almacen.guardar(foto, mime)
             foto_id = self.nuevo_id()
-            self.repo.registrar_foto(foto_id, autor.id, clave, mime, len(foto), hashlib.sha256(foto).hexdigest())
+            self.repo.registrar_foto(foto_id, autor.id, clave, mime, len(foto), hashlib.sha256(foto).hexdigest(),
+                                     getattr(self.almacen, 'bucket', 'local'))
         estado = 'publicado' if self.autopublicar else 'en_revision'
         pub = Publicacion(self.nuevo_id(), autor, texto, lugar_slug, foto_id, estado, self.reloj())
         self.repo.crear_publicacion(pub)
@@ -196,6 +204,9 @@ class Comunidad:
             self.almacen.eliminar(clave)
         except FileNotFoundError:
             pass
+        except AlmacenNoDisponible:
+            # La foto ya se desvinculó en la base; el objeto huérfano no debe convertir esto en un error.
+            logging.getLogger(__name__).warning('No se pudo borrar el objeto de la foto retirada (almacén no disponible).')
 
     # La capa HTTP solo llega aquí con un usuario administrador verificado.
     def pendientes(self) -> dict:

@@ -39,11 +39,11 @@ El correo de administración es el que figura en `ADMIN_CORREOS` del `.env` (en 
 
 ## 4. ¿Necesitamos otra base de datos?
 
-No para reemplazar a PostgreSQL: es la correcta para este proyecto (relaciones entre lugares, publicaciones, comentarios y likes; RLS por usuario; transacciones). Lo que sí conviene es sumar almacenes para tres cosas que hoy no escalan:
+No para reemplazar a PostgreSQL: es la correcta para este proyecto (relaciones entre lugares, publicaciones, comentarios y likes; RLS por usuario; transacciones). Lo que sí conviene es sumar almacenes para lo que hoy no escala (las fotos ya se resolvieron con Supabase Storage):
 
 | Problema actual | Recomendación | Por qué | Costo |
 |---|---|---|---|
-| Las fotos de la comunidad se guardan en el disco de cada backend: con 2 backends no se ven entre sí y se pierden al redeplegar | **Cloudflare R2** (o Supabase Storage) | Almacén de objetos compartido, sin costo de salida en R2 y servido desde la CDN | R2 tiene 10 GB gratis al mes |
+| ~~Las fotos se guardaban en el disco de cada backend~~ **Resuelto (Sprint 3):** van a un bucket privado de Supabase Storage compartido por todos los backends y servido por la API | Solo si el tráfico lo exige: **Cloudflare R2** o CDN para derivados públicos | Hoy el backend relee cada foto de Storage; una CDN evitaría esa lectura | Storage va incluido en el plan de Supabase; R2 tiene 10 GB gratis al mes |
 | Las sesiones viven en memoria del backend: obligan a afinidad y se pierden al reiniciar | **Redis** (Upstash) o una tabla `identidad.sesion_refresh` cifrada (ya existe en el modelo) | Cualquier backend valida cualquier sesión y el balanceo puede ser libre | Upstash tiene plan gratuito; la tabla no cuesta nada |
 | El límite de intentos es por backend | El mismo Redis, o la regla de *Rate limiting* del WAF de Cloudflare | Límite global, no por réplica | WAF: 1 regla gratis |
 
@@ -54,7 +54,7 @@ Lo que **no** recomiendo: Cloudflare D1 o una base NoSQL. Partiría los datos en
 | Capa | Límite del plan gratuito | Qué significa para LlegueYa |
 |---|---|---|
 | Cloudflare Workers | 100 000 peticiones/día a `/api` (estáticos ilimitados) | Unos 1 000–2 000 usuarios activos al día con uso normal; el catálogo cacheado no gasta backend |
-| Supabase Free | 500 MB de base, 1 GB de archivos, 50 000 usuarios activos al mes, se pausa tras 7 días sin uso | Texto de miles de publicaciones cabe en 500 MB; **las fotos no**: van a R2 |
+| Supabase Free | 500 MB de base, 1 GB de archivos, 50 000 usuarios activos al mes, se pausa tras 7 días sin uso | Texto de miles de publicaciones cabe en 500 MB; **las fotos** usan el 1 GB de archivos del plan Free (bucket `llegueya-fotos`, ≤ 5 MB por foto) |
 | Backend (1 réplica pequeña) | En una máquina de 2 CPU, ≈ 750 peticiones/s y p95 ≤ 2 s hasta unos 1 000 usuarios ([mediciones](../07-sprint2/07-validacion-atributos-calidad.md#eq-03-escalabilidad)); en el hosting elegido se repite con `tests/carga/k6-plataforma.js` | Con 2 réplicas detrás del Worker el rendimiento sube un 43 % |
 
 Antes de la presentación conviene abrir el proyecto Supabase o hacer una consulta para que no esté pausado.
@@ -63,7 +63,7 @@ Cuándo subir de plan: si la base pasa de 400 MB, si se necesitan copias diarias
 
 ## 6. Otras mejoras que suman en la rúbrica
 
-1. **Fotos en R2** con URL firmada para subir y CDN para mostrar (el adaptador `AlmacenLocal` ya está aislado detrás de un puerto; solo cambia la infraestructura).
+1. **CDN y derivados para las fotos** (hoy en Supabase Storage, servidas por el backend): miniaturas y copias públicas tras una CDN, quizá en R2, cuando el tráfico lo justifique; el almacén ya está aislado detrás de un puerto (`services/compartido/almacen.py`).
 2. **Sesiones en la base**, para quitar la afinidad y permitir balanceo libre.
 3. **Copias de seguridad**: un `pg_dump` semanal programado desde GitHub Actions a un bucket R2 privado.
 4. **Monitoreo**: Workers Logs (incluido) para el borde y `/api/v1/health` revisado por un *Health Check* de Cloudflare o por UptimeRobot.

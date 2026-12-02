@@ -18,7 +18,7 @@ Público = vista previa. Titular = sesión y propiedad. Admin = autorización ad
 |---|---|---|---|
 | I | POST `/auth/registro`, `/auth/sesion` | Público con controles de abuso | Datos de cuenta hacia Supabase Auth; no permite rol administrativo. Registro puede requerir confirmación. |
 | I | POST `/auth/refresh`, `/auth/salir` | Cookie válida y CSRF | Renueva o revoca sesión; no expone refresh al frontend. |
-| I | POST `/auth/recuperacion` | Público limitado | Respuesta uniforme para evitar enumerar correos. |
+| I | POST `/auth/recuperar`, `/auth/recuperar/confirmar` | Público limitado | El primero responde siempre lo mismo y al instante (200) y envía el código de 6 dígitos en segundo plano, con enfriamiento silencioso de 65 s por correo, así que no enumera correos; el segundo valida código y clave nueva, cambia la clave, abre sesión y se bloquea tras 5 códigos inválidos. |
 | I | GET/PATCH `/perfil` | Titular | Perfil propio; solo nombre, biografía, avatar autorizado e intereses permitidos. |
 | I | PATCH `/preferencias` | Titular | Idioma y visibilidad; notificaciones se coordinan con E, sin escribir sus tablas. |
 | I | GET `/internal/contexto` | Servicio autorizado | Cuenta activa y permisos vigentes para el sujeto validado. |

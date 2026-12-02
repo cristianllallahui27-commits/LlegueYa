@@ -16,7 +16,7 @@ El estilo es **distribuido orientado a servicios de negocio**. Identidad (I), Ca
 | APIs I–A | Python/FastAPI, propuesta técnica del SDD. | Contratos tipados y puertos/adaptadores. No se incorporan PHP o Node.js como backend. |
 | Datos | Supabase gestionado sobre PostgreSQL. | Servicio elegido para datos, con siete esquemas de negocio y cuentas técnicas separadas. |
 | Identidad técnica | Supabase Auth, detrás del servicio Identidad. | Autenticación y recuperación gestionadas; roles y perfil de negocio pertenecen a I. |
-| Archivos | Supabase Storage, mediante adaptadores de cada dueño. | Buckets privados para originales, galería y evidencia; derivados públicos separados. |
+| Archivos | Supabase Storage, mediante adaptadores de cada dueño. | Buckets privados para originales, galería y evidencia; derivados públicos separados. Implementado hoy (Sprint 3): un único bucket privado `llegueya-fotos` servido por el backend; originales/derivados y retiro de EXIF siguen como diseño objetivo. |
 | IA | Gemini API desde A. | Proveedor solicitado. Modelo concreto configurable y seleccionado mediante evaluación, sin fijar un nombre comercial no validado. |
 | Mapa | Leaflet y cartografía basada en OpenStreetMap. | Biblioteca libre para arrastre, zoom y marcadores. Proveedor de teselas intercambiable. |
 | Borde | Cloudflare DNS/proxy HTTPS, CDN y reglas de protección disponibles en el plan elegido. | Acelera recursos públicos y filtra tráfico. No reemplaza permisos de aplicación. |

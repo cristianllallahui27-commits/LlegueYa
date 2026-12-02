@@ -476,7 +476,7 @@
           }
         },
         {
-          "name": "Pedir enlace para recuperar la clave",
+          "name": "Enviar código para recuperar la clave",
           "request": {
             "method": "POST",
             "header": [
@@ -516,29 +516,7 @@
           }
         },
         {
-          "name": "Volver del enlace de recuperación (redirección)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/recuperacion",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "auth",
-                "recuperacion"
-              ],
-              "query": [],
-              "variable": []
-            },
-            "description": "Público."
-          }
-        },
-        {
-          "name": "Cambiar la clave de la sesión actual",
+          "name": "Cambiar la clave con el código recibido",
           "request": {
             "method": "POST",
             "header": [
@@ -552,7 +530,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/auth/clave",
+              "raw": "{{baseUrl}}/api/v1/auth/recuperar/confirmar",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -560,15 +538,16 @@
                 "api",
                 "v1",
                 "auth",
-                "clave"
+                "recuperar",
+                "confirmar"
               ],
               "query": [],
               "variable": []
             },
-            "description": "Requiere sesión (401 sin ella).",
+            "description": "Público.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"clave\": \"Clave12345\"\n}",
+              "raw": "{\n  \"correo\": \"usuario@ejemplo.com\",\n  \"codigo\": \"texto\",\n  \"clave\": \"Clave12345\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

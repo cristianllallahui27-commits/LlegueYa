@@ -22,6 +22,11 @@ services:
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY
         sync: false
+      # Fotos en Supabase Storage (el disco de Render free es efímero). Clave sb_secret_ NUEVA, solo del servidor.
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: llegueya-fotos
       - key: SUPABASE_GOOGLE_ACTIVO
         sync: false
       - key: ADMIN_CORREOS

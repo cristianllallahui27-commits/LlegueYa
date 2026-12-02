@@ -7,7 +7,8 @@ cuenta queda activa con la sesión abierta.
 - `POST /api/v1/auth/registro` → `{"estado": "confirmar"}` cuando falta verificar el correo.
 - `POST /api/v1/auth/verificar` `{correo, codigo}` → abre la sesión (Supabase `POST /auth/v1/verify`, `type: email`).
 - `POST /api/v1/auth/reenviar` `{correo}` → nuevo código (Supabase `POST /auth/v1/resend`, `type: signup`). La web espera 60 s entre envíos.
-- Tras 5 códigos incorrectos para el mismo correo se bloquea 10 minutos (además de los límites de Supabase).
+- Tras 5 códigos inválidos o vencidos para el mismo correo se bloquea 10 minutos (además de los límites de Supabase). Los errores de límite de Supabase (`over_request_rate_limit`) y de red o 5xx no cuentan como intento fallido.
+- El código tiene siempre **6 dígitos exactos** (registro y recuperación): en Supabase, **Email OTP Length** debe ser 6.
 
 ## Configuración en el panel de Supabase (la hace el dueño del proyecto)
 
@@ -31,10 +32,38 @@ cuenta queda activa con la sesión abierta.
 
 Las credenciales SMTP se guardan solo en el panel de Supabase; nunca en este repositorio.
 
+## Recuperar la clave con código
+
+La clave se recupera igual que se verifica el registro: con un código de 6 dígitos, sin enlaces.
+
+- `POST /api/v1/auth/recuperar` `{correo}` → responde **siempre lo mismo y al instante** (200), exista o no la cuenta, y después de responder pide a Supabase (`POST /auth/v1/recover`) el correo «Reset password». Hay un enfriamiento silencioso de 65 s por correo (5 s más que el límite de 60 s de Supabase): si se repite antes, no se vuelve a llamar a Supabase y la respuesta es la misma. Los errores del envío (por ejemplo, límite de correos del SMTP) no se muestran a la persona: se registran en el log del servidor solo con su código de error, sin correos ni tokens.
+- `POST /api/v1/auth/recuperar/confirmar` `{correo, codigo, clave}` → valida el formato, verifica el código (Supabase `POST /auth/v1/verify`, `type: recovery`), cambia la clave (`PUT /auth/v1/user`) y abre la sesión con la cookie `ly_session`. Los tokens nunca llegan al navegador. Si Supabase rechaza la clave (por ejemplo, igual a la anterior), el código ya se gastó: se revoca esa sesión (`POST /auth/v1/logout?scope=local`), no queda sesión abierta, no cuenta como código inválido y se pide un código nuevo (la web limpia el campo y deja correr la cuenta atrás de 65 s de «Reenviar código»: hasta que se active, ni el servidor ni Supabase enviarían otro correo).
+- Tras 5 códigos inválidos o vencidos para el mismo correo se bloquea 10 minutos. Este contador es independiente del de registro, para que nadie pueda bloquear el registro de otra persona (ni al revés). Los intentos se reservan antes de llamar a Supabase, así que peticiones simultáneas no superan el límite.
+- «Cambiar clave» en Mi espacio usa el mismo flujo: envía el código al correo de la sesión.
+
+### Plantilla «Reset password» (código de recuperación)
+
+Dónde: Supabase → **Authentication → Emails → Templates → Reset password**.
+
+Asunto: `Tu código para recuperar la clave de LlegueYa`
+
+```html
+<h2>Recupera tu clave de LlegueYa</h2>
+<p>Escribe este código en la pantalla de LlegueYa para crear tu clave nueva:</p>
+<p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:16px 0">{{ .Token }}</p>
+<p>El código vence en 1 hora y solo sirve una vez.</p>
+<p>Si no lo pediste, ignora este correo: tu clave actual sigue igual.</p>
+```
+
+- Usa `{{ .Token }}` y **no** pongas `{{ .ConfirmationURL }}`: el flujo por enlace ya no existe en LlegueYa.
+- El correo sí puede llevar estilos en línea (es un correo, no la web, así que la CSP no aplica).
+- Vigencia: **Authentication → Sign In / Providers → Email → Email OTP Expiration** (por defecto 3600 s = 1 hora; que coincida con lo que dice el correo). **Email OTP Length** debe quedar en 6 (la web y el servidor aceptan exactamente 6 dígitos).
+- Requiere el SMTP propio del paso 2 para escribir a cualquier correo.
+
 ## Probar sin enviar correos
 
 `tests/servidor_e2e.py` usa un proveedor de identidad doble (código fijo en pruebas) y
-`tests/test_planes_negocio.py` cubre registro, código incorrecto, bloqueo y reenvío.
+`tests/test_planes_negocio.py` cubre registro, código incorrecto, bloqueo y reenvío. En la recuperación el doble usa el código fijo `246810` (`tests/test_cuentas.py`).
 
 ## Activar «Continuar con Google»
 

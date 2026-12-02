@@ -24,7 +24,7 @@ El código implementa todo el flujo (PKCE, callback, sesión HttpOnly, cierre); 
 
 7. Reinicia el servidor, abre **http://127.0.0.1:8000** y pulsa *Continuar con Google*. Al volver verás tu nombre y foto en la columna derecha.
 
-Nunca uses `service_role`, `sb_secret_` ni la clave de Gemini para esto: el backend lo rechaza al arrancar.
+Nunca uses `service_role`, `sb_secret_` ni la clave de Gemini para esto: el inicio de sesión exige la clave publicable y el backend rechaza al arrancar cualquier otra en `SUPABASE_PUBLISHABLE_KEY`. La clave secreta (`sb_secret_`) solo la usa el almacén de fotos del servidor, en `SUPABASE_SECRET_KEY` (en local suele quedar vacía).
 
 ## Si algo falla
 

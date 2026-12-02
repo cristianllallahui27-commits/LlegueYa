@@ -13,6 +13,8 @@ from services.identidad.dominio import AuthError, Credencial, Usuario
 
 os.environ.setdefault('COMUNIDAD_AUTOPUBLICAR', 'true')
 os.environ.setdefault('COMUNIDAD_FOTOS_DIR', os.path.join(os.path.dirname(__file__), '..', 'tmp', 'fotos-e2e'))
+os.environ.setdefault('CATALOGO_FOTOS_DIR', os.path.join(os.path.dirname(__file__), '..', 'tmp', 'fotos-e2e', 'catalogo'))
+os.environ.setdefault('PUBLICIDAD_FOTOS_DIR', os.path.join(os.path.dirname(__file__), '..', 'tmp', 'fotos-e2e', 'negocios'))
 from services.gateway.composicion import crear_app  # noqa: E402
 
 ORIGIN = os.getenv('APP_ORIGIN', 'http://127.0.0.1:8010')
@@ -37,7 +39,7 @@ class GoogleDoble:
     def __init__(self):
         self.accesos = 0
         self.cuentas = {}
-        self.enlaces = {}   # correo -> challenge del último enlace de recuperación
+        self.recuperaciones = {}   # correo -> código de recuperación pendiente
         self.codigos = {}   # correo -> código de verificación pendiente
 
     def autorizar(self, challenge):
@@ -59,9 +61,15 @@ class GoogleDoble:
             raise AuthError('Correo o clave incorrectos.')
         return Credencial('correo:' + correo, 3600)
 
-    async def recuperar(self, correo, challenge):
+    async def recuperar(self, correo):
         if correo in self.cuentas:
-            self.enlaces[correo] = challenge
+            self.recuperaciones[correo] = '246810'
+
+    async def verificar_recuperacion(self, correo, codigo):
+        if self.recuperaciones.get(correo) != codigo:
+            raise AuthError('El código no es correcto o ya venció. Revísalo o pide uno nuevo.')
+        del self.recuperaciones[correo]
+        return Credencial('correo:' + correo, 3600)
 
     async def verificar_codigo(self, correo, codigo):
         if correo not in self.codigos or self.codigos[correo] != codigo:

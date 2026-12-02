@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from .almacen import AlmacenNoDisponible
+
 # Fotos externas con licencia libre (Wikimedia Commons) y teselas OSM del mapa.
 # Capas del mapa: OSM, CARTO (callejero), Esri (satélite y referencias) y OpenTopoMap (relieve).
 IMAGENES_EXTERNAS = ('https://commons.wikimedia.org https://upload.wikimedia.org https://thumb.wikimedia.org '
@@ -53,6 +55,12 @@ LOCALES = {'localhost', '127.0.0.1', '[::1]', '::1'}
 
 def aplicar_seguridad(app: FastAPI, origin: str) -> None:
     oficial = urlparse(origin)
+
+    @app.exception_handler(AlmacenNoDisponible)
+    async def almacen_caido(request: Request, exc: AlmacenNoDisponible):
+        # Mensaje genérico: nunca la URL, la clave ni el detalle del proveedor de fotos.
+        return JSONResponse({'detail': 'Las fotos no están disponibles por ahora. Intenta de nuevo en unos minutos.'},
+                            status_code=503)
 
     @app.middleware('http')
     async def proteger(request: Request, call_next):

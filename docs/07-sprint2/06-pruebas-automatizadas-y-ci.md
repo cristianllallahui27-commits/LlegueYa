@@ -29,7 +29,7 @@ python -m coverage run -m pytest tests -q && python -m coverage json && python s
 | Suite | Pruebas | Resultado | Cobertura |
 |---|---|---|---|
 | Jest · unidad | 28 | Todas pasan | `util.js` 100 % líneas · 99 % ramas; `logica.js` (borde) 100 % líneas · 93 % ramas |
-| Jest · API | 59 | Todas pasan | Ejercita 54 de las 80 operaciones de OpenAPI; las demás (Google, código de verificación, fotos, terminales, eventos de administración, mapas…) las cubren pytest y E2E |
+| Jest · API | 59 | Todas pasan | Ejercita 54 de las 79 operaciones de OpenAPI; las demás (Google, código de verificación, fotos, terminales, eventos de administración, mapas…) las cubren pytest y E2E |
 | pytest (incluye PostgreSQL y arquitectura) | 235 | Todas pasan | ≥ 90 % de líneas y ramas en **cada** servicio (tabla abajo) |
 | Playwright E2E | 21 pasos | Todos pasan | — |
 

@@ -38,17 +38,17 @@
 
 ## Guion de la demostración (5 minutos)
 
-Preparación (antes de la clase): abrir `<URL_PUBLICA>` 2 minutos antes para despertar el backend (Render free tarda cerca de 1 minuto en responder tras dormirse), tener una cuenta de prueba lista (correo con código, o Google si la cuenta figura entre los usuarios de prueba) y las pestañas de los paneles abiertas.
+Preparación (antes de la clase): abrir `<URL_PUBLICA>` 1-2 minutos antes para despertar el backend (Render free tarda cerca de 1 minuto en responder tras dormirse). **No hacer *push* a `main` justo antes de la demo**: el redespliegue reinicia el backend y borra las sesiones y los datos en memoria. Hacer toda la demostración con una cuenta incluida en `ADMIN_CORREOS` (con correo y clave, o con Google si figura entre los usuarios de prueba): sus publicaciones también quedan «En revisión» y ella misma puede aprobarlas desde `#/admin`. Tener abiertas las pestañas de los paneles.
 
 | Min | Paso | Qué se muestra | Componente que se evidencia |
 |---|---|---|---|
 | 0:00 | Presentar el proyecto y la URL | Abrir `<URL_PUBLICA>`: puerta de acceso con fotos del catálogo | Worker sirviendo la web como activos estáticos |
-| 0:30 | Iniciar sesión | Acceso con correo y código de 6 dígitos (o Google) | Navegador → Worker → Render → Supabase Auth |
-| 1:15 | Flujo funcional: feed y publicación | Ver el muro de Inicio; crear una publicación con foto (pide confirmación). Queda «En revisión» porque en producción `COMUNIDAD_AUTOPUBLICAR=false`; mostrarla en `#/admin` y aprobarla con la cuenta administradora, y verla aparecer en el muro | Comunidad leyendo y escribiendo en PostgreSQL de Supabase con RLS |
-| 2:15 | Preguntar a Willaq Uma | Abrir la burbuja y pedir «Arma mi viaje de 2 días»; señalar la marca «Redactado con IA» y que solo cita lugares publicados | Asistente → Gemini (solo redacción) con motor de reglas y filtros |
-| 3:00 | Comunicación entre componentes | Abrir `<URL_PUBLICA>/api/v1/health` (responde vía el Worker) y `<URL_PUBLICA>/__borde/salud` (`{"estado":"ok"}`). Mostrar que `<URL_RENDER>/api/v1/catalogo/lugares` responde 403: el candado de origen funciona | Cabecera firmada `X-LlegueYa-Borde` y candado de origen |
-| 3:30 | Plataforma de despliegue | Panel de Render (servicio `llegueya-api`, último despliegue, estado de salud) y panel de Cloudflare (Worker `llegueya-borde`, registros de observabilidad) | Proveedores y servicios desplegados |
-| 4:15 | Repositorio y CI/CD | Repositorio en GitHub: `Dockerfile`, `render.yaml`, `compose.yaml`, `infra/`, `scripts/`; pestaña Actions con la última ejecución en verde y sus jobs | Reproducibilidad e integración continua |
+| 0:30 | Iniciar sesión | Acceso con correo y clave (`POST /api/v1/auth/entrar`) o con Google; el código de 6 dígitos solo verifica la cuenta al registrarse | Navegador → Worker → Render → Supabase Auth |
+| 1:15 | Flujo funcional: feed y publicación (dar unos 90 s) | Ver el muro de Inicio; crear una publicación con foto (pide confirmación). Queda «En revisión» porque en producción `COMUNIDAD_AUTOPUBLICAR=false`, incluso para la administradora; abrir `#/admin`, aprobarla con esa misma cuenta y verla aparecer en el muro | Comunidad leyendo y escribiendo en PostgreSQL de Supabase con RLS |
+| 2:45 | Preguntar a Willaq Uma | Abrir la burbuja y pedir «Arma mi viaje de 2 días»; señalar la marca «Redactado con IA» y que los lugares, fichas y contactos los pone el motor de reglas a partir de lo publicado | Asistente → Gemini (solo redacción) con motor de reglas y filtros |
+| 3:20 | Comunicación entre componentes | Abrir `<URL_PUBLICA>/api/v1/health` (responde vía el Worker) y `<URL_PUBLICA>/__borde/salud` (`{"estado":"ok"}`). Mostrar que `<URL_RENDER>/api/v1/catalogo/lugares` responde 403: el candado de origen funciona | Cabecera firmada `X-LlegueYa-Borde` y candado de origen |
+| 3:45 | Plataforma de despliegue | Panel de Render (servicio `llegueya-api`, último despliegue, estado de salud) y panel de Cloudflare (Worker `llegueya-borde`, registros de observabilidad) | Proveedores y servicios desplegados |
+| 4:25 | Repositorio y CI/CD | Repositorio en GitHub: `Dockerfile`, `render.yaml`, `compose.yaml`, `infra/`, `scripts/`; pestaña Actions con la última ejecución en verde y sus jobs | Reproducibilidad e integración continua |
 | 4:50 | Cierre | Limitaciones honestas: datos en memoria, plan gratuito que se duerme, Google en modo Prueba ([Doc. 1 §1.4](01-arquitectura-implementada.md#14-limitaciones-conocidas)) | — |
 
 Si Gemini no responde (clave ausente, cuota o red), Willaq Uma contesta igual con su motor de reglas, pero sin la marca «Redactado con IA»: es el comportamiento de respaldo previsto, no un fallo.
@@ -75,6 +75,6 @@ Procedimiento completo de publicación: [guía operativa](../06-desarrollo/DESPL
 
 | Marcador | Dónde aparece | Cuándo se rellena |
 |---|---|---|
-| `<URL_PUBLICA>` | Este README, Doc. 2, 4, 6, evidencias, README raíz | Tras el primer `wrangler deploy` |
-| `<URL_RENDER>` | Este README, Doc. 2, 4, evidencias | Tras el primer despliegue en Render |
+| `<URL_PUBLICA>` | Este README, Doc. 3, 4, 6, evidencias, README raíz | Tras el primer `wrangler deploy` |
+| `<URL_RENDER>` | Este README, Doc. 4, evidencias, README raíz | Tras el primer despliegue en Render |
 | Resultados y capturas | [`evidencias/`](evidencias/README.md) | Tras desplegar y ejecutar las pruebas |

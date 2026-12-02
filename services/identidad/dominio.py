@@ -11,6 +11,7 @@ CLAVE_INCORRECTA = 'Correo o clave incorrectos.'
 CORREO_REGISTRADO = 'Ese correo ya tiene una cuenta. Inicia sesión o recupera tu clave.'
 CUENTA_SUSPENDIDA = 'Esta cuenta está suspendida. Escribe a administración si crees que es un error.'
 CODIGO_INVALIDO = 'El código no es correcto o ya venció. Revísalo o pide uno nuevo.'
+CODIGO_USADO_MISMA_CLAVE = 'El código ya se usó. Pide uno nuevo y elige una clave distinta de la anterior.'
 CODIGO_BLOQUEADO = 'Demasiados códigos incorrectos. Pide uno nuevo en unos minutos.'
 CUENTA_BLOQUEADA = 'Por seguridad bloqueamos esta cuenta 15 minutos tras varios intentos fallidos. Si olvidaste tu clave, usa «¿Olvidaste tu clave?».'
 CORREO_SIN_CONFIRMAR = 'Primero confirma tu correo: revisa tu bandeja de entrada o spam.'
@@ -18,7 +19,7 @@ CORREO_SIN_CONFIRMAR = 'Primero confirma tu correo: revisa tu bandeja de entrada
 
 def validar_codigo(codigo) -> str:
     codigo = re.sub(r'\s', '', codigo) if isinstance(codigo, str) else ''
-    if not re.fullmatch(r'\d{6,10}', codigo):
+    if not re.fullmatch(r'\d{6}', codigo):   # Supabase envía 6 dígitos por defecto (Email OTP Length = 6)
         raise DatosInvalidos('Escribe el código de 6 dígitos que te llegó al correo.')
     return codigo
 

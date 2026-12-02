@@ -38,7 +38,7 @@ export const api = {
   recuperar: correo => pedir('/api/v1/auth/recuperar', json('POST', { correo })),
   verificarCodigo: (correo, codigo) => pedir('/api/v1/auth/verificar', json('POST', { correo, codigo })),
   reenviarCodigo: correo => pedir('/api/v1/auth/reenviar', json('POST', { correo })),
-  nuevaClave: clave => pedir('/api/v1/auth/clave', json('POST', { clave })),
+  confirmarRecuperacion: (correo, codigo, clave) => pedir('/api/v1/auth/recuperar/confirmar', json('POST', { correo, codigo, clave })),
   lugares: (params = {}) => pedir('/api/v1/catalogo/lugares?' + new URLSearchParams(params)),
   lugar: slug => pedir(`/api/v1/catalogo/lugares/${encodeURIComponent(slug)}`),
   transporte: () => pedir('/api/v1/catalogo/transporte'),

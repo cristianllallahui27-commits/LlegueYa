@@ -43,6 +43,16 @@ def test_dominio_y_aplicacion_no_dependen_de_tecnologia(servicio, capa, archivo)
     assert not prohibidas, f'{servicio}/{capa}.py importa tecnología: {prohibidas}'
 
 
+@pytest.mark.parametrize('servicio,capa,archivo', list(capas()), ids=lambda v: v if isinstance(v, str) else '')
+def test_dominio_y_aplicacion_solo_usan_compartido_sin_tecnologia(servicio, capa, archivo):
+    """Un módulo de `services.compartido` que importa httpx, FastAPI, etc. no puede entrar a dominio/aplicación."""
+    for nombre in importaciones(archivo):
+        if nombre.startswith('services.compartido.'):
+            modulo = RAIZ / 'compartido' / (nombre.split('.')[2] + '.py')
+            prohibidas = {i for i in importaciones(modulo) if i.split('.')[0] in TECNOLOGIA}
+            assert not prohibidas, f'{servicio}/{capa}.py importa {nombre}, que usa tecnología: {prohibidas}'
+
+
 @pytest.mark.parametrize('servicio', [s for s in SERVICIOS if (RAIZ / s / 'dominio.py').exists()])
 def test_dominio_no_importa_otras_capas(servicio):
     hacia_afuera = {i for i in importaciones(RAIZ / servicio / 'dominio.py')

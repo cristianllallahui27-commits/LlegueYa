@@ -99,6 +99,12 @@ def test_comunidad_flujo_completo_con_rls(dsn, tmp_path):
     with pytest.raises(NoEncontrado):
         moderada.like(beto.id, 'publicacion', pendiente.publicacion.id, True)
 
+    en_revision = moderada.publicar(ana, 'Con foto', None, b'\xff\xd8\xff' + b'1' * 50)
+    fid = en_revision.publicacion.foto_id
+    with pytest.raises(NoEncontrado):
+        moderada.foto(fid, beto.id)                    # el público no ve fotos en revisión
+    assert moderada.foto(fid, beto.id, es_admin=True)[1] == 'image/jpeg'   # moderación sí
+
     abierta = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=True)
     jpg = b'\xff\xd8\xff' + b'0' * 100
     v = abierta.publicar(ana, 'Atardecer en la Plaza', 'plaza-mayor-huamanga', jpg)

@@ -1,5 +1,6 @@
 """API HTTP de Comunidad."""
 from typing import Optional
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -85,7 +86,7 @@ def crear_router(comunidad: Comunidad, verificar: VerificadorSesion) -> APIRoute
         if foto is not None and foto.filename:
             datos = await foto.read(FOTO_BYTES_MAXIMO + 1)
         try:
-            v = comunidad.publicar(Autor(u.id, u.nombre, u.avatar), texto, lugar or None, datos)
+            v = await run_in_threadpool(comunidad.publicar, Autor(u.id, u.nombre, u.avatar), texto, lugar or None, datos)
         except (ReglaVulnerada, NoEncontrado) as e:
             return error(e)
         return JSONResponse(pub_json(v), status_code=201)
@@ -159,7 +160,8 @@ def crear_router(comunidad: Comunidad, verificar: VerificadorSesion) -> APIRoute
     async def foto(fid: str, request: Request):
         u = await verificar(request)
         try:
-            datos, mime = comunidad.foto(fid[:40], u.id if u else None)
+            datos, mime = await run_in_threadpool(comunidad.foto, fid[:40], u.id if u else None,
+                                                  bool(u and getattr(u, 'admin', False)))
         except (NoEncontrado, FileNotFoundError):
             return JSONResponse({'detail': 'Foto no disponible.'}, status_code=404)
         return Response(datos, media_type=mime, headers={'Cache-Control': 'private, max-age=300'})

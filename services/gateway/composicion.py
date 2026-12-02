@@ -11,8 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from services.asistente.aplicacion import Experiencia, TopeDiario, WillaqUma
 from services.asistente.infraestructura import crear_redactor
 from services.asistente.presentacion import crear_router as router_asistente
-from services.catalogo.composicion import crear_catalogo, crear_terminales
+from services.catalogo.composicion import crear_almacen_catalogo, crear_catalogo, crear_terminales
 from services.catalogo.presentacion import crear_router as router_catalogo
+from services.compartido.almacen import crear_almacen
 from services.compartido.cache import CacheTTL
 from services.compartido.documentacion import publicar_documentacion
 from services.compartido.seguridad import aplicar_seguridad
@@ -25,7 +26,7 @@ from services.identidad.composicion import ROOT, leer_configuracion
 from services.identidad.presentacion import crear_router as router_identidad, verificador_local
 from services.compartido.sesion import lista_admin
 from services.publicidad.aplicacion import Publicidad
-from services.publicidad.infraestructura import AlmacenCarpeta, RepositorioMemoria as PublicidadMemoria
+from services.publicidad.infraestructura import AlmacenNegocios, RepositorioMemoria as PublicidadMemoria
 from services.publicidad.presentacion import crear_router as router_publicidad
 from services.recomendaciones.aplicacion import Viajes
 from services.recomendaciones.infraestructura import RepositorioMemoria as ViajesMemoria
@@ -42,6 +43,7 @@ def crear_app(configuracion=None):
     terminales = crear_terminales(os.getenv('DB_CATALOGO_DSN', ''))
     calendario = Calendario(EventosMemoria())
     comunidad = crear_comunidad()
+    almacen_catalogo = crear_almacen_catalogo()
 
     def experiencias():
         # Solo lo que cualquiera puede ver en el muro: publicaciones aprobadas.
@@ -49,7 +51,7 @@ def crear_app(configuracion=None):
                 for v in comunidad.muro(None, 0, 30) if v.publicacion.estado == 'publicado']
 
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
-    publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenCarpeta(carpeta_negocios))
+    publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
                           negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
                           # Gemini solo redacta; sin GEMINI_API_KEY(_FILE) no hay redactor y todo sigue con reglas.
@@ -62,7 +64,7 @@ def crear_app(configuracion=None):
     viajes = Viajes(ViajesMemoria(), lambda slug: catalogo.repositorio.obtener(slug))
     google_activo = os.getenv('SUPABASE_GOOGLE_ACTIVO', 'false').lower() == 'true'
     app.include_router(router_identidad(acceso, origin, es_admin, google_activo), tags=['Identidad'])
-    app.include_router(router_catalogo(catalogo, verificar, terminales), tags=['Catálogo'])
+    app.include_router(router_catalogo(catalogo, verificar, terminales, almacen_catalogo), tags=['Catálogo'])
     app.include_router(router_comunidad(comunidad, verificar), tags=['Comunidad'])
     app.include_router(router_eventos(calendario, verificar), tags=['Eventos'])
     app.include_router(router_asistente(asistente, verificar), tags=['Asistente'])

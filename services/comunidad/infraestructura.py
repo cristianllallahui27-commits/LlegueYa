@@ -3,8 +3,8 @@ import os
 import secrets
 from dataclasses import replace
 import threading
-from pathlib import Path
 from typing import Optional
+from services.compartido.almacen import AlmacenDisco
 from .dominio import Autor, Comentario, Publicacion, Reporte
 
 
@@ -90,15 +90,15 @@ class RepositorioMemoria:
     def guardados(self, usuario):
         return list(self.guardas.get(usuario, []))
 
-    def registrar_foto(self, id, propietario, clave, mime, bytes_, sha):
+    def registrar_foto(self, id, propietario, clave, mime, bytes_, sha, bucket='local'):
         self.fotos[id] = (propietario, clave, mime)
 
-    def foto(self, id, viewer):
+    def foto(self, id, viewer, es_admin=False):
         meta = self.fotos.get(id)
         if not meta:
             return None
         pub = next((p for p in self.pubs.values() if p.foto_id == id), None)
-        if pub is None or not pub.visible_para(viewer):
+        if pub is None or not (es_admin or pub.visible_para(viewer)):
             return None
         return meta[1], meta[2]
 
@@ -152,28 +152,37 @@ class RepositorioMemoria:
         return [(a, cuenta.get(a.id, 0)) for a in self._autores.values()]
 
 
-class AlmacenLocal:
-    """Guarda fotos en disco con nombre aleatorio. Sustituible por Supabase Storage."""
+class AlmacenComunidad:
+    """Adapta el almacén común (disco, memoria o Supabase Storage) al puerto de Comunidad:
+    genera claves aleatorias y expone el bucket real para registrarlo en comunidad.objeto."""
 
-    def __init__(self, carpeta):
-        self.carpeta = Path(carpeta)
-        self.carpeta.mkdir(parents=True, exist_ok=True)
+    def __init__(self, almacen):
+        self.almacen = almacen
 
-    def guardar(self, datos):
+    @property
+    def bucket(self):
+        return self.almacen.bucket
+
+    def guardar(self, datos, mime=None):
         clave = secrets.token_urlsafe(24)
-        (self.carpeta / clave).write_bytes(datos)
+        self.almacen.guardar(clave, datos, mime or 'application/octet-stream')
         return clave
 
-    def _ruta(self, clave):
-        if not clave or '/' in clave or '\\' in clave or clave.startswith('.'):
-            raise FileNotFoundError(clave)
-        return self.carpeta / clave
-
     def leer(self, clave):
-        return self._ruta(clave).read_bytes()
+        r = self.almacen.leer(clave)
+        if r is None:
+            raise FileNotFoundError(clave)
+        return r[0]
 
     def eliminar(self, clave):
-        self._ruta(clave).unlink()
+        self.almacen.eliminar(clave)
+
+
+class AlmacenLocal(AlmacenComunidad):
+    """Fotos en disco con nombre aleatorio (local, Docker y pruebas)."""
+
+    def __init__(self, carpeta):
+        super().__init__(AlmacenDisco(carpeta))
 
 
 class RepositorioPostgres:
@@ -359,12 +368,12 @@ class RepositorioPostgres:
             return [f[0] for f in c.fetchall()]
         return self._run(usuario, q)
 
-    def registrar_foto(self, id, propietario, clave, mime, bytes_, sha):
+    def registrar_foto(self, id, propietario, clave, mime, bytes_, sha, bucket='local'):
         self._run(propietario, lambda c: c.execute(
             """insert into comunidad.objeto(id, propietario_id, bucket, clave_aleatoria, mime_validado, bytes,
                hash_integridad, estado, visibilidad, padre_tipo, padre_id)
-               values (%s,%s,'local',%s,%s,%s,%s,'validado','privada','publicacion',%s)""",
-            (id, propietario, clave, mime, bytes_, sha, id)))
+               values (%s,%s,%s,%s,%s,%s,%s,'validado','privada','publicacion',%s)""",
+            (id, propietario, bucket, clave, mime, bytes_, sha, id)))
 
     # --- administración: app.es_admin habilita las políticas de moderación
     def _admin(self, fn):
@@ -459,10 +468,11 @@ class RepositorioPostgres:
             return [(Autor(f[0], f[1], f[2]), f[3]) for f in c.fetchall()]
         return self._admin(q)
 
-    def foto(self, id, viewer):
+    def foto(self, id, viewer, es_admin=False):
         def q(c):
             c.execute("""select o.clave_aleatoria, o.mime_validado from comunidad.objeto o
                          join comunidad.publicacion p on p.foto_id=o.id where o.id=%s and o.estado='validado'""", (id,))
             f = c.fetchone()
             return (f[0], f[1]) if f else None
-        return self._run(viewer, q)
+        # Administración (verificada en la capa HTTP) puede ver fotos de publicaciones en revisión.
+        return self._admin(q) if es_admin else self._run(viewer, q)

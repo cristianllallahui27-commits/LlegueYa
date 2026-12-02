@@ -1,5 +1,6 @@
 """API de Publicidad: planes públicos, solicitudes del negocio y panel administrativo."""
 from typing import Optional
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -176,7 +177,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if u is None:
             return JSONResponse(SESION, status_code=401)
         try:
-            url = pub.subir_foto(u.id, await foto.read(FOTO_MAX_BYTES + 1))
+            url = await run_in_threadpool(pub.subir_foto, u.id, await foto.read(FOTO_MAX_BYTES + 1))
         except ReglaPublicidad as ex:
             return error(ex)
         return JSONResponse({'url': url}, status_code=201)

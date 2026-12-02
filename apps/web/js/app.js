@@ -24,7 +24,7 @@ import { montarNavAnimada } from './navanimada.js';
 import { mostrarGuiaSiEsNueva } from './guia.js';
 import { abrirPuerta, cerrarPuerta, debeMostrarse, prepararPuerta, puertaActiva, volverDeLegal } from './puerta.js';
 
-const VISTAS = { inicio, explorar, mapa, terminales, calendario, servicios, lugar, 'mi-espacio': perfil, admin, 'nueva-clave': acceso, legal };
+const VISTAS = { inicio, explorar, mapa, terminales, calendario, servicios, lugar, 'mi-espacio': perfil, admin, legal };
 const ctx = { favoritos: new Set(), lugares: new Map(), abrirComentarios, abrirReporte: acceso.abrirReporte };
 const $ = id => document.getElementById(id);
 
@@ -215,8 +215,8 @@ export async function iniciar() {
   alCambiarSesion(u => { if (u) cerrarPuerta(); });
   await cargarSesion();
   if (debeMostrarse()) {
-    const avisos = ['error', 'configuracion', 'suspendida', 'enlace-vencido'].includes(estadoUrl) ? mensajeEstadoAcceso(estadoUrl, true) : null;
-    await abrirPuerta(avisos, estadoUrl === 'enlace-vencido' ? 'recuperar' : 'bienvenida');
+    const avisos = ['error', 'configuracion', 'suspendida'].includes(estadoUrl) ? mensajeEstadoAcceso(estadoUrl, true) : null;
+    await abrirPuerta(avisos, 'bienvenida');
     window.addEventListener('hashchange', navegar);
     return;
   }
@@ -238,8 +238,8 @@ export async function iniciar() {
     let volver = null;
     try { volver = sessionStorage.getItem('ly_volver'); sessionStorage.removeItem('ly_volver'); } catch { /* */ }
     if (volver && volver.startsWith('#/')) location.hash = volver;
-  } else if (['error', 'configuracion', 'suspendida', 'enlace-vencido'].includes(estadoUrl)) {
-    pedirAcceso('', estadoUrl === 'enlace-vencido' ? 'recuperar' : 'entrar', mensajeEstadoAcceso(estadoUrl, cuentasActivas()));
+  } else if (['error', 'configuracion', 'suspendida'].includes(estadoUrl)) {
+    pedirAcceso('', 'entrar', mensajeEstadoAcceso(estadoUrl, cuentasActivas()));
   }
   window.addEventListener('hashchange', navegar);
   await navegar();

@@ -33,7 +33,7 @@ export function pedirAcceso(motivo, pestana = 'entrar', aviso = null) {
   document.getElementById('acceso-estado').textContent = aviso || mensajeEstadoAcceso(null, cuentasActivas()) || '';
   document.dispatchEvent(new CustomEvent('ly:acceso-pestana', { detail: pestana }));
   // Recordamos a dónde volver tras el acceso (solo rutas internas).
-  try { sessionStorage.setItem('ly_volver', location.hash.startsWith('#/') && location.hash !== '#/nueva-clave' ? location.hash : '#/inicio'); } catch { /* sin almacenamiento */ }
+  try { sessionStorage.setItem('ly_volver', location.hash.startsWith('#/') ? location.hash : '#/inicio'); } catch { /* sin almacenamiento */ }
   if (!dialogo.open) dialogo.showModal();
 }
 

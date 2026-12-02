@@ -273,7 +273,7 @@
 <tr>
 <td>Archivos</td>
 <td>Supabase Storage, mediante adaptadores de cada dueño.</td>
-<td>Buckets privados para originales, galería y evidencia; derivados públicos separados.</td>
+<td>Buckets privados para originales, galería y evidencia; derivados públicos separados. Implementado hoy (Sprint 3): un único bucket privado <code>llegueya-fotos</code> servido por el backend; originales/derivados y retiro de EXIF siguen como diseño objetivo.</td>
 </tr>
 <tr>
 <td>IA</td>
@@ -759,6 +759,7 @@
 <p>Los esquemas de negocio no se exponen a la Data API pública de Supabase en esta línea base. El navegador usa las APIs de LlegueYa. Los roles <code>svc_identidad</code>, <code>svc_catalogo</code>, etc., tienen USAGE y permisos mínimos exclusivamente en su esquema y no son propietarios, superusuarios ni BYPASSRLS. El rol de migración es distinto y no se usa para tráfico normal.</p>
 <p>Las APIs validan JWT y permisos; para tablas personales con RLS, establecen contexto de usuario validado a nivel <strong>transacción</strong>, nunca desde campos enviados por el cliente. El contexto se limpia al devolver conexiones al pool. Las políticas verifican propietario/estado; las tareas internas utilizan un rol específico y alcance explícito. Se probarán accesos con todos los roles y con contexto ausente. RLS no reemplaza autorización de negocio ni protege automáticamente a un rol que pueda omitirla.</p>
 <h2>4.6 Archivos y ciclo de vida</h2>
+<blockquote><p><strong>Estado (Sprint 3):</strong> lo implementado es un único bucket privado <code>llegueya-fotos</code> (prefijos <code>catalogo/</code>, <code>comunidad/</code>, <code>negocios/</code>; 5 MB; JPEG, PNG y WebP), sin políticas para <code>anon</code> ni <code>authenticated</code> y servido siempre por el backend. La separación entre originales y derivados, la galería/comprobantes en buckets distintos, la autorización temporal y el retiro de EXIF de esta sección siguen siendo el diseño objetivo, aún no implementados.</p></blockquote>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -823,9 +824,9 @@
 </tr>
 <tr>
 <td>I</td>
-<td>POST <code>/auth/recuperacion</code></td>
+<td>POST <code>/auth/recuperar</code>, <code>/auth/recuperar/confirmar</code></td>
 <td>Público limitado</td>
-<td>Respuesta uniforme para evitar enumerar correos.</td>
+<td>El primero responde siempre lo mismo y al instante (200) y envía el código de 6 dígitos en segundo plano, con enfriamiento silencioso de 65 s por correo, así que no enumera correos; el segundo valida código y clave nueva, cambia la clave, abre sesión y se bloquea tras 5 códigos inválidos.</td>
 </tr>
 <tr>
 <td>I</td>
@@ -1548,7 +1549,7 @@
 </tr>
 <tr>
 <td>Local con contenedores</td>
-<td><code>compose.yaml</code>: aplicación más PostgreSQL 16 con volumen y <em>healthcheck</em>, mismas imágenes que producción</td>
+<td><code>compose.yaml</code>: aplicación más PostgreSQL 16 con volumen y <em>healthcheck</em>; la imagen de la aplicación es la misma que en producción (la base local es <code>postgres:16-alpine</code>, en producción es Supabase)</td>
 </tr></tbody></table></div>
 <p>Los secretos se inyectan al iniciar (variables de Render, secretos de Wrangler, <em>secrets</em> de GitHub), no al construir la imagen; <code>.env.example</code> y <code>env.docker.ejemplo</code> son inventarios vacíos. Tabla completa de variables y su origen: <a href="../08-sprint3/03-configuracion.md">Sprint 3, Doc. 3</a>. Imagen: <code>python:3.12-slim</code>; la fijación de versiones por <em>digest</em> sigue pendiente (DP05).</p>
 <p>Para desarrollo se usa el repositorio en memoria o Docker Compose con datos ficticios; no se comparte la base productiva con pruebas. Docker reduce diferencias de entorno y no elimina errores, fallos de red ni la necesidad de restauración.</p>
@@ -1574,7 +1575,7 @@
 </tr>
 <tr>
 <td>Fotos subidas</td>
-<td>Disco del contenedor (efímero en Render free). El almacén de objetos con CDN para derivados públicos queda como evolución</td>
+<td>Implementado: un bucket privado de Supabase Storage (<code>llegueya-fotos</code>) al que solo accede el backend con la clave secreta; las fotos se sirven desde el backend con las mismas URLs. Sin la clave (local, Docker, pruebas) se usa el disco. Quedan como evolución los originales y derivados, el retiro de EXIF y la CDN para derivados públicos</td>
 </tr>
 <tr>
 <td>Teselas</td>
@@ -1616,8 +1617,8 @@
 <p>Los valores de esta tabla son metas o límites de configuración, no garantías. El dimensionamiento real requiere prueba representativa en un plan de pago.</p>
 <h2>9.5 Observabilidad y recuperación</h2>
 <p>Implementado: <em>healthchecks</em> (<code>/api/v1/health</code> y <code>/__borde/salud</code>, este último público y sin detalle), registro de peticiones del Worker (<code>observability</code> activado), registros del servicio en Render y mensajes de error genéricos sin credenciales ni contenido de conversaciones. Pendiente: <code>request_id</code> y correlación entre servicios, métricas y alertas.</p>
-<p>Los respaldos de PostgreSQL dependen del plan de Supabase y <strong>no se afirma</strong> ninguna copia ni restauración verificada. Las fotos subidas no tienen respaldo: viven en disco efímero. RPO 24 h y RTO 8 h siguen siendo metas propuestas para un piloto y deben validarse con un ensayo de restauración documentado después de ejecutarlo.</p>
-<p>Un reinicio o redespliegue del backend borra el estado en memoria (sesiones, eventos, negocios, recomendaciones) y las fotos subidas; las personas deben volver a iniciar sesión.</p>
+<p>Los respaldos de PostgreSQL dependen del plan de Supabase y <strong>no se afirma</strong> ninguna copia ni restauración verificada. Las fotos subidas viven en Supabase Storage, cuyo respaldo depende del plan y tampoco se afirma verificado. RPO 24 h y RTO 8 h siguen siendo metas propuestas para un piloto y deben validarse con un ensayo de restauración documentado después de ejecutarlo.</p>
+<p>Un reinicio o redespliegue del backend borra el estado en memoria (sesiones, eventos, negocios, recomendaciones); las fotos subidas se conservan en Storage, aunque queden sin su negocio o evento; las personas deben volver a iniciar sesión.</p>
 <h2>9.6 Liberación, reversión y verificación</h2>
 <p>Secuencia implementada: <em>push</em> o <em>pull request</em> en GitHub → Actions ejecuta pytest con PostgreSQL, cobertura por servicio, contrato OpenAPI, Jest, Playwright, k6 (perfil humo) y construcción de la imagen con Compose → en <code>main</code>, si todo pasa, Render redespliega solo (<code>autoDeployTrigger: checksPass</code>) y el job <code>desplegar</code> publica el Worker con <code>wrangler</code>. Detalle: <a href="../08-sprint3/04-integracion-y-despliegue.md">Sprint 3, Doc. 4</a>.</p>
 <ul>
@@ -1997,7 +1998,7 @@
 <tr>
 <td>DP02</td>
 <td>Hosting Docker · propietario/operación</td>
-<td>Resuelto para la demostración (Sprint 3): Render, plan free, detrás de un Worker de Cloudflare. Para uso real falta elegir capacidad y presupuesto, y mover a almacenamiento externo lo que hoy vive en memoria o disco efímero.</td>
+<td>Resuelto para la demostración (Sprint 3): Render, plan free, detrás de un Worker de Cloudflare. Para uso real falta elegir capacidad y presupuesto, y mover a almacenamiento externo lo que hoy vive en memoria (eventos, negocios, sesiones); las fotos ya están en Supabase Storage.</td>
 </tr>
 <tr>
 <td>DP03</td>
