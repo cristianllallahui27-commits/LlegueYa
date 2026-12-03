@@ -91,4 +91,26 @@ class GoogleDoble:
         return USUARIOS[token]
 
 
-app = crear_app((ORIGIN, Acceso(GoogleDoble())))
+# Reloj controlable SOLO para pruebas: adelanta el tiempo de Publicidad (vencimiento de planes) sin esperar días.
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from fastapi import Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+
+DESPLAZAMIENTO = {'dias': 0}
+
+
+def reloj_prueba():
+    return datetime.now(timezone.utc) + timedelta(days=DESPLAZAMIENTO['dias'])
+
+
+app = crear_app((ORIGIN, Acceso(GoogleDoble())), reloj=reloj_prueba)
+
+
+@app.post('/__prueba/reloj/{dias}', include_in_schema=False)
+async def adelantar_reloj(dias: int, request: Request):
+    DESPLAZAMIENTO['dias'] = max(0, min(dias, 5000))
+    return JSONResponse({'adelanto_dias': DESPLAZAMIENTO['dias']})
+
+
+# La web se monta en «/»: la ruta de prueba debe ir antes para no quedar tapada.
+app.router.routes.insert(0, app.router.routes.pop())

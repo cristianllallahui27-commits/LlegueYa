@@ -5,3 +5,4 @@ python-dotenv==1.2.4
 starlette==1.10.0
 python-multipart==0.0.20
 psycopg[binary]==3.2.13
+tzdata==2026.6

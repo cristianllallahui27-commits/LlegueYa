@@ -8,7 +8,7 @@ from services.compartido.almacen import mime_de_clave
 
 class RepositorioMemoria:
     def __init__(self):
-        self._planes, self._solicitudes, self._fotos = {}, {}, {}
+        self._planes, self._solicitudes, self._fotos, self._referencias = {}, {}, {}, {}
 
     def guardar_plan(self, plan):
         self._planes[plan.id] = plan
@@ -27,6 +27,13 @@ class RepositorioMemoria:
 
     def solicitudes(self):
         return list(self._solicitudes.values())
+
+    # Referencias de pago ya aplicadas (voucher, operación de Mercado Pago…): referencia -> (solicitud_id, cambio).
+    def referencia_pago(self, referencia):
+        return self._referencias.get(referencia)
+
+    def guardar_referencia(self, referencia, solicitud_id, cambio):
+        self._referencias[referencia] = (solicitud_id, cambio)
 
     # Fotos subidas: nombre de archivo -> id del usuario que la subió.
     def guardar_foto(self, nombre, usuario_id):

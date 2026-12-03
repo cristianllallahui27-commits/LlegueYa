@@ -88,6 +88,10 @@ export const api = {
   solicitarPromocion: datos => pedir('/api/v1/publicidad/solicitudes', json('POST', datos)),
   directorio: rubro => pedir('/api/v1/publicidad/directorio' + (rubro ? `?rubro=${encodeURIComponent(rubro)}` : '')),
   misSolicitudes: () => pedir('/api/v1/publicidad/mis-solicitudes'),
+  cambioPlan: (id, plan_id) => pedir(`/api/v1/publicidad/mis-solicitudes/${encodeURIComponent(id)}/cambio-plan`, json('POST', { plan_id })),
+  notificaciones: () => pedir('/api/v1/notificaciones'),
+  marcarAvisoLeido: id => pedir(`/api/v1/notificaciones/${encodeURIComponent(id)}/leida`, { method: 'PUT' }),
+  marcarAvisosLeidos: () => pedir('/api/v1/notificaciones/leidas', { method: 'PUT' }),
   subirFotoNegocio: archivo => { const f = new FormData(); f.append('foto', archivo); return pedir('/api/v1/publicidad/fotos', { method: 'POST', body: f }); },
   admin: {
     resumen: () => pedir('/api/v1/admin/resumen'),
@@ -121,6 +125,7 @@ export const api = {
     editarPlan: (id, datos) => pedir(`/api/v1/publicidad/admin/planes/${encodeURIComponent(id)}`, json('PUT', datos)),
     requisito: (id, requisito, cumple) => pedir(`/api/v1/publicidad/admin/solicitudes/${encodeURIComponent(id)}/requisitos`, json('PUT', { requisito, cumple })),
     pago: (id, referencia) => pedir(`/api/v1/publicidad/admin/solicitudes/${encodeURIComponent(id)}/pago`, json('POST', { referencia })),
+    vencimientos: () => pedir('/api/v1/publicidad/admin/vencimientos', { method: 'POST' }),
     decisionSolicitud: (id, aprobar, motivo) => pedir(`/api/v1/publicidad/admin/solicitudes/${encodeURIComponent(id)}/decision`, json('POST', { aprobar, motivo })),
   },
 };

@@ -25,6 +25,9 @@ from services.eventos.presentacion import crear_router as router_eventos
 from services.identidad.composicion import ROOT, leer_configuracion
 from services.identidad.presentacion import crear_router as router_identidad, verificador_local
 from services.compartido.sesion import lista_admin
+from services.notificaciones.aplicacion import Notificaciones
+from services.notificaciones.infraestructura import RepositorioMemoria as NotificacionesMemoria
+from services.notificaciones.presentacion import crear_router as router_notificaciones
 from services.publicidad.aplicacion import Publicidad
 from services.publicidad.infraestructura import AlmacenNegocios, RepositorioMemoria as PublicidadMemoria
 from services.publicidad.presentacion import crear_router as router_publicidad
@@ -32,10 +35,12 @@ from services.recomendaciones.aplicacion import Viajes
 from services.recomendaciones.infraestructura import RepositorioMemoria as ViajesMemoria
 from services.recomendaciones.presentacion import crear_router as router_recomendaciones
 from .administracion import crear_router as router_admin
+from .tareas import crear_router as router_tareas
 
 
-def crear_app(configuracion=None):
-    """`configuracion` = (origin, acceso); las pruebas E2E inyectan un proveedor de identidad doble."""
+def crear_app(configuracion=None, reloj=None):
+    """`configuracion` = (origin, acceso); las pruebas E2E inyectan un proveedor de identidad doble.
+    `reloj` (solo pruebas): función que devuelve la hora actual con zona (UTC) para Publicidad."""
     origin, acceso = configuracion or leer_configuracion()
     es_admin = lista_admin(os.getenv('ADMIN_CORREOS', ''))
     verificar = verificador_local(acceso, es_admin)
@@ -51,7 +56,10 @@ def crear_app(configuracion=None):
                 for v in comunidad.muro(None, 0, 30) if v.publicacion.estado == 'publicado']
 
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
-    publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')))
+    notificaciones = Notificaciones(NotificacionesMemoria())
+    # Publicidad avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
+    publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
+                            notificador=notificaciones, **({'reloj': reloj} if reloj else {}))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
                           negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
                           # Gemini solo redacta; sin GEMINI_API_KEY(_FILE) no hay redactor y todo sigue con reglas.
@@ -70,6 +78,8 @@ def crear_app(configuracion=None):
     app.include_router(router_asistente(asistente, verificar), tags=['Asistente'])
     app.include_router(router_publicidad(publicidad, verificar), tags=['Publicidad'])
     app.include_router(router_recomendaciones(viajes, verificar), tags=['Recomendaciones'])
+    app.include_router(router_notificaciones(notificaciones, verificar), tags=['Notificaciones'])
+    app.include_router(router_tareas(publicidad))
     app.include_router(router_admin(acceso, comunidad, publicidad, verificar), tags=['Administración'])
     publicar_documentacion(app)
     app.mount('/', StaticFiles(directory=ROOT / 'apps' / 'web', html=True), name='web')

@@ -37,6 +37,19 @@ def borde_valido(request: Request) -> bool:
     return bool(clave) and hmac.compare_digest(request.headers.get('x-llegueya-borde', ''), clave)
 
 
+RUTA_TAREAS = '/api/v1/tareas/vencimientos'
+
+
+def tareas_configuradas() -> bool:
+    return bool(os.getenv('TAREAS_CLAVE', ''))
+
+
+def tareas_valida(request: Request) -> bool:
+    """True si la petición trae la clave de tareas programadas (cron externo), en tiempo constante."""
+    clave = os.getenv('TAREAS_CLAVE', '')
+    return bool(clave) and hmac.compare_digest(request.headers.get('x-llegueya-tareas', '').encode(), clave.encode())
+
+
 def ip_cliente(request: Request) -> str:
     """IP del visitante. Detrás del Worker, la conexión llega desde Cloudflare y la IP
     real viene en CF-Connecting-IP; solo se confía en ella si el candado de origen está
@@ -77,7 +90,9 @@ def aplicar_seguridad(app: FastAPI, origin: str) -> None:
                 and not hmac.compare_digest(request.headers.get('x-llegueya-borde', ''), clave):
             return JSONResponse({'detail': 'Acceso directo no permitido: entra por el dominio de LlegueYa.'}, status_code=403)
         # CSRF: toda escritura debe venir del mismo origen configurado.
-        if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.headers.get('origin') != origin:
+        # Única excepción: la tarea diaria del cron (sin navegador, sin Origin), solo con su clave válida.
+        es_tarea = request.url.path == RUTA_TAREAS and tareas_valida(request)
+        if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.headers.get('origin') != origin and not es_tarea:
             return JSONResponse({'detail': 'Origen no permitido.'}, status_code=403)
         response = await call_next(request)
         ruta = request.url.path

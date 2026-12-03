@@ -30,7 +30,7 @@ def aprobar(pub, s):
     for r in s.requisitos:
         pub.marcar_requisito(s.id, r, True)
     if s.pago == 'pendiente':
-        pub.registrar_pago(s.id, 'YAPE')
+        pub.registrar_pago(s.id, f'YAPE-{s.id}')
     return pub.decidir(s.id, True)
 
 
@@ -120,7 +120,7 @@ def test_http_ficha_publica_segun_nivel(tmp_path, monkeypatch):
     # Básico: dirección y fotos, pero sin teléfono ni WhatsApp aunque haya sesión.
     assert ficha['fotos'] == [url] and ficha['direccion'] == 'Jr. Lima 10, Huamanga' and ficha['ruc'] == RUCS[0] and ficha['contacto'] is None
     assert 'whatsapp' not in ficha and 'carta' not in ficha and not ficha['requiere_sesion']
-    assert anon.get('/api/v1/publicidad/anuncios').json()['anuncios'][0]['foto'] == url
+    assert anon.get('/api/v1/publicidad/anuncios').json()['anuncios'] == []   # el Básico no es patrocinio
 
 
 # ------------------------------------------------------------------ Código de verificación por correo

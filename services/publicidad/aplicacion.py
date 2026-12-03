@@ -6,7 +6,8 @@ from typing import Protocol
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from .dominio import (LIMITES_AYACUCHO, MAX_OFERTAS, NIVELES, PLANES_INICIALES, REQUISITOS, RUBROS, NoEncontrada, Plan,
-                      ReglaPublicidad, Solicitud, ruc_valido)
+                      ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
+                      ruc_valido)
 
 PRECIO_PREMIUM = Decimal('100')   # planes creados sin nivel: desde este monto (S/) cuentan como premium
 RUTA_FOTOS = '/api/v1/publicidad/fotos/'
@@ -117,6 +118,8 @@ class RepositorioPublicidad(Protocol):
     def guardar_solicitud(self, solicitud) -> None: ...
     def solicitud(self, solicitud_id): ...
     def solicitudes(self) -> list: ...
+    def referencia_pago(self, referencia): ...          # -> (solicitud_id, cambio) o None
+    def guardar_referencia(self, referencia, solicitud_id, cambio) -> None: ...
     def guardar_foto(self, nombre, usuario_id) -> None: ...
     def dueno_foto(self, nombre): ...
     def fotos_de(self, usuario_id) -> int: ...
@@ -127,9 +130,19 @@ class AlmacenFotos(Protocol):
     def leer(self, nombre: str): ...
 
 
+class Notificador(Protocol):
+    """Puerto de avisos al dueño (lo implementa el servicio de Notificaciones, cableado en la composición).
+    `clave` evita duplicados: con la misma clave el aviso se crea una sola vez. Devuelve True si se creó."""
+    def avisar(self, usuario_id: str, tipo: str, titulo: str, texto: str, enlace: str = '', clave: str = '') -> bool: ...
+
+
+ENLACE_NEGOCIO = '#/mi-espacio?pestana=negocio'
+
+
 class Publicidad:
-    def __init__(self, repo: RepositorioPublicidad, reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), almacen: AlmacenFotos = None):
-        self.repo, self.reloj, self.nuevo_id, self.almacen = repo, reloj, nuevo_id, almacen
+    def __init__(self, repo: RepositorioPublicidad, reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), almacen: AlmacenFotos = None,
+                 notificador: Notificador = None):
+        self.repo, self.reloj, self.nuevo_id, self.almacen, self.notificador = repo, reloj, nuevo_id, almacen, notificador
         if repo.planes():
             return
         # Planes por nivel con los que arranca LlegueYa: Básico (gratis, una vez), Plus y Premium.
@@ -308,11 +321,11 @@ class Publicidad:
         return {'autor': texto(t.get('autor'), 60, 'Nombre del cliente'), 'texto': texto(t.get('texto'), 300, 'Experiencia del cliente')}
 
     def mis_solicitudes(self, usuario_id) -> list:
-        return sorted((s for s in self.repo.solicitudes() if s.usuario_id == usuario_id),
+        return sorted((self.vista(s) for s in self.repo.solicitudes() if s.usuario_id == usuario_id),
                       key=lambda s: s.creada_en, reverse=True)
 
     def solicitudes(self, estado=None) -> list:
-        return sorted((s for s in self.repo.solicitudes() if estado is None or s.estado == estado),
+        return sorted((self.vista(s) for s in self.repo.solicitudes() if estado is None or s.estado == estado),
                       key=lambda s: s.creada_en)
 
     # --- verificación administrativa ----------------------------------
@@ -329,10 +342,43 @@ class Publicidad:
         s = self._pendiente(solicitud_id)
         if s.pago == 'no_requerido':
             raise ReglaPublicidad('Este plan no requiere pago.')
-        s.referencia_pago = texto(referencia, 80, 'Referencia del pago')
-        s.pago = 'registrado'
+        ref = texto(referencia, 80, 'Referencia del pago')
+        if self._referencia_repetida(s, ref, 'inicial'):
+            return s                                                  # reintento del mismo pago
+        s.referencia_pago, s.pago = ref, 'registrado'
+        self.repo.guardar_referencia(self._clave_ref(ref), s.id, 'inicial')
         self.repo.guardar_solicitud(s)
         return s
+
+    @staticmethod
+    def _clave_ref(ref):
+        return ref.strip().upper()
+
+    def _referencia_repetida(self, s, ref, cambio) -> bool:
+        """True si esta referencia ya se aplicó a ESTE mismo pago (reintento: no hay nada que hacer). `cambio` es el pedido
+        que se está pagando ('inicial' o su cambio_id), o None si no hay ninguno pendiente. Si la referencia se usó en otro
+        negocio o para otro cambio, rechaza: un comprobante solo vale una vez."""
+        previo = self.repo.referencia_pago(self._clave_ref(ref))
+        if previo is None:
+            return False
+        if previo[0] == s.id and (cambio is None or previo[1] == cambio):
+            return True
+        raise ReglaPublicidad('Esa referencia de pago ya se usó en otro pago. Revisa el comprobante.')
+
+    @staticmethod
+    def _monto(plan, monto, moneda) -> Decimal:
+        """Monto pagado (el del plan si no se informa); debe cubrir el precio y, si se informa la moneda, ser la del plan."""
+        if moneda is not None and moneda.upper() != plan.moneda:
+            raise ReglaPublicidad(f'La moneda del pago no coincide con la del plan ({plan.moneda}).')
+        if monto is None:
+            return plan.precio
+        try:
+            monto = Decimal(str(monto)).quantize(Decimal('0.01'))
+        except (InvalidOperation, ValueError):
+            raise ReglaPublicidad('El monto no es válido.')
+        if monto < plan.precio:
+            raise ReglaPublicidad('El monto no cubre el precio del plan.')
+        return monto
 
     def decidir(self, solicitud_id, aprobar: bool, motivo='') -> Solicitud:
         s = self._pendiente(solicitud_id)
@@ -345,35 +391,192 @@ class Publicidad:
                 raise ReglaPublicidad('Faltan requisitos por verificar.')
             if s.pago == 'pendiente':
                 raise ReglaPublicidad('Falta registrar el pago.')
+            plan = self.repo.plan(s.plan_id)
             s.estado, s.inicio = 'aprobada', self.reloj()
-            s.fin = s.inicio + timedelta(days=self.repo.plan(s.plan_id).duracion_dias)
+            s.fin = None if plan.nivel == 'basico' else s.inicio + timedelta(days=plan.duracion_dias)   # Básico nunca vence
         else:
             s.estado, s.motivo = 'rechazada', texto(motivo, 300, 'Motivo del rechazo')
         self.repo.guardar_solicitud(s)
         return s
 
     def anuncios(self, limite=6) -> list:
-        """Negocios aprobados y vigentes; los planes destacados primero."""
+        """Negocios con plan de pago vigente (Patrocinado en Inicio); el Básico y los planes vencidos no; los destacados primero."""
         hoy = self.reloj()
-        vigentes = [s for s in self.repo.solicitudes() if s.vigente(hoy)]
+        vigentes = [v for v in (self.vista(s) for s in self.repo.solicitudes()) if v.vigente(hoy) and self.patrocinado(v)]
         vigentes.sort(key=lambda s: (-NIVELES[self.nivel(s)].prioridad, -s.monto, s.inicio))
         return vigentes[:limite]
 
     def nivel(self, solicitud) -> str:
-        """Nivel del plan del negocio: básico (gratis), plus o premium."""
-        return self.repo.plan(solicitud.plan_id).nivel
+        """Nivel vigente del negocio: básico (gratis), plus o premium. Si el plan pagado ya terminó, es básico aunque
+        el proceso diario todavía no haya corrido (evaluación al leer)."""
+        return self.repo.plan(self.vista(solicitud).plan_id).nivel
+
+    def patrocinado(self, solicitud) -> bool:
+        """Con plan de pago vigente (el Básico no es patrocinio)."""
+        v = self.vista(solicitud)
+        return v.vigente(self.reloj()) and self.repo.plan(v.plan_id).nivel != 'basico'
 
     def directorio(self, rubro=None) -> list:
-        """Negocios verificados por LlegueYa (aprobados). Los patrocinados vigentes van primero."""
+        """Negocios verificados por LlegueYa (aprobados). Los patrocinados vigentes van primero.
+        Cada negocio llega con su nivel vigente (un plan vencido ya cuenta como Básico)."""
         if rubro is not None and rubro not in RUBROS:
             raise ReglaPublicidad('Rubro no válido.')
         hoy = self.reloj()
-        lista = [s for s in self.repo.solicitudes() if s.estado == 'aprobada' and (rubro is None or s.rubro == rubro)]
+        lista = [v for v in (self.vista(s) for s in self.repo.solicitudes()) if v.estado == 'aprobada' and (rubro is None or v.rubro == rubro)]
         return sorted(lista, key=lambda s: (not s.vigente(hoy), -NIVELES[self.nivel(s)].prioridad if s.vigente(hoy) else 0,
                                              s.negocio.lower()))
 
     def plan_de(self, solicitud) -> Plan:
-        return self.repo.plan(solicitud.plan_id)
+        return self.repo.plan(self.vista(solicitud).plan_id)
+
+    # --- suscripción: cambio de plan, pago, vencimiento y avisos -----------------------------------------
+    def vista(self, solicitud: Solicitud) -> Solicitud:
+        """La solicitud tal como está HOY: si el periodo pagado ya terminó, una copia ya pasada a Básico (o al plan
+        programado), sin escribir nada. Así nunca se muestra Premium vencido aunque el proceso diario no haya corrido."""
+        if solicitud.estado != 'aprobada' or solicitud.fin is None or self.reloj() < solicitud.fin:
+            return solicitud
+        copia = replace(solicitud)
+        aplicar_vencimiento(copia, self.reloj(), self._plan, self._plan_basico())
+        return copia
+
+    def suscripcion(self, solicitud: Solicitud) -> dict:
+        """Estado de la suscripción para mostrar al dueño y a administración."""
+        v, hoy = self.vista(solicitud), self.reloj()
+        plan = self.repo.plan(v.plan_id)
+        siguiente = self.repo.plan(v.plan_siguiente_id) if v.plan_siguiente_id else None
+        dias = dias_restantes(v.fin, hoy)
+        return {'plan': plan, 'nivel': plan.nivel, 'fin': v.fin, 'dias_restantes': dias,
+                'sin_vencimiento': v.fin is None, 'por_vencer': dias is not None and dias <= 7,
+                'cambio': {'tipo': v.cambio_tipo, 'plan': siguiente, 'pago': v.cambio_pago, 'aplica_desde': v.aplica_desde}
+                if siguiente is not None else None,
+                'vencio': {'plan': self.repo.plan(v.plan_vencido_id), 'en': v.vencido_en} if v.plan_vencido_id else None}
+
+    def solicitar_cambio_plan(self, usuario_id, solicitud_id, plan_id) -> Solicitud:
+        """El dueño elige otro plan (o renueva el suyo). Subir y renovar esperan el pago; bajar se aplica al terminar
+        el periodo ya pagado. Un plan sin costo se aplica de inmediato."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.usuario_id != usuario_id:
+            raise NoEncontrada(solicitud_id)
+        if s.estado != 'aprobada':
+            raise ReglaPublicidad('Podrás cambiar de plan cuando LlegueYa apruebe tu negocio.')
+        plan = self._plan(plan_id)
+        if not plan.activo:
+            raise ReglaPublicidad('Ese plan ya no está disponible.')
+        self._vencer(s)
+        if s.cambio_tipo and s.cambio_pago == 'registrado':
+            raise ReglaPublicidad('Ya tienes un cambio pagado pendiente de aplicarse; escribe a administración si necesitas modificarlo.')
+        actual = self.repo.plan(s.plan_id)
+        rango = NIVELES[plan.nivel].prioridad - NIVELES[actual.nivel].prioridad
+        if rango == 0 and plan.nivel == 'basico':
+            raise ReglaPublicidad('Tu negocio ya está en el plan Básico.')
+        s.limpiar_cambio()
+        s.plan_siguiente_id, s.cambio_id = plan.id, self.nuevo_id()
+        s.cambio_tipo = 'renovacion' if rango == 0 else 'subida' if rango > 0 else 'bajada'
+        s.cambio_pago = 'no_requerido' if plan.precio == 0 else 'pendiente'
+        if s.cambio_tipo == 'bajada':
+            s.aplica_desde = s.fin
+        elif plan.precio == 0:
+            activar_periodo(s, plan, self.reloj(), Decimal('0'), '')
+        self.repo.guardar_solicitud(s)
+        return s
+
+    def activar_pago(self, solicitud_id, referencia, monto=None, moneda=None) -> Solicitud:
+        """Punto único para confirmar un pago: hoy lo llama administración a mano; mañana lo llamará el webhook de
+        Mercado Pago con la referencia del cobro y el monto. Es idempotente (la misma referencia no se aplica dos veces).
+        Negocio por aprobar: registra su pago. Negocio aprobado: activa o extiende el plan solicitado."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None:
+            raise NoEncontrada(solicitud_id)
+        if s.estado == 'pendiente':
+            if s.pago == 'pendiente':
+                self._monto(self.repo.plan(s.plan_id), monto, moneda)
+            return self.registrar_pago(solicitud_id, referencia)
+        if s.estado != 'aprobada':
+            raise ReglaPublicidad('Esta solicitud fue rechazada.')
+        ref = texto(referencia, 80, 'Referencia del pago')
+        self._vencer(s)
+        if self._referencia_repetida(s, ref, s.cambio_id if s.cambio_tipo else None):
+            return s                                                  # reintento del mismo pago (webhook)
+        if s.cambio_pago != 'pendiente':
+            raise ReglaPublicidad('Este negocio no tiene un pago pendiente.')
+        plan = self._plan(s.plan_siguiente_id)
+        monto = self._monto(plan, monto, moneda)
+        self.repo.guardar_referencia(self._clave_ref(ref), s.id, s.cambio_id)
+        if s.cambio_tipo == 'bajada':
+            s.cambio_pago, s.cambio_referencia = 'registrado', ref   # el plan menor empieza al terminar el periodo actual
+        else:
+            activar_periodo(s, plan, self.reloj(), monto, ref)
+            self._avisar(s, 'plan_activado', f'Tu plan {plan.nombre} está activo',
+                         f'«{s.negocio}» tiene el plan {plan.nombre}' + (f' hasta el {fecha_es(s.fin)}.' if s.fin else ', sin vencimiento.'),
+                         clave=f'plan:{s.id}:activo:{ref}')
+        self.repo.guardar_solicitud(s)
+        return s
+
+    def procesar_vencimientos(self, ahora=None) -> dict:
+        """Tarea diaria (idempotente): pasa a Básico (o al plan programado) los negocios cuyo periodo terminó y avisa
+        a sus dueños 7 y 3 días antes y el día que vence, una sola vez cada aviso."""
+        ahora = ahora or self.reloj()
+        cuenta = {'revisados': 0, 'vencidos': 0, 'cambiados': 0, 'avisos': 0}
+        for s in self.repo.solicitudes():
+            if s.estado != 'aprobada' or s.fin is None:
+                continue                                          # Básico no vence
+            cuenta['revisados'] += 1
+            if ahora >= s.fin:
+                eventos, avisos = self._vencer(s, ahora)
+                cuenta['vencidos'] += sum(e[0] == 'vencido' for e in eventos)
+                cuenta['cambiados'] += sum(e[0] == 'cambiado' for e in eventos)
+                cuenta['avisos'] += avisos
+            else:
+                hito = hito_aviso(s.fin, ahora)
+                if hito is not None and self._aviso_por_vencer(s, hito, ahora):
+                    cuenta['avisos'] += 1
+        return cuenta
+
+    def _vencer(self, s: Solicitud, ahora=None):
+        """Aplica y guarda el vencimiento de una solicitud (si corresponde) y avisa al dueño. -> (eventos, avisos nuevos)."""
+        ahora = ahora or self.reloj()
+        eventos = aplicar_vencimiento(s, ahora, self._plan, self._plan_basico())
+        avisos = 0
+        for tipo, anterior, nuevo, fin_ant in eventos:
+            if tipo == 'vencido':
+                titulo = f'Tu plan {anterior.nombre} venció'
+                cuerpo = (f'«{s.negocio}» pasó al plan Básico. Tus fotos extra, horario, carta y WhatsApp siguen guardados: '
+                          f'renueva para recuperar lo que se ocultó.')
+            else:
+                titulo = f'Tu plan {anterior.nombre} terminó'
+                cuerpo = f'«{s.negocio}» ahora tiene el plan {nuevo.nombre}, como pediste.'
+            avisos += self._avisar(s, 'plan_vencido', titulo, cuerpo, clave=f'plan:{s.id}:{fin_ant.isoformat()}:0')
+        if eventos:
+            self.repo.guardar_solicitud(s)
+        return eventos, avisos
+
+    def _aviso_por_vencer(self, s: Solicitud, hito, ahora) -> bool:
+        plan, dias = self.repo.plan(s.plan_id), dias_restantes(s.fin, ahora)
+        cuando = 'vence hoy' if dias == 0 else 'vence mañana' if dias == 1 else f'vence en {dias} días'
+        base = f'«{s.negocio}» tiene el plan {plan.nombre} hasta el {fecha_es(s.fin)}. '
+        siguiente = self.repo.plan(s.plan_siguiente_id) if s.cambio_tipo == 'bajada' else None
+        if siguiente is not None and s.cambio_pago == 'pendiente':
+            cola = f'Paga el plan {siguiente.nombre} antes del {fecha_es(s.fin)} o pasarás a Básico.'
+        elif siguiente is not None:
+            cola = f'Después pasará al plan {siguiente.nombre}, como pediste.'
+        else:
+            cola = 'Renuévalo para no perder tus beneficios; si vence, tu negocio pasará al plan Básico.'
+        return self._avisar(s, 'plan_por_vencer', f'Tu plan {plan.nombre} {cuando}', base + cola,
+                            clave=f'plan:{s.id}:{s.fin.isoformat()}:{hito}')
+
+    def _avisar(self, s: Solicitud, tipo, titulo, texto_, clave) -> int:
+        if self.notificador is None:
+            return 0
+        return int(bool(self.notificador.avisar(s.usuario_id, tipo, titulo, texto_, ENLACE_NEGOCIO, clave)))
+
+    def _plan_basico(self) -> Plan:
+        """El plan gratuito al que vuelve un negocio cuyo plan de pago terminó (se crea si alguien lo quitó)."""
+        planes = self.repo.planes()
+        basicos = [p for p in planes if p.nivel == 'basico']
+        if basicos:
+            return next((p for p in basicos if p.gratuidad_inicial), basicos[0])
+        nombre, descripcion, precio, moneda, dias, nivel, gratis = PLANES_INICIALES[0]
+        return self.crear_plan(nombre, descripcion, precio, dias, gratuidad_inicial=gratis, nivel=nivel, moneda=moneda)
 
     # --- apoyo ---------------------------------------------------------
     def _plan(self, plan_id) -> Plan:

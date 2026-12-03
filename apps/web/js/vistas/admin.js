@@ -7,7 +7,7 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
 import { MAX_DIAS_PROGRAMA, TIPOS, diasConTextoFuera, diasEntre, etiquetaDia, hrefSeguro, precioPlan, precioSoles, programaParaEnviar, rangoFechas, sincronizarPrograma, tiempoRelativo } from '../util.js';
 import { MENSAJE_PREPARANDO, prepararParaSubir } from '../imagen.js';
-import { extrasNegocio } from './negocio.js';
+import { extrasNegocio, resumenSuscripcion } from './negocio.js';
 import { selectorUbicacion } from './mapa.js';
 
 const PESTANAS = [['lugares', 'Lugares'], ['terminales', 'Terminales'], ['eventos', 'Calendario'], ['moderacion', 'Moderación'], ['reportes', 'Reportes'], ['contenido', 'Fotos y publicaciones'], ['cuentas', 'Cuentas'], ['negocios', 'Negocios y promociones'], ['planes', 'Planes']];
@@ -507,6 +507,14 @@ function tarjetaSolicitud(s, recargar) {
         try { await api.admin.decisionSolicitud(s.id, false, motivo); avisar('Solicitud rechazada'); recargar(); } catch (e) { avisar(e.message); }
       } }, 'Rechazar'));
   }
+  const cambio = s.suscripcion && s.suscripcion.cambio;
+  if (s.estado === 'aprobada' && cambio && cambio.pago === 'pendiente') {
+    acciones.append(el('button', { class: 'boton boton-secundario', type: 'button', onclick: async () => {
+      const ref = (await pedirTexto({ titulo: 'Registrar pago', mensaje: `Referencia del pago del plan ${cambio.plan.nombre} (${precioPlan(cambio.plan).split(' / ')[0]}): voucher, Yape o depósito.`, aceptar: 'Registrar', ayuda: 'Referencia' })) || '';
+      if (!ref) return;
+      try { await api.admin.pago(s.id, ref); avisar('Pago registrado'); recargar(); } catch (e) { avisar(e.message); }
+    } }, `Registrar pago (${cambio.plan.nombre})`));
+  }
   const pago = { no_requerido: 'Sin pago (gratuito)', pendiente: `Pago pendiente: ${precioPlan(s.plan).split(' / ')[0]}`, registrado: `Pagado (${s.referencia_pago})` }[s.pago];
   return el('article', { class: 'admin-fila tarjeta' },
     el('div', { class: 'admin-cabecera' }, icono('tienda'),
@@ -517,6 +525,7 @@ function tarjetaSolicitud(s, recargar) {
     extrasNegocio(s),
     el('p', { class: 'nota' }, `Contacto: ${s.contacto}`, s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', hrefSeguro(s.enlace) ? [' · ', el('a', { href: hrefSeguro(s.enlace), target: '_blank', rel: 'noopener' }, s.enlace)] : null),
     el('p', { class: 'nota' }, `Plan ${s.plan.nivel_nombre}: ${s.plan.nombre} (${precioPlan(s.plan)}) · ${pago}`),
+    resumenSuscripcion(s),
     el('p', { class: 'nota' }, `RUC: ${s.ruc || 'sin RUC'}`, s.ruc ? [' · ', el('a', { href: hrefSeguro(CONSULTA_RUC), target: '_blank', rel: 'noopener noreferrer' }, 'Verificar en SUNAT'), ' (escribe el RUC en la consulta)'] : null),
     el('p', { class: 'nota' }, s.direccion || 'Sin dirección', s.lat != null && s.lon != null ? [' · ', el('a', { href: hrefSeguro(`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`), target: '_blank', rel: 'noopener noreferrer' }, 'Ver ubicación en Google Maps')] : ' · Sin ubicación en el mapa'),
     s.motivo ? el('p', { class: 'nota' }, `Motivo: ${s.motivo}`) : null,
@@ -530,6 +539,14 @@ async function negocios(panel) {
   const resueltas = items.filter(s => s.estado !== 'pendiente');
   vaciar(panel,
     el('p', { class: 'bajada' }, 'Los negocios turísticos (hospedaje, restaurantes, movilidad, agencias y artesanía) piden promocionarse. Verifica cada requisito, registra el pago si el plan lo tiene y aprueba. Pagar no garantiza la aprobación.'),
+    el('div', { class: 'post-pie' }, el('button', { class: 'boton boton-borde', type: 'button', onclick: async () => {
+      if (!(await confirmar({ titulo: 'Revisar vencimientos', mensaje: 'Pasará a Básico a los negocios cuyo plan ya terminó y avisará a sus dueños. Es lo mismo que hace la tarea diaria.', aceptar: 'Revisar ahora' }))) return;
+      try {
+        const r = await api.admin.vencimientos();
+        avisar(`Revisados ${r.revisados}: ${r.vencidos} vencidos, ${r.cambiados} con cambio aplicado, ${r.avisos} avisos nuevos`);
+        recargar();
+      } catch (e) { avisar(e.message); }
+    } }, 'Revisar vencimientos ahora')),
     el('h2', { class: 'titulo-bloque' }, `Por verificar (${pendientes.length})`),
     pendientes.length ? pendientes.map(s => tarjetaSolicitud(s, recargar)) : vacio('Sin solicitudes nuevas', 'Cuando un negocio pida promocionarse, aparecerá aquí.'),
     resueltas.length ? [el('h2', { class: 'titulo-bloque' }, 'Resueltas'), resueltas.map(s => tarjetaSolicitud(s, recargar))] : null);

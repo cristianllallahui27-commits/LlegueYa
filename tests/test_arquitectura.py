@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 RAIZ = Path(__file__).resolve().parents[1] / 'services'
-SERVICIOS = ['identidad', 'catalogo', 'comunidad', 'eventos', 'publicidad', 'recomendaciones', 'asistente']
+SERVICIOS = ['identidad', 'catalogo', 'comunidad', 'eventos', 'publicidad', 'recomendaciones', 'asistente', 'notificaciones']
 TECNOLOGIA = {'fastapi', 'starlette', 'pydantic', 'psycopg', 'psycopg2', 'httpx', 'requests', 'uvicorn', 'sqlalchemy'}
 
 
