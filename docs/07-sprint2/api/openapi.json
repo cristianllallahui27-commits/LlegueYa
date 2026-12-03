@@ -3403,6 +3403,33 @@
         ],
         "title": "DestinoEntrada"
       },
+      "DiaProgramaEntrada": {
+        "properties": {
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "title": "Dia"
+          },
+          "titulo": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Titulo"
+          },
+          "detalle": {
+            "type": "string",
+            "maxLength": 400,
+            "title": "Detalle",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "dia",
+          "titulo"
+        ],
+        "title": "DiaProgramaEntrada"
+      },
       "EntradaCorreo": {
         "properties": {
           "correo": {
@@ -3488,6 +3515,20 @@
               }
             ],
             "title": "Foto Url"
+          },
+          "historia": {
+            "type": "string",
+            "maxLength": 1200,
+            "title": "Historia",
+            "default": ""
+          },
+          "programa": {
+            "items": {
+              "$ref": "#/components/schemas/DiaProgramaEntrada"
+            },
+            "type": "array",
+            "maxItems": 31,
+            "title": "Programa"
           }
         },
         "type": "object",

@@ -256,3 +256,65 @@ export function rucValido(ruc) {
   const suma = pesos.reduce((a, p, i) => a + p * Number(r[i]), 0);
   return Number(r[10]) === (11 - (suma % 11)) % 10;
 }
+
+// ---- Programa por día de las fiestas de varios días (lógica pura, sin DOM) ----
+export const MAX_DIAS_PROGRAMA = 31;
+const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const aIso = f => `${f.getUTCFullYear()}-${String(f.getUTCMonth() + 1).padStart(2, '0')}-${String(f.getUTCDate()).padStart(2, '0')}`;
+
+// Todos los días entre dos fechas AAAA-MM-DD (incluidas), sin zona horaria. Vacío si faltan o están al revés.
+export function diasEntre(inicio, fin) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio || '') || !/^\d{4}-\d{2}-\d{2}$/.test(fin || '') || fin < inicio) return [];
+  const [a, m, d] = inicio.split('-').map(Number);
+  const dias = [];
+  for (let i = 0; i < 400; i++) {
+    const iso = aIso(new Date(Date.UTC(a, m - 1, d + i)));
+    dias.push(iso);
+    if (iso === fin) break;
+  }
+  return dias;
+}
+
+// «sáb 14 mar»
+export function etiquetaDia(iso) {
+  const [a, m, d] = iso.split('-').map(Number);
+  return `${DIAS_SEMANA[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]} ${d} ${MESES_CORTOS[m - 1]}`;
+}
+
+// Una fila por día del rango, conservando lo escrito en los días que siguen dentro. Máximo MAX_DIAS_PROGRAMA.
+export function sincronizarPrograma(inicio, fin, previas = []) {
+  const escritas = new Map(previas.map(f => [f.dia, f]));
+  return diasEntre(inicio, fin).slice(0, MAX_DIAS_PROGRAMA)
+    .map(dia => ({ dia, titulo: escritas.get(dia)?.titulo || '', detalle: escritas.get(dia)?.detalle || '' }));
+}
+
+// Cuántos días con texto escrito quedan fuera del rango de fechas actual (no se pierden: vuelven al regresar a esas fechas).
+export function diasConTextoFuera(escritos, inicio, fin) {
+  const dentro = new Set(diasEntre(inicio, fin).slice(0, MAX_DIAS_PROGRAMA));
+  return escritos.filter(p => ((p.titulo || '').trim() || (p.detalle || '').trim()) && !dentro.has(p.dia)).length;
+}
+
+// El título «Día N» lo pone la web cuando solo hay detalle: no debe repetirse al mostrarlo.
+export const esTituloAutomatico = (titulo, numero) => titulo === `Día ${numero}`;
+
+// Solo las filas con algo escrito se envían; el título es obligatorio si hay detalle (se completa con «Día N»).
+export function programaParaEnviar(filas, inicio) {
+  return filas.map(f => ({ dia: f.dia, titulo: (f.titulo || '').trim(), detalle: (f.detalle || '').trim() }))
+    .filter(f => f.titulo || f.detalle)
+    .map(f => ({ ...f, titulo: f.titulo || `Día ${diasEntre(inicio, f.dia).length}` }));
+}
+
+// «4 días · 12–15 abr» / «Un día · 12 abr» / «8 días · 28 abr–5 may»
+export function duracionEvento(inicio, fin) {
+  const n = diasEntre(inicio, fin).length || 1;
+  const a = partesFecha(inicio), b = partesFecha(fin);
+  if (inicio === fin) return `Un día · ${a.dia} ${a.mesCorto}`;
+  const rango = a.mes === b.mes && a.anio === b.anio ? `${a.dia}–${b.dia} ${a.mesCorto}` : `${a.dia} ${a.mesCorto}–${b.dia} ${b.mesCorto}`;
+  return `${n} días · ${rango}`;
+}
+
+// Entrada del programa de un día concreto, con su número de día («Día 2»); null si ese día no tiene entrada.
+export function entradaDelDia(evento, iso) {
+  const entrada = (evento.programa || []).find(p => p.dia === iso);
+  return entrada ? { numero: diasEntre(evento.inicio, iso).length, ...entrada } : null;
+}

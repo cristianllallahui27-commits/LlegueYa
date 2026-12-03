@@ -5,7 +5,7 @@ import { avatar, carruselNegocio, error, foto, iconoTipo, vacio } from '../compo
 import { confirmar, pedirTexto } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
-import { TIPOS, hrefSeguro, precioPlan, precioSoles, rangoFechas, tiempoRelativo } from '../util.js';
+import { MAX_DIAS_PROGRAMA, TIPOS, diasConTextoFuera, diasEntre, etiquetaDia, hrefSeguro, precioPlan, precioSoles, programaParaEnviar, rangoFechas, sincronizarPrograma, tiempoRelativo } from '../util.js';
 import { MENSAJE_PREPARANDO, prepararParaSubir } from '../imagen.js';
 import { extrasNegocio } from './negocio.js';
 import { selectorUbicacion } from './mapa.js';
@@ -183,12 +183,51 @@ function formularioEvento(ev, lugares, alTerminar) {
   const nuevo = !ev;
   const e = ev || {};
   const titulo = el('input', { id: 'ev-titulo', name: 'titulo', required: true, maxlength: 120, value: e.titulo || '', placeholder: 'Ej.: Festival de la Quinua' });
-  const desc = el('textarea', { id: 'ev-desc', name: 'descripcion', rows: 3, maxlength: 600, placeholder: 'De qué trata o qué se hace en esta actividad' }, e.descripcion || '');
+  const desc = el('textarea', { id: 'ev-desc', name: 'descripcion', rows: 3, maxlength: 600, placeholder: 'En pocas líneas: de qué trata y qué se hace en general' }, e.descripcion || '');
+  const historia = el('textarea', { id: 'ev-historia', name: 'historia', rows: 4, maxlength: 1200, placeholder: 'Cómo nació la fiesta y qué significa (opcional)' }, e.historia || '');
+  const contador = el('span', { class: 'nota contador-historia', id: 'ev-historia-contador' });
+  historia.setAttribute('aria-describedby', 'ev-historia-contador');
+  const contar = () => { contador.textContent = `${historia.value.length} de 1200 caracteres`; };
+  historia.addEventListener('input', contar);
+  contar();
   const donde = el('input', { id: 'ev-donde', name: 'lugar_texto', required: true, maxlength: 120, value: e.lugar || '', placeholder: 'Ej.: Plaza de Quinua' });
   const slug = el('select', { id: 'ev-slug', name: 'lugar_slug' }, el('option', { value: '' }, 'Sin ficha de lugar'),
     lugares.map(l => el('option', { value: l.slug, selected: l.slug === e.lugar_slug || null }, l.nombre)));
   const inicio = el('input', { id: 'ev-inicio', name: 'inicio', type: 'date', required: true, value: e.inicio || '' });
   const fin = el('input', { id: 'ev-fin', name: 'fin', type: 'date', required: true, value: e.fin || '' });
+  // Programa por día: una fila por día entre «Empieza» y «Termina»; al cambiar fechas se conserva lo escrito.
+  const filasProg = [];   // filas pintadas: { dia, titulo: input, detalle: textarea }
+  const escritos = new Map((e.programa || []).map(p => [p.dia, { titulo: p.titulo, detalle: p.detalle }]));   // vive mientras el formulario está abierto
+  const listaProg = el('div', { class: 'programa-admin-filas' });
+  const avisoProg = el('p', { class: 'nota', role: 'status' });
+  const valoresProg = () => filasProg.map(f => ({ dia: f.dia, titulo: f.titulo.value, detalle: f.detalle.value }));
+  const pintarPrograma = () => {
+    const previas = [...escritos].map(([dia, v]) => ({ dia, ...v }));
+    const nuevas = sincronizarPrograma(inicio.value, fin.value, previas);
+    const fuera = diasConTextoFuera(previas, inicio.value, fin.value);
+    filasProg.length = 0;
+    const total = diasEntre(inicio.value, fin.value).length;
+    const base = !total ? 'Elige «Empieza» y «Termina» para armar el programa.'
+      : total > MAX_DIAS_PROGRAMA ? `El programa admite hasta ${MAX_DIAS_PROGRAMA} días: se muestran los primeros ${MAX_DIAS_PROGRAMA}.`
+      : total === 1 ? 'Es una actividad de un solo día: el programa es opcional.' : 'Cuenta qué se hace cada día. Los días sin texto no se publican.';
+    avisoProg.textContent = fuera ? `${base} Hay texto en ${fuera} ${fuera === 1 ? 'día' : 'días'} fuera de las fechas: no se publicará, pero se recupera si vuelves a esas fechas.` : base;
+    vaciar(listaProg, nuevas.map((n, i) => {
+      const idT = `ev-prog-t-${i}`, idD = `ev-prog-d-${i}`;
+      const titulo = el('input', { id: idT, type: 'text', maxlength: 80, value: n.titulo, placeholder: 'Ej.: Procesión del Señor' });
+      const detalle = el('textarea', { id: idD, rows: 2, maxlength: 400, placeholder: 'Ej.: Sale a las 4 pm del templo y recorre el centro.' }, n.detalle);
+      const guardar = () => escritos.set(n.dia, { titulo: titulo.value, detalle: detalle.value });
+      titulo.addEventListener('input', guardar);
+      detalle.addEventListener('input', guardar);
+      filasProg.push({ dia: n.dia, titulo, detalle });
+      return el('div', { class: 'programa-admin-fila' },
+        el('p', { class: 'programa-admin-dia' }, `Día ${i + 1} · ${etiquetaDia(n.dia)}`),
+        el('label', { class: 'etiqueta', for: idT }, 'Título del día'), titulo,
+        el('label', { class: 'etiqueta', for: idD }, 'Qué se hace ese día'), detalle);
+    }));
+  };
+  inicio.addEventListener('change', pintarPrograma);
+  fin.addEventListener('change', pintarPrograma);
+  pintarPrograma();
   const url = el('input', { id: 'ev-foto', name: 'foto_url', type: 'text', placeholder: 'Sube una foto pequeña o pega un enlace https://…', value: e.foto_url || '' });
   const previa = el('img', { class: 'foto-previa', alt: 'Vista previa', width: 96, height: 72, hidden: !e.foto_url || null, src: e.foto_url || '' });
   const estadoSubida = el('span', { class: 'nota', role: 'status' });
@@ -217,10 +256,12 @@ function formularioEvento(ev, lugares, alTerminar) {
   const form = el('form', { class: 'formulario-admin', novalidate: true },
     el('h2', {}, nuevo ? 'Nuevo evento' : `Editar: ${e.titulo}`),
     campo('ev-titulo', 'Nombre de la fiesta o actividad', titulo),
-    campo('ev-desc', 'De qué se trata', desc),
+    campo('ev-desc', 'Qué se hace (resumen)', desc, 'Lo que verá el viajero primero: qué pasa en esta fiesta, en general.'),
+    campo('ev-historia', 'Breve historia', el('div', { class: 'historia-caja' }, historia, contador), 'Origen y significado de la fiesta. Es opcional: si lo dejas vacío, no se muestra.'),
     campo('ev-donde', 'Dónde se hace', donde),
     campo('ev-slug', 'Ficha de lugar (opcional)', slug, 'Si eliges uno, el evento enlaza a su ficha.'),
     el('div', { class: 'dos-columnas' }, campo('ev-inicio', 'Empieza', inicio), campo('ev-fin', 'Termina', fin)),
+    el('fieldset', { class: 'programa-admin' }, el('legend', {}, 'Programa por día'), avisoProg, listaProg),
     campo('ev-foto', 'Foto pequeña (opcional)', el('div', { class: 'foto-fila' }, previa, url,
       el('button', { class: 'boton boton-borde', type: 'button', onclick: () => archivo.click() }, icono('subir'), 'Subir foto'), quitarFoto, archivo, estadoSubida),
       'Se muestra pequeña junto al evento en el calendario. JPG, PNG o WebP de hasta 5 MB.'),
@@ -232,7 +273,8 @@ function formularioEvento(ev, lugares, alTerminar) {
     if (!(await confirmar({ titulo: nuevo ? 'Publicar evento' : 'Guardar cambios', mensaje: nuevo ? `«${titulo.value.trim()}» aparecerá en el calendario para todos.` : `Se actualizará «${titulo.value.trim()}» en el calendario.`, aceptar: nuevo ? 'Publicar' : 'Guardar' }))) return;
     guardar.disabled = true;
     const datos = { titulo: titulo.value.trim(), descripcion: desc.value.trim(), lugar_texto: donde.value.trim(), lugar_slug: slug.value || null,
-      inicio: inicio.value, fin: fin.value, foto_url: url.value.trim() || null };
+      inicio: inicio.value, fin: fin.value, foto_url: url.value.trim() || null,
+      historia: historia.value.trim(), programa: programaParaEnviar(valoresProg(), inicio.value) };
     try { nuevo ? await api.admin.crearEvento(datos) : await api.admin.editarEvento(e.id, datos); avisar(nuevo ? 'Evento publicado' : 'Cambios guardados'); alTerminar(true); }
     catch (err) { guardar.disabled = false; avisar(err.message); }
   });

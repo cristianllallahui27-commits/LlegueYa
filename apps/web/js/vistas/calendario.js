@@ -1,11 +1,11 @@
 // Calendario de fiestas: una hoja de calendario «de pared» del mes, el próximo evento destacado
 // y el resto en tarjetas con foto. «Guardar fecha» activa el aviso en la campanita.
 import { api } from '../api.js';
-import { detalleEvento, error, fichaDia, vacio } from '../componentes.js';
+import { detalleEvento, error, fichaDia, historiaYPrograma, vacio } from '../componentes.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { compartir } from '../compartir.js';
 import { conSesion } from '../estado.js';
-import { partesFecha, rangoFechas } from '../util.js';
+import { duracionEvento, partesFecha, rangoFechas } from '../util.js';
 
 const DIAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -47,6 +47,12 @@ function fotoEvento(e, portadas, ancho) {
   return img;
 }
 
+// Historia y programa del destacado: desplegable nativo; no aparece si el evento no los tiene.
+function desplegableExtra(e) {
+  const extra = historiaYPrograma(e);
+  return extra ? el('details', { class: 'evento-desplegable' }, el('summary', {}, 'Ver historia y programa'), extra) : null;
+}
+
 function destacado(e, portadas) {
   const p = partesFecha(e.inicio);
   return el('article', { class: 'evento-destacado', id: `evento-${e.id}` },
@@ -55,7 +61,8 @@ function destacado(e, portadas) {
       el('p', { class: 'evento-meta' }, `${String(p.dia).padStart(2, '0')} de ${p.mesLargo} · ${e.lugar.split(',').pop().trim()}`.toUpperCase()),
       el('h2', {}, e.titulo),
       el('p', {}, e.descripcion),
-      el('p', { class: 'nota' }, rangoFechas(e.inicio, e.fin), ' · ', lugarTexto(e), e.fecha_referencial ? ' · fecha referencial: confírmala antes de viajar' : ''),
+      desplegableExtra(e),
+      el('p', { class: 'nota' }, e.inicio === e.fin ? '' : `${duracionEvento(e.inicio, e.fin)} · `, rangoFechas(e.inicio, e.fin), ' · ', lugarTexto(e), e.fecha_referencial ? ' · fecha referencial: confírmala antes de viajar' : ''),
       el('div', { class: 'evento-botones' }, guardarFecha(e, 'boton-fecha-principal'),
         el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Compartir', onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
 }
@@ -80,7 +87,7 @@ function tarjeta(e, portadas) {
     el('div', { class: 'evento-tarjeta-foto' }, fotoEvento(e, portadas, 640), el('span', { class: 'evento-insignia' }, corto(e))),
     el('div', { class: 'evento-tarjeta-datos' },
       el('h3', {}, e.titulo),
-      el('p', { class: 'evento-lugar' }, lugarTexto(e), ' · ', e.inicio === e.fin ? 'Un día' : rangoFechas(e.inicio, e.fin)),
+      el('p', { class: 'evento-lugar' }, lugarTexto(e), ' · ', duracionEvento(e.inicio, e.fin)),
       e.descripcion ? el('p', { class: 'evento-resumen' }, e.descripcion) : null,
       verMas,
       panel,
@@ -118,7 +125,7 @@ function hojaCalendario(eventos, portadas) {
         el('span', { class: 'hoja-num' }, d),
         el('span', { class: 'hoja-mini' }, fotoEvento(e, portadas, 120)),
         deHoy.length > 1 ? el('span', { class: 'hoja-mas' }, `+${deHoy.length - 1}`) : null);
-      const alternar = fichaDia(boton, deHoy);
+      const alternar = fichaDia(boton, deHoy, dia);
       boton.addEventListener('click', () => {
         if (tactil) { alternar(); return; }   // en móvil: primero la ficha; con ratón o teclado: salta a la tarjeta
         document.getElementById(`evento-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
