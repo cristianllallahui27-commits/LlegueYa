@@ -11,6 +11,7 @@ from services.publicidad import aplicacion as publicidad
 from services.publicidad.aplicacion import Publicidad, entero, formato_foto, lista, texto
 from services.publicidad.dominio import ReglaPublicidad
 from services.publicidad.infraestructura import AlmacenMemoria, RepositorioMemoria
+from tests.datos_negocio import ubic
 from tests.servidor_e2e import GoogleDoble
 
 JPG = b'\xff\xd8\xff' + b'1' * 50
@@ -35,7 +36,7 @@ def aprobar(pub, s):
     return pub.decidir(s.id, True)
 
 
-HOTEL = dict(solicitante='Rosa', negocio='Hotel Plaza', rubro='hospedaje', descripcion='Frente a la Plaza Mayor', contacto='066 312 000')
+HOTEL = dict(solicitante='Rosa', negocio='Hotel Plaza', rubro='hospedaje', descripcion='Frente a la Plaza Mayor', contacto='066 312 000', **ubic(0))
 
 
 # ------------------------------------------------------------------ Publicidad: validaciones
@@ -88,7 +89,7 @@ def test_willaq_muestra_la_ficha_premium_completa_y_resume_la_basica(pub):
                                fotos=fotos, videos=['https://youtu.be/a', 'https://youtu.be/b'], habitaciones=24, capacidad=60,
                                servicios=['Wifi', 'Desayuno'], carta=[{'nombre': 'Habitación doble', 'precio_desde': '120'}]))
     aprobar(pub, pub.solicitar('u2', solicitante='Juan', negocio='Hostal Sencillo', rubro='hospedaje',
-                               descripcion='Cuartos limpios y tranquilos. ' * 10, contacto='966', plan_id=plan(pub, 'basico').id))
+                               descripcion='Cuartos limpios y tranquilos. ' * 10, contacto='966', plan_id=plan(pub, 'basico').id, **ubic(1)))
     w = WillaqUma(lambda: LUGARES, lambda: [], negocios=lambda: pub.directorio())
     texto_hotel, texto_hostal = (next(p for p in w.responder('¿dónde dormir?', True).parrafos if n in p)
                                  for n in ('Hotel Plaza', 'Hostal Sencillo'))
@@ -165,9 +166,9 @@ def test_willaq_sobre_un_lugar_da_consejo_con_sesion_y_pide_entrar_sin_ella():
 
 def test_willaq_prefiere_negocios_cercanos_al_lugar_que_preguntan(pub):
     aprobar(pub, pub.solicitar('u1', solicitante='Ana', negocio='Picantería Quinua', rubro='restaurante', descripcion='Puca picante',
-                               contacto='966', plan_id=plan(pub, 'basico').id, lugar_slug='pueblo-de-quinua'))
+                               contacto='966', plan_id=plan(pub, 'basico').id, lugar_slug='pueblo-de-quinua', **ubic(2)))
     aprobar(pub, pub.solicitar('u2', solicitante='Luis', negocio='Cevichería Centro', rubro='restaurante', descripcion='Ceviche',
-                               contacto='966', plan_id=plan(pub, 'basico').id))
+                               contacto='966', plan_id=plan(pub, 'basico').id, **ubic(3)))
     w = WillaqUma(lambda: LUGARES, lambda: [], negocios=lambda: pub.directorio())
     r = w.responder('¿dónde comer en el Pueblo de Quinua?', True)
     assert [n['nombre'] for n in r.negocios] == ['Picantería Quinua']

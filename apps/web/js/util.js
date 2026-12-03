@@ -83,9 +83,26 @@ export function leerRuta(hash) {
 }
 
 export const FOTO_MAXIMA = 5 * 1024 * 1024;
+export const FOTO_ENTRADA_MAXIMA = 40 * 1024 * 1024;   // tope de lo que se intenta procesar en el teléfono
+const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Antes de preparar: solo mira el tipo (JPG, PNG, WebP y HEIC/HEIF, que el navegador intentará leer).
+// El tamaño real se comprueba con validarFoto sobre la foto ya comprimida.
+export function validarFotoEntrada(archivo) {
+  if (!archivo) return null;
+  const heic = /^image\/hei[cf]$/.test(archivo.type);
+  // type vacío u octet-stream (algunas galerías de Android): se acepta salvo que la extensión diga otra cosa; imagen.js mira los bytes.
+  const ambiguo = !archivo.type || archivo.type === 'application/octet-stream';
+  const ext = ((archivo.name || '').match(/\.([a-z0-9]+)$/i) || [])[1];
+  if (ambiguo ? ext && !/^(jpe?g|png|webp|hei[cf])$/i.test(ext) : (!TIPOS_FOTO.includes(archivo.type) && !heic)) return 'Solo se aceptan fotos JPG, PNG, WebP o HEIC.';
+  if (archivo.size > FOTO_ENTRADA_MAXIMA) return 'La foto es demasiado grande (más de 40 MB).';
+  return null;
+}
+
+// Después de preparar: lo que se envía al servidor.
 export function validarFoto(archivo) {
   if (!archivo) return null;
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(archivo.type)) return 'Solo se aceptan fotos JPG, PNG o WebP.';
+  if (!TIPOS_FOTO.includes(archivo.type)) return 'Solo se aceptan fotos JPG, PNG o WebP.';
   if (archivo.size > FOTO_MAXIMA) return 'La foto supera los 5 MB.';
   return null;
 }
@@ -229,4 +246,13 @@ export function precioPlan(plan) {
 export function hrefSeguro(url) {
   const u = String(url ?? '').trim();
   return /^https?:\/\/[^\s]+$/i.test(u) || /^#\/[^\s]*$/.test(u) ? u : null;
+}
+
+// RUC peruano: 11 dígitos, prefijo 10/15/17/20 y dígito verificador de SUNAT (módulo 11). No consulta a SUNAT.
+export function rucValido(ruc) {
+  const r = String(ruc ?? '');
+  if (!/^\d{11}$/.test(r) || !['10', '15', '17', '20'].includes(r.slice(0, 2))) return false;
+  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const suma = pesos.reduce((a, p, i) => a + p * Number(r[i]), 0);
+  return Number(r[10]) === (11 - (suma % 11)) % 10;
 }

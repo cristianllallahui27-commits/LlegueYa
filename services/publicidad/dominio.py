@@ -36,6 +36,26 @@ REQUISITOS = {
 
 # Región de Ayacucho (aprox.): evita ubicaciones fuera de la zona por error.
 LIMITES_AYACUCHO = (-15.7, -12.0, -75.3, -73.0)
+PREFIJOS_RUC = ('10', '15', '17', '20')   # persona natural, otros, otros e institucionales, persona jurídica
+_PESOS_RUC = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
+
+
+def ruc_valido(ruc) -> bool:
+    """RUC peruano: 11 dígitos, prefijo válido y dígito verificador de SUNAT (módulo 11). No consulta a SUNAT."""
+    if not isinstance(ruc, str) or len(ruc) != 11 or not ruc.isascii() or not ruc.isdigit():
+        return False
+    if ruc[:2] not in PREFIJOS_RUC:
+        return False
+    resto = sum(int(d) * p for d, p in zip(ruc, _PESOS_RUC)) % 11
+    return int(ruc[10]) == (11 - resto) % 10
+
+
+def ruc_publico(ruc: str) -> str:
+    """Lo que ve el público: el RUC de persona jurídica (20…) completo; los demás, enmascarados, porque en el
+    RUC de una persona natural los dígitos 3 a 10 contienen su DNI."""
+    return ruc if ruc.startswith('20') else ruc[:2] + '•' * (len(ruc) - 4) + ruc[-2:]
+
+
 MONEDAS = {'PEN': 'S/', 'USD': 'US$'}
 MAX_OFERTAS = 20   # tope absoluto; cada nivel tiene el suyo
 
@@ -159,6 +179,7 @@ class Solicitud:
     direccion: str = ''
     lat: Optional[float] = None
     lon: Optional[float] = None
+    ruc: str = ''                           # formato y dígito verificador validados; el admin confirma en SUNAT
     ofertas: list = field(default_factory=list)   # [{nombre, precio_desde, detalle}] productos o servicios
     # Lo siguiente depende del nivel del plan (ver NIVELES)
     fotos: list = field(default_factory=list)        # rutas de fotos subidas por el mismo negocio

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import asyncio
 import pytest
+from tests.datos_negocio import RUC_NATURAL, RUCS, ubic
 from fastapi.testclient import TestClient
 from services.asistente.aplicacion import WillaqUma
 from services.catalogo.datos_demo import LUGARES
@@ -15,7 +16,7 @@ from services.gateway.composicion import crear_app
 from services.identidad.aplicacion import Acceso
 from services.identidad.dominio import AuthError
 from services.publicidad.aplicacion import Publicidad
-from services.publicidad.dominio import NoEncontrada, Plan, ReglaPublicidad
+from services.publicidad.dominio import NoEncontrada, Plan, ReglaPublicidad, ruc_publico, ruc_valido
 from services.publicidad.infraestructura import RepositorioMemoria as PublicidadMemoria
 from services.recomendaciones.aplicacion import PlanInvalido, Viajes
 from services.recomendaciones.infraestructura import RepositorioMemoria as ViajesMemoria
@@ -84,10 +85,10 @@ def pub():
 def test_gratuidad_inicial_una_vez_y_verificacion_completa(pub):
     gratis = pub.planes()[0]
     assert gratis.gratuidad_inicial and gratis.precio == 0 and gratis.duracion_dias == 30
-    s = pub.solicitar('u1', 'Rosa', 'Hostal Wari', 'hospedaje', 'Habitaciones con desayuno', '966 000 000', gratis.id)
+    s = pub.solicitar('u1', 'Rosa', 'Hostal Wari', 'hospedaje', 'Habitaciones con desayuno', '966 000 000', gratis.id, **ubic(0))
     assert s.pago == 'no_requerido' and set(s.requisitos) >= {'RUC activo', 'Licencia municipal de funcionamiento'}
     with pytest.raises(ReglaPublicidad):
-        pub.solicitar('u1', 'Rosa', 'Otro', 'hospedaje', 'x', 'y', gratis.id)
+        pub.solicitar('u1', 'Rosa', 'Otro', 'hospedaje', 'x', 'y', gratis.id, **ubic(0))
     with pytest.raises(ReglaPublicidad):
         pub.decidir(s.id, True)                        # faltan requisitos
     for r in s.requisitos:
@@ -107,8 +108,8 @@ def test_plan_de_pago_requiere_pago_registrado_y_destacados_primero(pub):
     destacado = pub.crear_plan('Destacado mensual', 'Arriba en el muro', '120.50', 30, destacado=True)
     assert destacado.precio == Decimal('120.50')
     normal = pub.crear_plan('Básico', '', '50', 15, nivel='premium')
-    a = pub.solicitar('u2', 'Luis', 'Transportes Pampa', 'transporte', 'Traslados a Quinua', 'wsp', normal.id, 'https://ejemplo.pe')
-    b = pub.solicitar('u3', 'Eva', 'Agencia Wari', 'operador', 'Full day', 'correo', destacado.id)
+    a = pub.solicitar('u2', 'Luis', 'Transportes Pampa', 'transporte', 'Traslados a Quinua', 'wsp', normal.id, 'https://ejemplo.pe', **ubic(1))
+    b = pub.solicitar('u3', 'Eva', 'Agencia Wari', 'operador', 'Full day', 'correo', destacado.id, **ubic(2))
     for s in (a, b):
         for r in s.requisitos:
             pub.marcar_requisito(s.id, r, True)
@@ -117,20 +118,20 @@ def test_plan_de_pago_requiere_pago_registrado_y_destacados_primero(pub):
         pub.registrar_pago(s.id, 'YAPE-0001')
         pub.decidir(s.id, True)
     assert [x.negocio for x in pub.anuncios()] == ['Agencia Wari', 'Transportes Pampa']
-    c = pub.solicitar('u4', 'Jo', 'Feria', 'artesania', 'Retablos', 'tel', normal.id)
+    c = pub.solicitar('u4', 'Jo', 'Feria', 'artesania', 'Retablos', 'tel', normal.id, **ubic(3))
     assert pub.decidir(c.id, False, 'RUC no válido').estado == 'rechazada'
     assert [x.id for x in pub.mis_solicitudes('u4')] == [c.id] and len(pub.solicitudes('aprobada')) == 2
     pub.activar_plan(normal.id, False)
     assert normal not in pub.planes() and normal in pub.planes(solo_activos=False)
     with pytest.raises(ReglaPublicidad):
-        pub.solicitar('u5', 'X', 'Y', 'artesania', 'Z', 'W', normal.id)
+        pub.solicitar('u5', 'X', 'Y', 'artesania', 'Z', 'W', normal.id, **ubic(4))
 
 
 @pytest.mark.parametrize('cambios', [{'rubro': 'casino'}, {'enlace': 'javascript:alert(1)'}, {'negocio': ''},
                                      {'descripcion': 'x' * 1001}, {'negocio': None}])
 def test_solicitud_invalida(pub, cambios):
     datos = dict(usuario_id='u', solicitante='S', negocio='N', rubro='otro', descripcion='D', contacto='C',
-                 plan_id=pub.planes()[0].id)
+                 plan_id=pub.planes()[0].id, **ubic(0))
     with pytest.raises(ReglaPublicidad):
         pub.solicitar(**{**datos, **cambios})
 
@@ -237,14 +238,14 @@ def test_http_admin_modera_suspende_y_publicidad(app):
     assert len(negocio.get('/api/v1/publicidad/planes').json()['planes']) == 4   # Básico, Plus, Premium + el nuevo
     assert TestClient(app, base_url=ORIGIN).post('/api/v1/publicidad/solicitudes', json={}, headers=H).status_code == 422
     sin_sesion = TestClient(app, base_url=ORIGIN).post('/api/v1/publicidad/solicitudes', headers=H, json={
-        'negocio': 'N', 'rubro': 'otro', 'descripcion': 'D', 'contacto': 'C', 'plan_id': plan['id']})
+        'negocio': 'N', 'rubro': 'otro', 'descripcion': 'D', 'contacto': 'C', 'plan_id': plan['id'], **ubic(0)})
     assert sin_sesion.status_code == 401
     s = negocio.post('/api/v1/publicidad/solicitudes', headers=H, json={
         'negocio': 'Transportes Pampa', 'rubro': 'transporte', 'descripcion': 'Traslados diarios a Quinua y Wari',
-        'contacto': '966 111 222', 'plan_id': plan['id'], 'enlace': 'https://transportespampa.pe'}).json()
+        'contacto': '966 111 222', 'plan_id': plan['id'], 'enlace': 'https://transportespampa.pe', **ubic(0)}).json()
     assert s['pago'] == 'pendiente' and 'solicitante' not in s
     assert negocio.post('/api/v1/publicidad/solicitudes', headers=H, json={
-        'negocio': 'X', 'rubro': 'casino', 'descripcion': 'D', 'contacto': 'C', 'plan_id': plan['id']}).status_code == 422
+        'negocio': 'X', 'rubro': 'casino', 'descripcion': 'D', 'contacto': 'C', 'plan_id': plan['id'], **ubic(0)}).status_code == 422
     sid = s['id']
     lista = admin.get('/api/v1/publicidad/admin/solicitudes').json()
     assert lista['items'][0]['solicitante'] == 'Cuenta Sospechosa' and len(lista['planes']) == 4
@@ -336,7 +337,7 @@ def test_reportes_quitar_foto_y_retirar(tmp_path):
 def test_directorio_de_servicios_con_ubicacion_y_ofertas(pub):
     gratis = pub.planes()[0]
     s = pub.solicitar('u1', 'Rosa', 'Taller Retablos Jiménez', 'artesania', 'Retablos ayacuchanos hechos a mano', '966 222 333',
-                      gratis.id, direccion='Jr. 28 de Julio 100', lat=-13.16, lon=-74.22,
+                      gratis.id, **ubic(5),
                       ofertas=[{'nombre': 'Retablo pequeño', 'precio_desde': '45', 'detalle': 'Dos niveles'},
                                {'nombre': 'Taller de pintura', 'precio_desde': '', 'detalle': ''}])
     assert s.ofertas[0]['precio_desde'] == Decimal('45.00') and s.ofertas[1]['precio_desde'] is None
@@ -348,7 +349,7 @@ def test_directorio_de_servicios_con_ubicacion_y_ofertas(pub):
     assert pub.directorio('hospedaje') == []
     with pytest.raises(ReglaPublicidad):
         pub.directorio('casino')
-    datos = dict(usuario_id='u2', solicitante='S', negocio='N', rubro='otro', descripcion='D', contacto='C', plan_id=gratis.id)
+    datos = dict(usuario_id='u2', solicitante='S', negocio='N', rubro='otro', descripcion='D', contacto='C', plan_id=gratis.id, **ubic(6))
     for malo in ({'lat': 40.0, 'lon': -74.0}, {'lat': 'x', 'lon': 'y'}, {'ofertas': [{}] * 9}, {'ofertas': 'texto'},
                  {'ofertas': ['x']}, {'ofertas': [{'nombre': 'A', 'precio_desde': 'abc'}]},
                  {'ofertas': [{'nombre': 'A', 'precio_desde': '-3'}]}, {'ofertas': [{'nombre': ''}]}):
@@ -398,7 +399,7 @@ def test_http_directorio_muestra_contacto_solo_con_sesion(app):
     plus = next(p['id'] for p in planes['planes'] if p['nivel'] == 'plus')
     s = negocio.post('/api/v1/publicidad/solicitudes', headers=H, json={
         'negocio': 'Combis Quinua', 'rubro': 'transporte', 'descripcion': 'Salidas a Quinua y Wari', 'contacto': '999 111 222',
-        'plan_id': plus, 'direccion': 'Paradero Pasaje Cáceres', 'lat': -13.157, 'lon': -74.221, 'whatsapp': '999 111 222',
+        'plan_id': plus, 'ruc': RUCS[1], 'direccion': 'Paradero Pasaje Cáceres', 'lat': -13.157, 'lon': -74.221, 'whatsapp': '999 111 222',
         'ofertas': [{'nombre': 'Huamanga - Quinua', 'precio_desde': '5', 'detalle': 'Por persona'}]}).json()
     assert s['ofertas'][0]['precio_desde'] == '5.00' and s['lat'] == -13.157 and s['whatsapp'] == '51999111222'
     for req in s['requisitos']:
@@ -536,3 +537,129 @@ def test_ruta_a_pie_y_en_auto_usan_servidores_distintos():
     auto, pie = c.get(q + 'driving').json(), c.get(q + 'foot').json()
     assert auto['duracion_s'] == 120 and pie['duracion_s'] == 750 and not pie['estimado']
     assert 'routed-car' in visitadas[0] and 'routed-foot' in visitadas[1]
+
+
+# ------------------------------------------------------------------ RUC y ubicación obligatorios (anti estafas)
+@pytest.mark.parametrize('ruc', RUCS)
+def test_ruc_publicos_conocidos_son_validos(ruc):
+    assert ruc_valido(ruc)
+
+
+@pytest.mark.parametrize('ruc', ['', '2010011361', '201001136100', '20100113611', '30100113610', '10000000000',
+                                 '2010011361A', '20 100113610', 'abcdefghijk', '٢٠١٠٠١١٣٦١٠', None, 20100113610, '16000000004'])   # el 16 tiene dígito correcto pero prefijo no admitido
+def test_ruc_invalidos(ruc):
+    assert not ruc_valido(ruc)
+
+
+@pytest.mark.parametrize('ruc', [RUC_NATURAL, '15000000016', '17000000027'])
+def test_ruc_con_prefijos_10_15_y_17_son_validos(ruc):
+    assert ruc_valido(ruc)
+
+
+def test_ruc_publico_enmascara_si_no_es_persona_juridica():
+    assert ruc_publico(RUCS[0]) == RUCS[0]
+    assert ruc_publico(RUC_NATURAL) == '10•••••••81' and len(ruc_publico(RUC_NATURAL)) == 11
+    assert ruc_publico('17000000027') == '17•••••••27'
+
+
+def test_ruc_digito_verificador_en_todos_los_restos():
+    """Cubre resto 0 (dígito 11 pasa a 1) y resto 1 (dígito 10 pasa a 0) además del caso general."""
+    pesos = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
+    vistos = set()
+    for base in range(5000):
+        cuerpo = '20' + f'{base:08d}'
+        resto = sum(int(d) * p for d, p in zip(cuerpo, pesos)) % 11
+        vistos.add(resto)
+        bueno = (11 - resto) % 10
+        assert ruc_valido(cuerpo + str(bueno)) and not ruc_valido(cuerpo + str((bueno + 1) % 10))
+    assert {0, 1} <= vistos
+
+
+@pytest.mark.parametrize('cambios, mensaje', [
+    ({'ruc': ''}, 'Completa: RUC'), ({'ruc': '12345'}, 'RUC no es válido'), ({'ruc': '20100113611'}, 'RUC no es válido'),
+    ({'ruc': '3010011361A'}, 'RUC no es válido'), ({'ruc': '30100113610'}, 'RUC no es válido'),
+    ({'direccion': ''}, 'Completa: Dirección'), ({'direccion': 'Jr. 1'}, 'dirección completa'),
+    ({'lat': None}, 'Marca la ubicación'), ({'lon': None}, 'Marca la ubicación'), ({'lat': None, 'lon': None}, 'Marca la ubicación'),
+    ({'lat': -12.05, 'lon': -77.04}, 'región Ayacucho'),
+])
+def test_solicitud_exige_ruc_y_ubicacion(pub, cambios, mensaje):
+    datos = dict(usuario_id='u', solicitante='S', negocio='N', rubro='otro', descripcion='D', contacto='C',
+                 plan_id=pub.planes()[0].id, **ubic(0))
+    with pytest.raises(ReglaPublicidad, match=mensaje):
+        pub.solicitar(**{**datos, **cambios})
+
+
+def test_ruc_no_se_repite_entre_cuentas_pero_si_tras_rechazo(pub):
+    plan = pub.planes()[1]
+    a = pub.solicitar('u1', 'Ana', 'Hotel Uno', 'hospedaje', 'D', 'C', plan.id, **ubic(0))
+    with pytest.raises(ReglaPublicidad, match='ya está registrado'):
+        pub.solicitar('u2', 'Beto', 'Hotel Falso', 'hospedaje', 'D', 'C', plan.id, **ubic(0))
+    assert pub.solicitar('u1', 'Ana', 'Hotel Dos', 'hospedaje', 'D', 'C', plan.id, **ubic(0)).ruc == RUCS[0]   # mismo dueño
+    pub.decidir(a.id, False, 'No coincide')
+    with pytest.raises(ReglaPublicidad, match='ya está registrado'):      # la otra solicitud de u1 sigue pendiente
+        pub.solicitar('u2', 'Beto', 'Hotel Falso', 'hospedaje', 'D', 'C', plan.id, **ubic(0))
+
+
+def test_ruc_se_libera_si_se_rechazan_todas_las_solicitudes(pub):
+    plan = pub.planes()[1]
+    a = pub.solicitar('u1', 'Ana', 'Hotel Uno', 'hospedaje', 'D', 'C', plan.id, **ubic(0))
+    pub.decidir(a.id, False, 'No coincide')
+    assert pub.solicitar('u2', 'Beto', 'Hotel Real', 'hospedaje', 'D', 'C', plan.id, **ubic(0)).ruc == RUCS[0]
+
+
+def test_admin_no_aprueba_sin_ruc_ni_ubicacion(pub):
+    s = pub.solicitar('u1', 'Ana', 'Hostal', 'hospedaje', 'D', 'C', pub.planes()[0].id, **ubic(0))
+    for r in s.requisitos:
+        pub.marcar_requisito(s.id, r, True)
+    for valor in ('', '20100113611'):                     # datos viejos o alterados en memoria
+        original, s.ruc = s.ruc, valor
+        with pytest.raises(ReglaPublicidad, match='RUC válido'):
+            pub.decidir(s.id, True)
+        s.ruc = original
+    for campo, vacio in (('lat', None), ('lon', None), ('direccion', '')):
+        original = getattr(s, campo)
+        setattr(s, campo, vacio)
+        with pytest.raises(ReglaPublicidad, match='ubicación'):
+            pub.decidir(s.id, True)
+        setattr(s, campo, original)
+    assert pub.decidir(s.id, True).estado == 'aprobada'
+
+
+def test_http_ruc_y_ubicacion_obligatorios_y_directorio_con_ruc(app):
+    admin, negocio = cliente(app), cliente(app)
+    gratis = next(p['id'] for p in negocio.get('/api/v1/publicidad/planes').json()['planes'] if p['nivel'] == 'basico')
+    base = {'negocio': 'Hostal Ruc', 'rubro': 'hospedaje', 'descripcion': 'Cuartos', 'contacto': '966', 'plan_id': gratis, **ubic(2)}
+    url = '/api/v1/publicidad/solicitudes'
+    for quitar in ('ruc', 'direccion', 'lat', 'lon'):
+        assert negocio.post(url, headers=H, json={k: v for k, v in base.items() if k != quitar}).status_code == 422
+    assert negocio.post(url, headers=H, json={**base, 'ruc': '20100113611'}).status_code == 422
+    assert negocio.post(url, headers=H, json={**base, 'lat': -12.05, 'lon': -77.04}).status_code == 422
+    s = negocio.post(url, headers=H, json=base)
+    assert s.status_code == 201 and s.json()['ruc'] == RUCS[2]
+    s = s.json()
+    assert admin.post(url, headers=H, json=base).status_code == 422                                  # otro dueño, mismo RUC
+    assert negocio.get('/api/v1/publicidad/mis-solicitudes').json()['items'][0]['ruc'] == RUCS[2]
+    assert next(x for x in admin.get('/api/v1/publicidad/admin/solicitudes').json()['items'] if x['id'] == s['id'])['ruc'] == RUCS[2]
+    assert TestClient(app, base_url=ORIGIN).get('/api/v1/publicidad/directorio').json()['items'] == []   # pendiente: sin RUC público
+    for req in s['requisitos']:
+        admin.put(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/requisitos", json={'requisito': req, 'cumple': True}, headers=H)
+    assert admin.post(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/decision", json={'aprobar': True}, headers=H).status_code == 200
+    ficha = TestClient(app, base_url=ORIGIN).get('/api/v1/publicidad/directorio').json()['items'][0]
+    assert ficha['ruc'] == RUCS[2]
+
+
+def test_http_directorio_enmascara_ruc_de_persona_natural_y_acepta_espacios(app):
+    admin, negocio = cliente(app), cliente(app)
+    gratis = next(p['id'] for p in negocio.get('/api/v1/publicidad/planes').json()['planes'] if p['nivel'] == 'basico')
+    pegado = ' '.join((RUC_NATURAL[:2], RUC_NATURAL[2:5], RUC_NATURAL[5:8], RUC_NATURAL[8:]))
+    r = negocio.post('/api/v1/publicidad/solicitudes', headers=H, json={
+        'negocio': 'Taller Don Pedro', 'rubro': 'artesania', 'descripcion': 'Retablos', 'contacto': '966', 'plan_id': gratis,
+        **ubic(0), 'ruc': pegado})
+    assert r.status_code == 201 and r.json()['ruc'] == RUC_NATURAL        # el dueño lo ve completo
+    s = r.json()
+    for req in s['requisitos']:
+        admin.put(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/requisitos", json={'requisito': req, 'cumple': True}, headers=H)
+    admin.post(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/decision", json={'aprobar': True}, headers=H)
+    assert negocio.get('/api/v1/publicidad/mis-solicitudes').json()['items'][0]['ruc'] == RUC_NATURAL
+    publico = TestClient(app, base_url=ORIGIN).get('/api/v1/publicidad/directorio').json()['items'][0]
+    assert publico['ruc'] == '10•••••••81' and RUC_NATURAL[2:10] not in str(publico)

@@ -9,6 +9,7 @@ from services.identidad.dominio import AuthError, DatosInvalidos
 from services.publicidad.aplicacion import Publicidad
 from services.publicidad.dominio import NIVELES, ReglaPublicidad
 from services.publicidad.infraestructura import AlmacenMemoria, RepositorioMemoria
+from tests.datos_negocio import HUAMANGA, RUCS, ubic
 from tests.servidor_e2e import GoogleDoble
 
 ORIGIN = 'http://127.0.0.1:8000'
@@ -54,7 +55,7 @@ def test_fotos_propias_y_limite_por_nivel(pub):
     assert pub.foto(fotos[0].rsplit('/', 1)[1])[1] == 'image/jpeg' and pub.foto('../x.jpg') is None
     with pytest.raises(ReglaPublicidad):
         pub.subir_foto('u1', b'GIF89a')
-    datos = dict(usuario_id='u1', solicitante='Rosa', negocio='Hostal', rubro='hospedaje', descripcion='Cuartos', contacto='966')
+    datos = dict(usuario_id='u1', solicitante='Rosa', negocio='Hostal', rubro='hospedaje', descripcion='Cuartos', contacto='966', **ubic(0))
     with pytest.raises(ReglaPublicidad, match='2 fotos'):
         pub.solicitar(**datos, plan_id=plan(pub, 'basico').id, fotos=fotos)
     with pytest.raises(ReglaPublicidad, match='no es válida'):
@@ -79,7 +80,7 @@ def test_fotos_propias_y_limite_por_nivel(pub):
 ])
 def test_cada_nivel_limita_lo_que_se_muestra(pub, nivel, extra, mensaje):
     datos = dict(usuario_id='u1', solicitante='Rosa', negocio='Picantería', rubro='restaurante', descripcion='Comida',
-                 contacto='966', plan_id=plan(pub, nivel).id)
+                 contacto='966', plan_id=plan(pub, nivel).id, **ubic(0))
     with pytest.raises(ReglaPublicidad, match=mensaje):
         pub.solicitar(**{**datos, **extra})
 
@@ -87,7 +88,7 @@ def test_cada_nivel_limita_lo_que_se_muestra(pub, nivel, extra, mensaje):
 def test_premium_muestra_carta_servicios_capacidad_y_experiencias(pub):
     app_pub = pub
     s = app_pub.solicitar('u1', 'Rosa', 'Hotel Plaza', 'hospedaje', 'Frente a la plaza', '966 111 222', plan(pub, 'premium').id,
-                          whatsapp='+51 966 111 222', horario='Recepción 24 h', videos=['https://www.youtube.com/watch?v=x'],
+                          **ubic(0), whatsapp='+51 966 111 222', horario='Recepción 24 h', videos=['https://www.youtube.com/watch?v=x'],
                           carta=[{'nombre': 'Habitación doble', 'precio_desde': '120'}], servicios=['Wifi', 'Desayuno'],
                           habitaciones=24, capacidad=60, testimonios=[{'autor': 'Lucía (Lima)', 'texto': 'Atención excelente'}])
     aprobar(pub, s)
@@ -111,13 +112,13 @@ def test_http_ficha_publica_segun_nivel(tmp_path, monkeypatch):
     basico = next(p['id'] for p in anon.get('/api/v1/publicidad/planes').json()['planes'] if p['nivel'] == 'basico')
     s = admin.post('/api/v1/publicidad/solicitudes', headers=H, json={
         'negocio': 'Taller Sulca', 'rubro': 'artesania', 'descripcion': 'Retablos', 'contacto': '966 000 111',
-        'plan_id': basico, 'direccion': 'Jr. Lima 10', 'fotos': [url]}).json()
+        'plan_id': basico, 'direccion': 'Jr. Lima 10, Huamanga', 'ruc': RUCS[0], 'lat': -13.16, 'lon': -74.22, 'fotos': [url]}).json()
     for req in s['requisitos']:
         admin.put(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/requisitos", json={'requisito': req, 'cumple': True}, headers=H)
     admin.post(f"/api/v1/publicidad/admin/solicitudes/{s['id']}/decision", json={'aprobar': True}, headers=H)
     ficha = admin.get('/api/v1/publicidad/directorio').json()['items'][0]
     # Básico: dirección y fotos, pero sin teléfono ni WhatsApp aunque haya sesión.
-    assert ficha['fotos'] == [url] and ficha['direccion'] == 'Jr. Lima 10' and ficha['contacto'] is None
+    assert ficha['fotos'] == [url] and ficha['direccion'] == 'Jr. Lima 10, Huamanga' and ficha['ruc'] == RUCS[0] and ficha['contacto'] is None
     assert 'whatsapp' not in ficha and 'carta' not in ficha and not ficha['requiere_sesion']
     assert anon.get('/api/v1/publicidad/anuncios').json()['anuncios'][0]['foto'] == url
 
@@ -209,10 +210,10 @@ def test_willaq_recomienda_primero_y_con_mas_detalle_a_planes_superiores(pub):
     from services.asistente.aplicacion import WillaqUma
     from services.catalogo.datos_demo import LUGARES
     datos = dict(solicitante='Dueño', rubro='restaurante', descripcion='Comida ayacuchana', contacto='066 312 000')
-    b = aprobar(pub, pub.solicitar('u1', negocio='Picantería Básica', plan_id=plan(pub, 'basico').id, **datos))
-    p = aprobar(pub, pub.solicitar('u2', negocio='Plus Sabor', plan_id=plan(pub, 'plus').id, whatsapp='987654321', **datos))
+    b = aprobar(pub, pub.solicitar('u1', negocio='Picantería Básica', plan_id=plan(pub, 'basico').id, **ubic(0), **datos))
+    p = aprobar(pub, pub.solicitar('u2', negocio='Plus Sabor', plan_id=plan(pub, 'plus').id, whatsapp='987654321', **ubic(1), **datos))
     m = aprobar(pub, pub.solicitar('u3', negocio='Premium Wari', plan_id=plan(pub, 'premium').id, whatsapp='987000111',
-                                   horario='12 a 22 h', servicios=['Delivery'], carta=[{'nombre': 'Qapchi', 'precio_desde': '8'}], **datos))
+                                   horario='12 a 22 h', servicios=['Delivery'], carta=[{'nombre': 'Qapchi', 'precio_desde': '8'}], **ubic(2), **datos))
     w = WillaqUma(lambda: LUGARES, lambda: [], negocios=lambda: pub.directorio())
     r = w.responder('¿dónde comer?', True)
     assert [x['nombre'] for x in r.negocios] == ['Premium Wari', 'Plus Sabor', 'Picantería Básica']

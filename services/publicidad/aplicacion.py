@@ -6,7 +6,7 @@ from typing import Protocol
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from .dominio import (LIMITES_AYACUCHO, MAX_OFERTAS, NIVELES, PLANES_INICIALES, REQUISITOS, RUBROS, NoEncontrada, Plan,
-                      ReglaPublicidad, Solicitud)
+                      ReglaPublicidad, Solicitud, ruc_valido)
 
 PRECIO_PREMIUM = Decimal('100')   # planes creados sin nivel: desde este monto (S/) cuentan como premium
 RUTA_FOTOS = '/api/v1/publicidad/fotos/'
@@ -33,8 +33,8 @@ def texto(valor, maximo, campo, obligatorio=True):
 
 
 def ubicacion(lat, lon):
-    if lat is None and lon is None:
-        return None, None
+    if lat is None or lon is None:
+        raise ReglaPublicidad('Marca la ubicación de tu negocio en el mapa.')
     try:
         lat, lon = float(lat), float(lon)
     except (TypeError, ValueError):
@@ -229,13 +229,18 @@ class Publicidad:
     def solicitar(self, usuario_id, solicitante, negocio, rubro, descripcion, contacto, plan_id,
                   enlace='', lugar_slug=None, direccion='', lat=None, lon=None, ofertas=None, fotos=None, videos=None,
                   whatsapp='', horario='', carta=None, servicios=None, habitaciones=None, capacidad=None,
-                  testimonios=None) -> Solicitud:
+                  testimonios=None, ruc='') -> Solicitud:
         if rubro not in RUBROS:
             raise ReglaPublicidad('Elige un rubro de la lista.')
         plan = self._plan(plan_id)
         if not plan.activo:
             raise ReglaPublicidad('Ese plan ya no está disponible.')
         nivel = NIVELES[plan.nivel]
+        ruc = self._ruc(usuario_id, ruc)
+        direccion = texto(direccion, 160, 'Dirección')
+        if len(direccion) < 8:
+            raise ReglaPublicidad('Escribe la dirección completa de tu negocio (calle, número y distrito).')
+        lat, lon = ubicacion(lat, lon)
         enlace = texto(enlace, 200, 'Enlace', False)
         if enlace and not re.match(r'^https://[^\s<>"]+$', enlace):
             raise ReglaPublicidad('El enlace debe empezar con https://')
@@ -249,13 +254,21 @@ class Publicidad:
             plan_id=plan.id, creada_en=self.reloj(), enlace=enlace, lugar_slug=lugar_slug or None,
             requisitos={r: False for r in REQUISITOS[rubro]},
             pago='no_requerido' if plan.precio == 0 else 'pendiente', monto=plan.precio,
-            direccion=texto(direccion, 160, 'Dirección', False),
+            direccion=direccion, ruc=ruc, lat=lat, lon=lon,
             ofertas=ofertas_validas(ofertas, nivel.ofertas))
-        s.lat, s.lon = ubicacion(lat, lon)
         self._extras(s, nivel, plan, enlace, fotos, videos, whatsapp, horario, carta, servicios, habitaciones,
                      capacidad, testimonios)
         self.repo.guardar_solicitud(s)
         return s
+
+    def _ruc(self, usuario_id, ruc):
+        """RUC con formato y dígito verificador válidos; un mismo RUC no puede estar a nombre de dos cuentas (suplantación)."""
+        ruc = re.sub(r'[\s-]', '', texto(ruc, 24, 'RUC'))
+        if not ruc_valido(ruc):
+            raise ReglaPublicidad('El RUC no es válido: son 11 dígitos y empieza con 10, 15, 17 o 20. Revísalo.')
+        if any(s.ruc == ruc and s.usuario_id != usuario_id and s.estado != 'rechazada' for s in self.repo.solicitudes()):
+            raise ReglaPublicidad('Ese RUC ya está registrado por otra cuenta. Si es tu negocio, escríbenos para verificarlo.')
+        return ruc
 
     def _extras(self, s, nivel, plan, enlace, fotos, videos, whatsapp, horario, carta, servicios, habitaciones,
                 capacidad, testimonios):
@@ -324,6 +337,10 @@ class Publicidad:
     def decidir(self, solicitud_id, aprobar: bool, motivo='') -> Solicitud:
         s = self._pendiente(solicitud_id)
         if aprobar:
+            if not ruc_valido(s.ruc):
+                raise ReglaPublicidad('La solicitud no tiene un RUC válido.')
+            if s.lat is None or s.lon is None or not s.direccion:
+                raise ReglaPublicidad('La solicitud no tiene dirección y ubicación en el mapa.')
             if not s.requisitos_completos:
                 raise ReglaPublicidad('Faltan requisitos por verificar.')
             if s.pago == 'pendiente':

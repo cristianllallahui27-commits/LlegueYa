@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from services.compartido.sesion import VerificadorSesion
 from .aplicacion import FOTO_MAX_BYTES, Publicidad
-from .dominio import NIVELES, REQUISITOS, RUBROS, NoEncontrada, ReglaPublicidad
+from .dominio import NIVELES, REQUISITOS, RUBROS, NoEncontrada, ReglaPublicidad, ruc_publico
 
 SESION = {'detail': 'Inicia sesión para continuar.', 'requiere_sesion': True}
 SOLO_ADMIN = {'detail': 'Solo administración puede hacer esto.'}
@@ -46,7 +46,7 @@ def extras_json(s, nivel, con_contacto):
 def solicitud_json(s, pub, admin=False):
     data = {'id': s.id, 'negocio': s.negocio, 'rubro': s.rubro, 'rubro_nombre': RUBROS[s.rubro],
             'descripcion': s.descripcion, 'contacto': s.contacto, 'enlace': s.enlace, 'lugar_slug': s.lugar_slug,
-            'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon, 'ofertas': [oferta_json(o) for o in s.ofertas],
+            'ruc': s.ruc, 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon, 'ofertas': [oferta_json(o) for o in s.ofertas],
             'plan': plan_json(pub.plan_de(s)), 'estado': s.estado, 'pago': s.pago, 'monto': str(s.monto),
             'requisitos': s.requisitos, 'motivo': s.motivo, 'creada_en': s.creada_en.isoformat(),
             'inicio': s.inicio.isoformat() if s.inicio else None, 'fin': s.fin.isoformat() if s.fin else None,
@@ -68,7 +68,7 @@ def negocio_json(s, pub, con_sesion):
     nivel = NIVELES[pub.nivel(s)]
     contacto = con_sesion and nivel.contacto
     return {'id': s.id, 'negocio': s.negocio, 'rubro': s.rubro, 'rubro_nombre': RUBROS[s.rubro],
-            'descripcion': s.descripcion, 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon,
+            'descripcion': s.descripcion, 'ruc': ruc_publico(s.ruc), 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon,
             'ofertas': [oferta_json(o) for o in s.ofertas[:nivel.ofertas]], 'lugar_slug': s.lugar_slug,
             'patrocinado': s.vigente(pub.reloj()), 'verificado': True, 'nivel': nivel.id, 'nivel_nombre': nivel.nombre,
             'contacto': s.contacto if contacto and nivel.completo else None,
@@ -99,9 +99,10 @@ class SolicitudEntrada(BaseModel):
     plan_id: str = Field(max_length=40)
     enlace: str = Field(default='', max_length=220)
     lugar_slug: Optional[str] = Field(default=None, max_length=80)
-    direccion: str = Field(default='', max_length=200)
-    lat: Optional[float] = None
-    lon: Optional[float] = None
+    ruc: str = Field(max_length=20)
+    direccion: str = Field(max_length=200)
+    lat: float
+    lon: float
     ofertas: list = Field(default_factory=list, max_length=20)
     fotos: list = Field(default_factory=list, max_length=10)
     videos: list = Field(default_factory=list, max_length=3)
@@ -211,7 +212,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         try:
             s = pub.solicitar(u.id, u.nombre, e.negocio, e.rubro, e.descripcion, e.contacto, e.plan_id, e.enlace,
                               e.lugar_slug, e.direccion, e.lat, e.lon, e.ofertas, e.fotos, e.videos, e.whatsapp,
-                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, e.testimonios)
+                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, e.testimonios, e.ruc)
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
         return JSONResponse(solicitud_json(s, pub), status_code=201)

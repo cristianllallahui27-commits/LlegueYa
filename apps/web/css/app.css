@@ -168,7 +168,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .post-media { position: relative; background: #e9e5da; aspect-ratio: 4 / 5; overflow: hidden; }
 .post-media.horizontal { aspect-ratio: 4 / 3; }
 .post-media img, .post-media .sin-foto { width: 100%; height: 100%; object-fit: cover; }
-.carrusel { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.carrusel { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .carrusel::-webkit-scrollbar { display: none; }
 .carrusel > * { flex: 0 0 100%; scroll-snap-align: center; }
 .puntos { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
@@ -208,7 +208,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .celda.destacada { grid-column: span 2; grid-row: span 2; }
 
 /* ------------------------------------------------------------- Ficha de lugar */
-.ficha-portada { position: relative; border-radius: var(--arco); overflow: hidden; aspect-ratio: 4 / 3.4; background: #e9e5da; margin-bottom: 18px; }
+.ficha-portada { position: relative; border-radius: var(--arco); overflow: hidden; aspect-ratio: 16 / 9; max-height: 520px; background: #e9e5da; margin-bottom: 18px; }
 .ficha-portada .carrusel img, .ficha-portada .sin-foto { width: 100%; height: 100%; object-fit: cover; }
 .volver { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 14px; text-decoration: none; font-weight: 600; }
 .ficha-titulo { font: 750 clamp(1.9rem, 4vw, 2.7rem)/1 var(--display); letter-spacing: -.03em; margin: 8px 0 8px; }
@@ -346,7 +346,7 @@ textarea { resize: vertical; }
 .willaq-form { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--piedra); }
 .willaq-form input { border-radius: 999px; }
 
-.aviso { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 60; background: var(--texto); color: var(--marfil); padding: 11px 18px; border-radius: 12px; font-weight: 600; box-shadow: var(--sombra); }
+.aviso { position: fixed; inset: auto auto 28px 50%; margin: 0; border: 0; overflow: visible; width: max-content; max-width: calc(100vw - 24px); transform: translateX(-50%); z-index: 60; background: var(--texto); color: var(--marfil); padding: 11px 18px; border-radius: 12px; font-weight: 600; box-shadow: var(--sombra); }
 
 /* ------------------------------------------------------------- Responsive */
 @media (max-width: 1180px) {
@@ -1657,8 +1657,9 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .historia-mas summary { cursor: pointer; font-weight: 700; color: var(--verde); margin: 4px 0 8px; }
 .creditos-plegables > summary { cursor: pointer; font: 700 1rem/1.2 var(--display); color: var(--texto-2); }
 /* Ficha: portada de altura razonable y paraderos como lista limpia */
-.ficha-portada .carrusel, .ficha-portada .carrusel > *, .ficha-portada .carrusel img { max-height: 440px; height: 440px; }
-@media (max-width: 720px) { .ficha-portada .carrusel, .ficha-portada .carrusel > *, .ficha-portada .carrusel img { height: 280px; max-height: 280px; } }
+.ficha-portada .carrusel, .ficha-portada .carrusel > *, .ficha-portada .carrusel img { height: 100%; max-height: none; }
+@media (max-width: 720px) { .ficha-portada { aspect-ratio: 4 / 3; max-height: min(520px, 75vh); } }
+.ficha-portada .contador-fotos { top: auto; bottom: 10px; }
 .opcion-cuerpo .paraderos { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; border: 0; background: none; }
 .opcion-cuerpo .paraderos li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 0; border: 0; background: none; }
 .opcion-cuerpo .paradero { flex: 1 1 340px; }
@@ -1823,3 +1824,29 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .puerta-cargando p { margin: 0; }
 .puerta-cargando img { filter: drop-shadow(0 6px 18px rgba(0,0,0,.4)); }
 .puerta-sin-js { inset: auto 0 24px; }
+
+/* Calendario: resumen en la tarjeta y ficha emergente de cada actividad */
+.evento-resumen { margin: 0; font-size: .88rem; line-height: 1.4; color: var(--texto-2); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.evento-ver-mas { align-self: flex-start; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 0; background: var(--verde-suave); color: var(--verde); font-weight: 700; }
+.evento-ver-mas .ico { width: 16px; height: 16px; }
+.ficha-evento { position: fixed; z-index: 900; box-sizing: border-box; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto;
+  display: grid; gap: 6px; padding: 14px 16px; border-radius: 16px; background: #fff; color: var(--cafe-oscuro); border: 1px solid var(--piedra);
+  box-shadow: 0 18px 40px -16px rgba(58, 36, 23, .5); font-size: .88rem; line-height: 1.4; animation: ficha-evento-entra .15s ease-out; }
+.ficha-evento[hidden] { display: none; }
+.ficha-evento-item { display: grid; gap: 4px; }
+.ficha-evento-item + .ficha-evento-item { padding-top: 8px; border-top: 1px solid var(--piedra); }
+.ficha-evento-texto.resumido { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ficha-evento-cerrar { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--verde-suave); color: var(--verde); cursor: pointer; }
+.ficha-evento-cerrar .ico { width: 16px; height: 16px; }
+.ficha-evento[role="dialog"] { padding-right: 44px; }
+.evento-detalle { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--crema); font-size: .86rem; line-height: 1.4; }
+.evento-detalle[hidden] { display: none; }
+.ficha-evento-titulo { font: 700 1.05rem/1.2 var(--serif, var(--display)); }
+.ficha-evento-dato { display: flex; align-items: center; gap: 5px; color: var(--texto-2); font-size: .82rem; }
+.ficha-evento-dato .ico { width: 14px; height: 14px; flex: none; }
+.ficha-evento-texto { margin: 0; white-space: pre-line; }
+.ficha-evento-aviso { color: #8A3B12; font-weight: 700; font-size: .8rem; }
+.ficha-evento-fuente { color: var(--texto-2); font-size: .78rem; }
+.ficha-evento-fuente a { color: var(--verde); }
+@keyframes ficha-evento-entra { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ficha-evento { animation: none; } }

@@ -213,9 +213,24 @@ try {
     assert.equal(await neg.locator('.solo-admin').isVisible(), false);
     await neg.goto(BASE + '/#/mi-espacio?pestana=negocio');
     await neg.locator('.plan-tarjeta.plan-premium').click();       // Premium: contacto visible para viajeros con sesión
+    const ventana = neg.locator('dialog.dialogo-negocio');            // el formulario se abre en una ventana, sin saltar la página
+    await ventana.waitFor();
+    assert.equal(await neg.evaluate(() => document.body.classList.contains('modal-abierto')), true);
+    assert.equal(await ventana.locator('#neg-plan option:checked').innerText().then(x => x.startsWith('Premium')), true);
+    await neg.keyboard.press('Escape');                              // vacío: se cierra sin preguntar
+    await ventana.waitFor({ state: 'detached' });
+    await neg.locator('.plan-tarjeta.plan-premium').click();
+    await ventana.waitFor();
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();   // incompleto: el aviso debe verse ENCIMA de la ventana
+    const aviso = neg.locator('#aviso');
+    await aviso.getByText('Completa nombre').waitFor({ state: 'visible' });
+    // Va en la capa superior (popover), por encima del dialog modal; elementFromPoint no sirve porque lo de fuera del dialog es inerte.
+    assert.equal(await aviso.evaluate(n => n.matches(':popover-open') && getComputedStyle(n).display !== 'none'), true);
     await neg.fill('#neg-nombre', 'Hostal Portal de Piedra');
     await neg.selectOption('#neg-rubro', 'hospedaje');
     await neg.getByText('Registro o clasificación ante DIRCETUR').waitFor();
+    await neg.fill('#neg-ruc', '20 100 113 610');                   // se pega con espacios y se limpia
+    assert.equal(await neg.inputValue('#neg-ruc'), '20100113610');
     await neg.fill('#neg-desc', 'Habitaciones a una cuadra de la Plaza Mayor.');
     await neg.locator('.oferta-fila input[name=oferta_nombre]').fill('Habitación doble');
     await neg.locator('.oferta-fila input[name=oferta_precio]').fill('90');
@@ -225,11 +240,14 @@ try {
     await neg.fill('#neg-contacto', '966 000 111');
     await neg.getByRole('button', { name: 'Enviar solicitud' }).click();
     await confirmarEn(neg);
+    await ventana.waitFor({ state: 'detached' });
     await neg.getByText('En verificación').waitFor();
     await ctx.close();
     await page.goto(BASE + '/#/admin?seccion=negocios');
     await page.getByRole('heading', { name: 'Administración' }).waitFor();
     const tarjeta = page.locator('.admin-fila', { hasText: 'Hostal Portal de Piedra' });
+    await tarjeta.getByText('RUC: 20100113610').waitFor();
+    assert.match(await tarjeta.getByRole('link', { name: 'Ver ubicación en Google Maps' }).getAttribute('href'), /maps\/search\/\?api=1&query=-?\d/);
     for (const caja of await tarjeta.locator('input[type=checkbox]').all()) { await caja.check(); await page.waitForTimeout(150); }
     await tarjeta.getByRole('button', { name: 'Registrar pago' }).click();
     await confirmarEn(page, 'YAPE-000123');

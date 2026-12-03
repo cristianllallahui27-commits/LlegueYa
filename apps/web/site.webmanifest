@@ -1,0 +1,11 @@
+{
+  "name": "LlegueYa",
+  "short_name": "LlegueYa",
+  "description": "Turismo en Ayacucho: lugares, fiestas y experiencias.",
+  "lang": "es-PE",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF3E3",
+  "theme_color": "#3E7B2E",
+  "icons": [{"src": "logo.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any"}]
+}

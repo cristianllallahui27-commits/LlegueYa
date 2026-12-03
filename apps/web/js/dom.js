@@ -32,13 +32,28 @@ export function vaciar(nodo, ...hijos) {
   return nodo;
 }
 
+// El aviso es un popover manual: va en la «capa superior» del navegador, igual que las ventanas <dialog>
+// abiertas con showModal(), y así se ve también encima de ellas. Se vuelve a mostrar en cada aviso para quedar
+// por encima de la ventana abierta más reciente. Sin Popover API, se inserta dentro del <dialog> abierto.
 let temporizador;
 export function avisar(texto) {
   const aviso = document.getElementById('aviso');
+  const popover = typeof aviso.showPopover === 'function';
   aviso.textContent = texto;
-  aviso.hidden = false;
+  if (popover) {
+    try { aviso.hidePopover(); } catch { /* aún no estaba abierto */ }
+    aviso.hidden = false;
+    aviso.showPopover();
+  } else {
+    const abiertas = document.querySelectorAll('dialog[open]');
+    (abiertas.length ? abiertas[abiertas.length - 1] : document.body).append(aviso);
+    aviso.hidden = false;
+  }
   clearTimeout(temporizador);
-  temporizador = setTimeout(() => { aviso.hidden = true; }, 3200);
+  temporizador = setTimeout(() => {
+    aviso.hidden = true;
+    if (popover) { try { aviso.hidePopover(); } catch { /* ya cerrado */ } }
+  }, 3200);
 }
 
 // Envuelve un campo de clave con un botón «ojo» para mostrar u ocultar lo escrito.

@@ -10,6 +10,7 @@ from services.comunidad.infraestructura import AlmacenLocal, RepositorioMemoria 
 from services.comunidad.presentacion import crear_router
 from services.publicidad.aplicacion import Publicidad
 from services.publicidad.infraestructura import RepositorioMemoria as PublicidadMemoria
+from tests.datos_negocio import ubic
 
 JPG = b'\xff\xd8\xff' + b'x' * 64
 ANA = Autor('a' * 8, 'Ana Quispe')
@@ -58,7 +59,7 @@ def test_anuncios_ordenados_por_nivel_de_plan():
     plus = pub.crear_plan('Plus', 'x', '30', 30)
     premium = pub.crear_plan('Destacado', 'x', '120', 30)
     for i, plan in enumerate([gratis, plus, premium]):
-        s = pub.solicitar(f'u{i}', 'Dueño', f'Negocio {i}', 'restaurante', 'Comida', '999', plan.id)
+        s = pub.solicitar(f'u{i}', 'Dueño', f'Negocio {i}', 'restaurante', 'Comida', '999', plan.id, **ubic(i))
         for r in s.requisitos:
             pub.marcar_requisito(s.id, r, True)
         if plan.precio > 0:
@@ -83,7 +84,7 @@ def test_willaq_recomienda_solo_negocios_verificados_de_la_plataforma():
 
     gratis = pub.planes()[0]
     s = pub.solicitar('u1', 'Rosa', 'Picantería Wari', 'restaurante', 'Puca picante y qapchi', '966 111 222', gratis.id,
-                      ofertas=[{'nombre': 'Menú del día', 'precio_desde': '12', 'detalle': 'sopa y segundo'}])
+                      **ubic(5), ofertas=[{'nombre': 'Menú del día', 'precio_desde': '12', 'detalle': 'sopa y segundo'}])
     for r in s.requisitos:
         pub.marcar_requisito(s.id, r, True)
     pub.decidir(s.id, True)

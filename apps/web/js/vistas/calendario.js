@@ -1,7 +1,7 @@
 // Calendario de fiestas: una hoja de calendario «de pared» del mes, el próximo evento destacado
 // y el resto en tarjetas con foto. «Guardar fecha» activa el aviso en la campanita.
 import { api } from '../api.js';
-import { error, vacio } from '../componentes.js';
+import { detalleEvento, error, fichaDia, vacio } from '../componentes.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { compartir } from '../compartir.js';
 import { conSesion } from '../estado.js';
@@ -34,9 +34,17 @@ function lugarTexto(e) {
   return e.lugar_slug ? el('a', { href: `#/lugar/${e.lugar_slug}` }, e.lugar) : e.lugar;
 }
 
+// Foto propia del evento; si ya no existe (404) se prueba la portada del lugar y, si tampoco, el ícono.
 function fotoEvento(e, portadas, ancho) {
-  const src = e.foto_url || (portadas[e.lugar_slug] || '').replace(/width=\d+/, `width=${ancho}`);
-  return src ? el('img', { src, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('div', { class: 'sin-foto' }, icono('calendario'));
+  const portada = (portadas[e.lugar_slug] || '').replace(/width=d+/, `width=${ancho}`);
+  const src = e.foto_url || portada;
+  if (!src) return el('div', { class: 'sin-foto' }, icono('calendario'));
+  const img = el('img', { src, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => {
+    if (portada && img.getAttribute('src') !== portada) { img.src = portada; return; }
+    img.replaceWith(el('div', { class: 'sin-foto' }, icono('calendario')));
+  });
+  return img;
 }
 
 function destacado(e, portadas) {
@@ -52,15 +60,35 @@ function destacado(e, portadas) {
         el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Compartir', onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
 }
 
+// Último tipo de puntero usado: en táctil no existe «hover», así que tocar abre la ficha en vez de saltar.
+let tactil = false;
+document.addEventListener('pointerdown', ev => { tactil = ev.pointerType !== 'mouse'; }, true);
+
 function tarjeta(e, portadas) {
-  return el('article', { class: `evento-tarjeta${e.estado === 'cancelado' ? ' cancelado' : ''}`, id: `evento-${e.id}` },
+  const panel = detalleEvento(e);
+  panel.id = `detalle-${e.id}`;
+  panel.hidden = true;
+  const verMas = el('button', { class: 'boton evento-ver-mas', type: 'button', 'aria-expanded': 'false', 'aria-controls': panel.id }, icono('mas'), 'Ver detalles');
+  const alternar = abrir => {
+    panel.hidden = !abrir;
+    verMas.setAttribute('aria-expanded', String(abrir));
+    verMas.lastChild.textContent = abrir ? 'Ocultar detalles' : 'Ver detalles';
+  };
+  verMas.addEventListener('click', () => alternar(panel.hidden));
+  const alEscape = ev => { if (ev.key === 'Escape' && !panel.hidden) { alternar(false); verMas.focus(); } };
+  const tarjetaEl = el('article', { class: `evento-tarjeta${e.estado === 'cancelado' ? ' cancelado' : ''}`, id: `evento-${e.id}` },
     el('div', { class: 'evento-tarjeta-foto' }, fotoEvento(e, portadas, 640), el('span', { class: 'evento-insignia' }, corto(e))),
     el('div', { class: 'evento-tarjeta-datos' },
       el('h3', {}, e.titulo),
       el('p', { class: 'evento-lugar' }, lugarTexto(e), ' · ', e.inicio === e.fin ? 'Un día' : rangoFechas(e.inicio, e.fin)),
+      e.descripcion ? el('p', { class: 'evento-resumen' }, e.descripcion) : null,
+      verMas,
+      panel,
       e.estado === 'cancelado' ? el('span', { class: 'etiqueta-estado demo' }, 'Cancelado') : null,
       el('div', { class: 'evento-botones' }, guardarFecha(e),
         el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Compartir', onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
+  tarjetaEl.addEventListener('keydown', alEscape);
+  return tarjetaEl;
 }
 
 // Hoja de calendario de pared: anillos arriba, mes, días de la semana y los días con fiesta marcados.
@@ -76,6 +104,7 @@ function hojaCalendario(eventos, portadas) {
     const desfase = (new Date(anio, mes, 1).getDay() + 6) % 7;   // la semana empieza el lunes
     const total = new Date(anio, mes + 1, 0).getDate();
     const celdas = [];
+    let diasConActividad = 0;
     for (let i = 0; i < desfase; i++) celdas.push(el('span', { class: 'hoja-dia hoja-hueco', 'aria-hidden': 'true' }));
     for (let d = 1; d <= total; d++) {
       const dia = iso(new Date(anio, mes, d));
@@ -83,16 +112,22 @@ function hojaCalendario(eventos, portadas) {
       const esHoy = dia === iso(hoy);
       if (!deHoy.length) { celdas.push(el('span', { class: `hoja-dia${esHoy ? ' hoy' : ''}` }, d)); continue; }
       const e = deHoy[0];
-      celdas.push(el('button', { class: `hoja-dia con-evento${esHoy ? ' hoy' : ''}`, type: 'button', title: deHoy.map(x => x.titulo).join(' · '),
-        'aria-label': `${d}: ${deHoy.map(x => x.titulo).join(', ')}`,
-        onclick: () => document.getElementById(`evento-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) },
+      diasConActividad++;
+      const boton = el('button', { class: `hoja-dia con-evento${esHoy ? ' hoy' : ''}`, type: 'button',
+        'aria-label': `${d}: ${deHoy.map(x => x.titulo).join(', ')}` },
         el('span', { class: 'hoja-num' }, d),
         el('span', { class: 'hoja-mini' }, fotoEvento(e, portadas, 120)),
-        deHoy.length > 1 ? el('span', { class: 'hoja-mas' }, `+${deHoy.length - 1}`) : null));
+        deHoy.length > 1 ? el('span', { class: 'hoja-mas' }, `+${deHoy.length - 1}`) : null);
+      const alternar = fichaDia(boton, deHoy);
+      boton.addEventListener('click', () => {
+        if (tactil) { alternar(); return; }   // en móvil: primero la ficha; con ratón o teclado: salta a la tarjeta
+        document.getElementById(`evento-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      celdas.push(boton);
     }
     const delMes = eventos.filter(e => e.inicio.slice(0, 7) <= iso(new Date(anio, mes, 1)).slice(0, 7) && e.fin.slice(0, 7) >= iso(new Date(anio, mes, 1)).slice(0, 7));
     vaciar(cuerpo, el('div', { class: 'hoja-semana' }, DIAS.map(d => el('span', {}, d))), el('div', { class: 'hoja-dias' }, celdas),
-      el('p', { class: 'hoja-pie' }, delMes.length ? `${delMes.length} ${delMes.length === 1 ? 'fiesta' : 'fiestas'} este mes. Toca un día marcado para verla.` : 'Sin fiestas registradas este mes.'));
+      el('p', { class: 'hoja-pie' }, delMes.length ? `${delMes.length} ${delMes.length === 1 ? 'fiesta' : 'fiestas'} y ${diasConActividad} ${diasConActividad === 1 ? 'día' : 'días'} con actividad este mes. Toca un día marcado para verla.` : 'Sin fiestas registradas este mes.'));
   };
   const mover = n => { ver = new Date(ver.getFullYear(), ver.getMonth() + n, 1); pintar(); };
   pintar();
