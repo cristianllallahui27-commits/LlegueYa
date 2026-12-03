@@ -2,7 +2,8 @@
 import { jest, test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { agruparPorMes, etiquetaTipo, iniciales, intercalar, leerRuta, mensajeEstadoAcceso, partesFecha,
-  rangoFechas, textoComentarios, textoLikes, tiempoRelativo, validarFoto, validarFotoEntrada, FOTO_MAXIMA } from '../../../apps/web/js/util.js';
+  rangoFechas, textoComentarios, textoLikes, tiempoRelativo, validarFoto, validarFotoEntrada, FOTO_MAXIMA,
+  diasEntre, diasConTextoFuera, esTituloAutomatico, etiquetaDia, sincronizarPrograma, programaParaEnviar, duracionEvento, entradaDelDia, MAX_DIAS_PROGRAMA } from '../../../apps/web/js/util.js';
 
 test('Rutas válidas, filtros y rutas maliciosas', () => {
   assert.deepEqual(leerRuta('#/explorar?tipo=natural&q=wari'), { vista: 'explorar', parametro: null, filtros: { tipo: 'natural', q: 'wari' } });
@@ -254,4 +255,53 @@ test('avisar usa el popover (capa superior, sobre las ventanas) y, sin Popover A
   jest.advanceTimersByTime(3300);
   assert.equal(sinPopover.hidden, true);
   jest.useRealTimers(); delete globalThis.document;
+});
+
+test('Programa por día: días entre fechas, etiquetas y duración', () => {
+  assert.deepEqual(diasEntre('2027-04-12', '2027-04-15'), ['2027-04-12', '2027-04-13', '2027-04-14', '2027-04-15']);
+  assert.deepEqual(diasEntre('2027-02-27', '2027-03-01'), ['2027-02-27', '2027-02-28', '2027-03-01']);
+  assert.deepEqual(diasEntre('2027-04-12', '2027-04-12'), ['2027-04-12']);
+  assert.deepEqual(diasEntre('2027-04-15', '2027-04-12'), []);
+  assert.deepEqual(diasEntre('', '2027-04-12'), []);
+  assert.equal(etiquetaDia('2027-03-14'), 'dom 14 mar');
+  assert.equal(etiquetaDia('2027-03-13'), 'sáb 13 mar');
+  assert.equal(duracionEvento('2027-04-12', '2027-04-15'), '4 días · 12–15 abr');
+  assert.equal(duracionEvento('2027-04-28', '2027-05-02'), '5 días · 28 abr–2 may');
+  assert.equal(duracionEvento('2027-04-25', '2027-04-25'), 'Un día · 25 abr');
+});
+
+test('Programa por día: conservar lo escrito al cambiar fechas y no enviar filas vacías', () => {
+  const previas = [{ dia: '2027-04-12', titulo: 'Víspera', detalle: 'Fuegos' }, { dia: '2027-04-14', titulo: 'Procesión', detalle: '' }];
+  const ampliado = sincronizarPrograma('2027-04-12', '2027-04-16', previas);
+  assert.equal(ampliado.length, 5);
+  assert.equal(ampliado[0].titulo, 'Víspera');
+  assert.equal(ampliado[1].titulo, '');
+  assert.equal(ampliado[2].titulo, 'Procesión');
+  const acortado = sincronizarPrograma('2027-04-13', '2027-04-14', ampliado);
+  assert.deepEqual(acortado.map(f => [f.dia, f.titulo]), [['2027-04-13', ''], ['2027-04-14', 'Procesión']]);
+  assert.equal(sincronizarPrograma('2027-01-01', '2027-12-31').length, MAX_DIAS_PROGRAMA);
+  assert.deepEqual(programaParaEnviar(ampliado, '2027-04-12'), [
+    { dia: '2027-04-12', titulo: 'Víspera', detalle: 'Fuegos' }, { dia: '2027-04-14', titulo: 'Procesión', detalle: '' }]);
+  assert.deepEqual(programaParaEnviar([{ dia: '2027-04-13', titulo: ' ', detalle: 'Solo detalle' }], '2027-04-12'),
+    [{ dia: '2027-04-13', titulo: 'Día 2', detalle: 'Solo detalle' }]);
+});
+
+test('Programa por día: entrada de un día concreto para el tooltip', () => {
+  const e = { inicio: '2027-04-12', fin: '2027-04-15', programa: [{ dia: '2027-04-13', titulo: 'Procesión', detalle: 'x' }] };
+  assert.deepEqual(entradaDelDia(e, '2027-04-13'), { numero: 2, dia: '2027-04-13', titulo: 'Procesión', detalle: 'x' });
+  assert.equal(entradaDelDia(e, '2027-04-14'), null);
+  assert.equal(entradaDelDia({ inicio: '2027-04-12', fin: '2027-04-12' }, '2027-04-12'), null);
+});
+
+test('Programa por día: el texto no se pierde al pasar por fechas intermedias o vacías', () => {
+  const escritos = [{ dia: '2027-04-14', titulo: 'Procesión', detalle: 'x' }, { dia: '2027-04-12', titulo: '', detalle: '' }];
+  assert.equal(diasConTextoFuera(escritos, '2027-04-12', '2027-04-15'), 0);
+  assert.equal(diasConTextoFuera(escritos, '', ''), 1);                      // rango vacío
+  assert.equal(diasConTextoFuera(escritos, '2027-04-15', '2027-04-12'), 1);  // invertido
+  assert.equal(diasConTextoFuera(escritos, '2027-04-12', '2027-04-13'), 1);
+  assert.equal(sincronizarPrograma('', '', escritos).length, 0);
+  const vuelta = sincronizarPrograma('2027-04-12', '2027-04-15', escritos);   // el original: reaparece
+  assert.equal(vuelta[2].titulo, 'Procesión');
+  assert.equal(esTituloAutomatico('Día 3', 3), true);
+  assert.equal(esTituloAutomatico('Procesión', 3), false);
 });

@@ -5,7 +5,7 @@ import { avisar, el, icono } from './dom.js';
 import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
-import { TIPOS, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
+import { TIPOS, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaDia, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
 
 // Icono simple de la categoría (cerámica, plato, pirámide…). Si el tipo no existe usa el pin genérico.
 export function iconoTipo(tipo, clase = 'ico ico-tipo') {
@@ -342,13 +342,31 @@ export function tarjetaPaquete(n) {
 //  - Día de la hoja: «tooltip» de solo texto al pasar el cursor o con foco; al tocar en móvil se abre como diálogo
 //    no modal (con el enlace de la fuente, foco dentro, cerrar y Escape).
 //  - Tarjeta: panel desplegable «Ver detalles» (botón con aria-expanded) con la fuente enlazada.
-function datosEvento(e, { enlace = false, resumido = false } = {}) {
+// Historia y programa por día: solo si existen (nunca se inventan). Sin estilos en línea ni innerHTML.
+export function historiaYPrograma(e) {
+  const programa = e.programa || [];
+  if (!e.historia && !programa.length) return null;
+  return el('div', { class: 'evento-extra' },
+    e.historia ? el('section', { class: 'evento-historia' }, el('h4', {}, 'Breve historia'), el('p', {}, e.historia)) : null,
+    programa.length ? el('section', { class: 'evento-programa' }, el('h4', {}, 'Programa por día'),
+      el('ol', { class: 'programa-lista' }, programa.map(d => el('li', {},
+        el('span', { class: 'programa-fecha' }, `Día ${entradaDelDia(e, d.dia)?.numero ?? ''} · ${etiquetaDia(d.dia)}`),
+        esTituloAutomatico(d.titulo, entradaDelDia(e, d.dia)?.numero) ? null : el('strong', {}, d.titulo),
+        d.detalle ? el('p', {}, d.detalle) : null)))) : null);
+}
+
+// «dia»: día enfocado en la hoja. Si tiene entrada en el programa, el tooltip muestra ese día; si no, el resumen.
+function datosEvento(e, { enlace = false, resumido = false, dia = null, completo = false } = {}) {
   const url = enlace ? hrefSeguro(e.fuente_url) : null;
+  const delDia = dia && !completo ? entradaDelDia(e, dia) : null;
   return el('div', { class: 'ficha-evento-item' },
     el('strong', { class: 'ficha-evento-titulo' }, e.titulo),
     el('span', { class: 'ficha-evento-dato' }, rangoFechas(e.inicio, e.fin)),
+    e.inicio !== e.fin ? el('span', { class: 'ficha-evento-dato ficha-evento-duracion' }, duracionEvento(e.inicio, e.fin)) : null,
     e.lugar ? el('span', { class: 'ficha-evento-dato' }, icono('pin', 'ico ico-mini'), e.lugar) : null,
-    e.descripcion ? el('p', { class: `ficha-evento-texto${resumido ? ' resumido' : ''}` }, e.descripcion) : null,
+    delDia ? el('p', { class: 'ficha-evento-texto' }, el('b', {}, esTituloAutomatico(delDia.titulo, delDia.numero) ? `Día ${delDia.numero}` : `Día ${delDia.numero} · ${delDia.titulo}`), delDia.detalle ? ` — ${delDia.detalle}` : '')
+      : (e.descripcion ? el('p', { class: `ficha-evento-texto${resumido ? ' resumido' : ''}` }, e.descripcion) : null),
+    completo ? historiaYPrograma(e) : null,
     e.fecha_referencial ? el('span', { class: 'ficha-evento-aviso' }, 'Fecha referencial: confírmala antes de viajar') : null,
     e.fuente ? el('span', { class: 'ficha-evento-fuente' }, 'Fuente: ', url
       ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, e.fuente) : e.fuente) : null);
@@ -356,7 +374,7 @@ function datosEvento(e, { enlace = false, resumido = false } = {}) {
 
 // Panel para el desplegable de una tarjeta (con enlace a la fuente).
 export function detalleEvento(e) {
-  return el('div', { class: 'evento-detalle' }, datosEvento(e, { enlace: true }));
+  return el('div', { class: 'evento-detalle' }, datosEvento(e, { enlace: true, completo: true }));
 }
 
 let fichaViva = null;
@@ -403,7 +421,7 @@ function colocar(f, origen) {
   caja.style.top = `${Math.round(Math.max(margen, Math.min(y, vista.clientHeight - alto - margen)))}px`;
 }
 
-function mostrarFicha(origen, eventos, fijar) {
+function mostrarFicha(origen, eventos, fijar, dia) {
   fichaViva ||= crearFicha();
   const f = fichaViva, caja = f.caja;
   clearTimeout(f.temporizador);
@@ -411,7 +429,7 @@ function mostrarFicha(origen, eventos, fijar) {
   f.origen = origen;
   f.fijada = fijar;
   const varios = eventos.length > 1;
-  const items = eventos.map(e => datosEvento(e, { enlace: fijar, resumido: varios }));
+  const items = eventos.map(e => datosEvento(e, { enlace: fijar, resumido: varios && !fijar, dia, completo: fijar }));
   if (fijar) {
     caja.setAttribute('role', 'dialog');
     caja.setAttribute('aria-label', varios ? 'Fiestas del día' : eventos[0].titulo);
@@ -435,14 +453,14 @@ function mostrarFicha(origen, eventos, fijar) {
 
 // Conecta un día de la hoja con su ficha (todas las fiestas de ese día).
 // Devuelve una función para el toque en móvil: abre o cierra el diálogo con los enlaces.
-export function fichaDia(origen, eventos) {
-  origen.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && !fichaViva?.fijada) mostrarFicha(origen, eventos, false); });
+export function fichaDia(origen, eventos, dia) {
+  origen.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && !fichaViva?.fijada) mostrarFicha(origen, eventos, false, dia); });
   origen.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && fichaViva && !fichaViva.fijada) fichaViva.ocultarPronto(); });
-  origen.addEventListener('focus', () => { if (!fichaViva?.ignorarFoco && !fichaViva?.fijada) mostrarFicha(origen, eventos, false); });
+  origen.addEventListener('focus', () => { if (!fichaViva?.ignorarFoco && !fichaViva?.fijada) mostrarFicha(origen, eventos, false, dia); });
   origen.addEventListener('blur', () => { if (fichaViva && !fichaViva.fijada) fichaViva.ocultarPronto(); });
   return () => {
     if (fichaViva && !fichaViva.caja.hidden && fichaViva.origen === origen && fichaViva.fijada) { fichaViva.cerrarYDevolverFoco(); return false; }
-    mostrarFicha(origen, eventos, true);
+    mostrarFicha(origen, eventos, true, dia);
     return true;
   };
 }

@@ -1851,7 +1851,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\"\n}",
+              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1897,7 +1897,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\"\n}",
+              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

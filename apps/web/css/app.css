@@ -1850,3 +1850,27 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .ficha-evento-fuente a { color: var(--verde); }
 @keyframes ficha-evento-entra { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ficha-evento { animation: none; } }
+
+/* ---------- Calendario: historia y programa por día ---------- */
+.evento-extra { display: grid; gap: 10px; }
+.evento-extra h4 { margin: 0 0 4px; font: 700 .86rem/1.2 var(--display); color: var(--cafe-oscuro); text-transform: uppercase; letter-spacing: .04em; }
+.evento-extra p { margin: 0; white-space: pre-line; }
+.programa-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.programa-lista li { display: grid; gap: 2px; padding-left: 10px; border-left: 3px solid var(--verde); }
+.programa-fecha { font-size: .76rem; font-weight: 700; color: #8A3B12; text-transform: uppercase; letter-spacing: .03em; }
+.evento-desplegable { border-radius: 12px; background: var(--crema); padding: 8px 12px; }
+.evento-desplegable summary { cursor: pointer; font-weight: 700; color: var(--verde); min-height: 32px; display: flex; align-items: center; }
+.evento-desplegable[open] summary { margin-bottom: 6px; }
+.programa-admin { display: grid; gap: 10px; border: 1px solid var(--piedra); border-radius: var(--radio-sm, 12px); padding: 12px; margin: 0; min-width: 0; }
+.programa-admin legend { font-weight: 700; padding: 0 6px; }
+.programa-admin-filas { display: grid; gap: 12px; }
+.programa-admin-fila { display: grid; gap: 4px; padding: 10px; border-radius: 12px; background: var(--crema); }
+.programa-admin-dia { margin: 0; font-weight: 800; color: var(--verde); }
+.programa-admin-fila input, .programa-admin-fila textarea { width: 100%; box-sizing: border-box; }
+.formulario-admin .campo { display: grid; gap: 4px; }
+.formulario-admin .campo > input:not([type="checkbox"]), .formulario-admin .campo > select, .formulario-admin .campo > textarea { width: 100%; box-sizing: border-box; }
+.historia-caja { display: grid; gap: 2px; }
+.historia-caja textarea { width: 100%; box-sizing: border-box; }
+.contador-historia { margin: 0; text-align: right; }
+.formulario-admin .dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .formulario-admin .dos-columnas { grid-template-columns: 1fr; } }
