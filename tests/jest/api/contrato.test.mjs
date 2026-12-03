@@ -6,10 +6,10 @@ describe('OpenAPI / Swagger', () => {
   let contrato;
   beforeAll(async () => { contrato = (await new Cliente().get('/api/openapi.json')).json; });
 
-  test('es OpenAPI 3 con los ocho grupos de la arquitectura', () => {
+  test('es OpenAPI 3 con los nueve grupos de la arquitectura', () => {
     expect(contrato.openapi).toMatch(/^3\./);
     expect(contrato.tags.map(t => t.name)).toEqual(
-      ['Identidad', 'Catálogo', 'Comunidad', 'Eventos', 'Publicidad', 'Recomendaciones', 'Asistente', 'Administración']);
+      ['Identidad', 'Catálogo', 'Comunidad', 'Eventos', 'Publicidad', 'Recomendaciones', 'Notificaciones', 'Asistente', 'Administración']);
   });
 
   test('cada operación tiene resumen, grupo y declara si requiere sesión', () => {

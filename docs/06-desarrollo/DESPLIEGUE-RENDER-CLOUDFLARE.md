@@ -64,6 +64,15 @@ Authentication > Emails: configura el SMTP propio y las plantillas «Confirmar r
 ### 7. Google (solo si usas el acceso con Google)
 Google Cloud Console > Credenciales > cliente OAuth: en **Orígenes JavaScript autorizados** agrega la URL del Worker. El URI de redirección sigue siendo el de Supabase (`https://<ref>.supabase.co/auth/v1/callback`).
 
+### 8. TAREAS_CLAVE (tarea diaria de vencimientos de planes)
+Cada día a las 6:00 (hora de Lima) el workflow **Tareas diarias** (`.github/workflows/tareas.yml`) llama a `POST /api/v1/tareas/vencimientos` a través del Worker: pasa a Básico los negocios cuyo plan venció y avisa a sus dueños 7 días antes, 3 días antes, el día que vence y al vencer. La ruta no usa sesión: exige la cabecera `X-LlegueYa-Tareas` igual a `TAREAS_CLAVE`; sin la variable configurada responde 503.
+
+1. Genera la clave: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+2. **GitHub:** Settings > Environments > `produccion` > Environment secrets > secreto `TAREAS_CLAVE` con ese valor.
+3. **Render:** servicio `llegueya-api` > Environment > variable `TAREAS_CLAVE` con el MISMO valor (el Blueprint la pide por `sync: false`) y guarda para redesplegar.
+4. **Probar:** GitHub > Actions > «Tareas diarias» > **Run workflow**. Debe terminar en verde con `HTTP 200` y los conteos (`revisados`, `vencidos`, `cambiados`, `avisos`). Si Render estaba dormido, el workflow espera y reintenta una vez. Un `401` o `403` indica que las claves no coinciden; un `503` que falta `TAREAS_CLAVE` en Render.
+5. Nunca pegues la clave en el chat ni en Git. Para probar a mano en local: `TAREAS_CLAVE=prueba` y `curl -X POST -H "X-LlegueYa-Tareas: prueba" http://127.0.0.1:8000/api/v1/tareas/vencimientos`.
+
 ## Verificación
 ```
 curl -i https://llegueya-api.onrender.com/api/v1/health          # 200

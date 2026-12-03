@@ -2383,6 +2383,62 @@
         ]
       }
     },
+    "/api/v1/publicidad/mis-solicitudes/{sid}/cambio-plan": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Pedir cambio de plan o renovación de mi negocio",
+        "operationId": "cambio_plan_api_v1_publicidad_mis_solicitudes__sid__cambio_plan_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CambioPlanEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/publicidad/admin/solicitudes": {
       "get": {
         "tags": [
@@ -2598,7 +2654,7 @@
         "tags": [
           "Publicidad"
         ],
-        "summary": "Registrar el pago manual",
+        "summary": "Registrar el pago manual (activa el plan o el cambio solicitado)",
         "operationId": "pago_api_v1_publicidad_admin_solicitudes__sid__pago_post",
         "parameters": [
           {
@@ -2637,6 +2693,31 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/admin/vencimientos": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Revisar ahora los planes vencidos y avisar a los dueños",
+        "operationId": "vencimientos_api_v1_publicidad_admin_vencimientos_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -2788,6 +2869,126 @@
             "schema": {
               "type": "string",
               "title": "Vid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notificaciones": {
+      "get": {
+        "tags": [
+          "Notificaciones"
+        ],
+        "summary": "Mis avisos de la campana (más recientes primero)",
+        "operationId": "listar_api_v1_notificaciones_get",
+        "parameters": [
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notificaciones/leidas": {
+      "put": {
+        "tags": [
+          "Notificaciones"
+        ],
+        "summary": "Marcar todos mis avisos como leídos",
+        "operationId": "todas_leidas_api_v1_notificaciones_leidas_put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notificaciones/{nid}/leida": {
+      "put": {
+        "tags": [
+          "Notificaciones"
+        ],
+        "summary": "Marcar un aviso como leído",
+        "operationId": "leida_api_v1_notificaciones__nid__leida_put",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
             }
           }
         ],
@@ -3325,6 +3526,20 @@
         ],
         "title": "Body_subir_foto_api_v1_publicidad_fotos_post"
       },
+      "CambioPlanEntrada": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Plan Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_id"
+        ],
+        "title": "CambioPlanEntrada"
+      },
       "CodigoEntrada": {
         "properties": {
           "correo": {
@@ -3805,6 +4020,30 @@
             "type": "string",
             "maxLength": 100,
             "title": "Referencia"
+          },
+          "monto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 12
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monto"
+          },
+          "moneda": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moneda"
           }
         },
         "type": "object",
@@ -4499,6 +4738,10 @@
     {
       "name": "Recomendaciones",
       "description": "Planes de viaje propuestos por Willaq Uma y aceptados por el viajero."
+    },
+    {
+      "name": "Notificaciones",
+      "description": "Avisos de la campana del usuario (por ejemplo, el vencimiento de su plan de negocio)."
     },
     {
       "name": "Asistente",

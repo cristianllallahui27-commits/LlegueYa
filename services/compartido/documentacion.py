@@ -16,7 +16,8 @@ GRUPOS = [
     {'name': 'Eventos', 'description': 'Calendario de festividades y suscripciones.'},
     {'name': 'Publicidad', 'description': 'Planes, solicitudes de negocios, verificación de requisitos, anuncios y directorio de servicios y artesanía.'},
     {'name': 'Recomendaciones', 'description': 'Planes de viaje propuestos por Willaq Uma y aceptados por el viajero.'},
-    {'name': 'Asistente', 'description': 'Willaq Uma: guía basado en el contenido de la plataforma.'},
+    {'name': 'Notificaciones', 'description': 'Avisos de la campana del usuario (por ejemplo, el vencimiento de su plan de negocio).'},
+    {'name': 'Asistente','description': 'Willaq Uma: guía basado en el contenido de la plataforma.'},
     {'name': 'Administración', 'description': 'Moderación, reportes, fotos, cuentas y bajas masivas. Requiere un correo de ADMIN_CORREOS.'},
 ]
 
@@ -95,7 +96,12 @@ ENDPOINTS = {
     'POST /api/v1/publicidad/admin/planes': ('Crear un plan de promoción', 'A'),
     'PUT /api/v1/publicidad/admin/planes/{pid}': ('Editar precio, moneda y duración de un plan, o activarlo/desactivarlo', 'A'),
     'PUT /api/v1/publicidad/admin/solicitudes/{sid}/requisitos': ('Marcar un requisito como cumplido', 'A'),
-    'POST /api/v1/publicidad/admin/solicitudes/{sid}/pago': ('Registrar el pago manual', 'A'),
+    'POST /api/v1/publicidad/mis-solicitudes/{sid}/cambio-plan': ('Pedir cambio de plan o renovación de mi negocio', 'S'),
+    'POST /api/v1/publicidad/admin/solicitudes/{sid}/pago': ('Registrar el pago manual (activa el plan o el cambio solicitado)', 'A'),
+    'POST /api/v1/publicidad/admin/vencimientos': ('Revisar ahora los planes vencidos y avisar a los dueños', 'A'),
+    'GET /api/v1/notificaciones': ('Mis avisos de la campana (más recientes primero)', 'S'),
+    'PUT /api/v1/notificaciones/leidas': ('Marcar todos mis avisos como leídos', 'S'),
+    'PUT /api/v1/notificaciones/{nid}/leida': ('Marcar un aviso como leído', 'S'),
     'POST /api/v1/publicidad/admin/solicitudes/{sid}/decision': ('Aprobar o rechazar un negocio', 'A'),
     'GET /api/v1/recomendaciones/viajes': ('Mis viajes aceptados', 'S'),
     'POST /api/v1/recomendaciones/viajes': ('Aceptar el plan de viaje de Willaq Uma', 'S'),

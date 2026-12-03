@@ -5,9 +5,10 @@ pago (manual mientras no exista pasarela) y recién entonces se publica como
 «Patrocinado». Pagar no garantiza aprobación (SDD).
 """
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 RUBROS = {
     'hospedaje': 'Hospedaje',
@@ -95,7 +96,7 @@ class Nivel:
             b.append('Habitaciones y aforo')
         if self.testimonios:
             b.append(f'Hasta {self.testimonios} experiencias de clientes')
-        b.append({0: 'Patrocinado en Inicio el primer mes', 1: 'Patrocinado en Inicio mientras dure el plan',
+        b.append({0: 'Aparece en el directorio de LlegueYa', 1: 'Patrocinado en Inicio mientras dure el plan',
                   2: 'Destacado arriba de todos en Inicio y Servicios'}[self.prioridad])
         b.append({0: 'Willaq Uma te menciona con tu dirección', 1: 'Willaq Uma te recomienda antes y comparte tu WhatsApp',
                   2: 'Willaq Uma te recomienda primero y con todo tu detalle'}[self.prioridad])
@@ -191,11 +192,100 @@ class Solicitud:
     habitaciones: Optional[int] = None
     capacidad: Optional[int] = None                  # aforo o personas
     testimonios: list = field(default_factory=list)  # [{autor, texto}] contados por el negocio y revisados por admin
-    nivel: str = 'basico'                            # nivel del plan al pedirlo (lo usa Willaq Uma)
+    nivel: str = 'basico'                            # nivel del plan vigente del negocio (lo usa Willaq Uma)
+    # Cambio de plan en curso (ver solicitar_cambio_plan): subida y renovación esperan el pago; bajada se aplica al fin.
+    plan_siguiente_id: Optional[str] = None
+    cambio_tipo: str = ''                            # '' | subida | renovacion | bajada
+    cambio_pago: str = ''                            # '' | no_requerido | pendiente | registrado
+    cambio_referencia: str = ''
+    cambio_id: str = ''                              # identifica ESTE pedido de cambio (para no confundir pagos)
+    aplica_desde: Optional[datetime] = None          # bajada: cuándo empieza el plan menor (fin del periodo pagado)
+    # Último plan de pago que terminó sin renovarse (para invitar a renovar; se borra al volver a pagar).
+    plan_vencido_id: Optional[str] = None
+    vencido_en: Optional[datetime] = None
 
     @property
     def requisitos_completos(self) -> bool:
         return bool(self.requisitos) and all(self.requisitos.values())
 
     def vigente(self, ahora: datetime) -> bool:
-        return self.estado == 'aprobada' and self.inicio is not None and self.inicio <= ahora < self.fin
+        """Aprobada y dentro de su periodo. El plan Básico no tiene fin (nunca vence)."""
+        return self.estado == 'aprobada' and self.inicio is not None and self.inicio <= ahora and (self.fin is None or ahora < self.fin)
+
+    def limpiar_cambio(self):
+        self.plan_siguiente_id, self.cambio_tipo, self.cambio_pago, self.cambio_referencia, self.aplica_desde = None, '', '', '', None
+        self.cambio_id = ''
+
+
+# --- Suscripción: vigencia, avisos y vencimiento (funciones puras; el reloj siempre llega de fuera) ------------------
+ZONA = ZoneInfo('America/Lima')
+HITOS_AVISO = (7, 3, 'hoy', 0)   # avisos al dueño: 7 y 3 días antes, el día que vence («hoy») y al vencer (0)
+MESES = ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+         'diciembre')
+
+
+def fecha_es(momento: datetime) -> str:
+    """«12 de enero de 2027» según la fecha de Lima."""
+    d = momento.astimezone(ZONA)
+    return f'{d.day} de {MESES[d.month - 1]} de {d.year}'
+
+
+def dias_restantes(fin: Optional[datetime], ahora: datetime) -> Optional[int]:
+    """Días de calendario (zona America/Lima) entre hoy y el día del fin; None si no vence; negativo si ya pasó."""
+    if fin is None:
+        return None
+    return (fin.astimezone(ZONA).date() - ahora.astimezone(ZONA).date()).days
+
+
+def hito_aviso(fin: Optional[datetime], ahora: datetime) -> Optional[int]:
+    """El aviso que toca ahora: el más urgente ya alcanzado (7, 3, 'hoy' = vence hoy y sigue vigente, 0 = ya venció), o None.
+    Al ser decreciente en el tiempo, usarlo como clave del aviso evita duplicados y, si un día no corrió el
+    proceso, no se pierde el de «venció»."""
+    if fin is None:
+        return None
+    if ahora >= fin:
+        return 0
+    d = dias_restantes(fin, ahora)
+    return 'hoy' if d == 0 else 3 if d <= 3 else 7 if d <= 7 else None
+
+
+def activar_periodo(s: Solicitud, plan: Plan, ahora: datetime, monto: Decimal, referencia: str):
+    """Pago confirmado de una subida o renovación: el plan queda vigente. Renovar el mismo nivel extiende desde el
+    fin actual si aún está vigente; subir empieza hoy."""
+    renueva = s.cambio_tipo == 'renovacion' and s.fin is not None and s.fin > ahora
+    base = s.fin if renueva else ahora
+    if not renueva:
+        s.inicio = ahora
+    s.fin = base + timedelta(days=plan.duracion_dias)
+    s.plan_id, s.nivel = plan.id, plan.nivel
+    s.pago, s.monto = ('registrado' if monto > 0 else 'no_requerido'), monto
+    if referencia:
+        s.referencia_pago = referencia
+    s.plan_vencido_id, s.vencido_en = None, None
+    s.limpiar_cambio()
+
+
+def aplicar_vencimiento(s: Solicitud, ahora: datetime, plan_de, plan_basico: Plan) -> list:
+    """Si el periodo pagado terminó, el negocio pasa al plan programado (si ya está pagado) o, si no, a Básico.
+    Los datos del negocio no se tocan: la presentación los oculta según el nivel vigente. Devuelve los eventos:
+    ('vencido' | 'cambiado', plan_anterior, plan_nuevo, fin_anterior)."""
+    eventos = []
+    while s.estado == 'aprobada' and s.fin is not None and ahora >= s.fin:
+        anterior, fin_ant = plan_de(s.plan_id), s.fin
+        siguiente = plan_de(s.plan_siguiente_id) if s.plan_siguiente_id else None
+        if s.cambio_tipo == 'bajada' and siguiente is not None and s.cambio_pago in ('no_requerido', 'registrado'):
+            s.plan_id, s.nivel, s.inicio = siguiente.id, siguiente.nivel, fin_ant
+            s.fin = None if siguiente.nivel == 'basico' else fin_ant + timedelta(days=siguiente.duracion_dias)
+            s.pago, s.monto = ('registrado' if siguiente.precio > 0 else 'no_requerido'), siguiente.precio
+            if s.cambio_referencia:
+                s.referencia_pago = s.cambio_referencia
+            s.limpiar_cambio()
+            eventos.append(('cambiado', anterior, siguiente, fin_ant))
+            continue
+        if s.cambio_tipo == 'bajada':
+            s.limpiar_cambio()          # bajada a un plan de pago que no se pagó: se cae a Básico
+        s.plan_id, s.nivel, s.inicio, s.fin = plan_basico.id, 'basico', fin_ant, None
+        s.pago, s.monto = 'no_requerido', plan_basico.precio
+        s.plan_vencido_id, s.vencido_en = anterior.id, fin_ant
+        eventos.append(('vencido', anterior, plan_basico, fin_ant))
+    return eventos

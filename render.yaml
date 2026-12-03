@@ -18,6 +18,9 @@ services:
       # Secreto compartido con el Worker (wrangler secret put BORDE_CLAVE). Mismo valor en ambos.
       - key: BORDE_CLAVE
         sync: false
+      # Clave de la tarea diaria de vencimientos (GitHub Actions). Mismo valor que el secreto TAREAS_CLAVE del entorno produccion.
+      - key: TAREAS_CLAVE
+        sync: false
       - key: SUPABASE_PROJECT_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY

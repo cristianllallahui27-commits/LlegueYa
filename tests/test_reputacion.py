@@ -67,7 +67,7 @@ def test_anuncios_ordenados_por_nivel_de_plan():
         pub.decidir(s.id, True)
     anuncios = pub.anuncios()
     assert [(a.negocio, pub.nivel(a)) for a in anuncios] == [
-        ('Negocio 2', 'premium'), ('Negocio 1', 'plus'), ('Negocio 0', 'basico')]
+        ('Negocio 2', 'premium'), ('Negocio 1', 'plus')]   # el Básico no es patrocinio
 
 
 # ------------------------------------------------------------------ Willaq Uma: solo negocios de la plataforma

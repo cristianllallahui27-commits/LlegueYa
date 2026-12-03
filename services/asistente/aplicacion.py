@@ -49,6 +49,9 @@ RUBROS_POR_TEMA = {
     'hospedaje': ('hospedaje',),
 }
 NOMBRE_TEMA = {'comida': 'restaurantes', 'paquete': 'paquetes o agencias', 'hospedaje': 'hospedajes'}
+# Fotos y videos que cada nivel muestra (igual que NIVELES de Publicidad; un test comprueba que coinciden).
+TOPE_FOTOS = {'basico': 2, 'plus': 4, 'premium': 10}
+TOPE_VIDEOS = {'basico': 0, 'plus': 1, 'premium': 3}
 # Los negocios con plan superior se recomiendan primero y con más detalle (siempre solo lo publicado en LlegueYa).
 PRIORIDAD_PLAN = {'premium': 2, 'plus': 1, 'basico': 0}
 
@@ -278,7 +281,9 @@ class WillaqUma:
         if nivel in ('plus', 'premium'):
             if getattr(n, 'whatsapp', ''):
                 linea += f' WhatsApp: +{n.whatsapp}.'
-            fotos, videos = len(getattr(n, 'fotos', [])), len(getattr(n, 'videos', []))
+            # Solo lo que el nivel vigente deja ver (el negocio puede tener guardadas más fotos de un plan anterior).
+            fotos = min(len(getattr(n, 'fotos', [])), TOPE_FOTOS[nivel])
+            videos = min(len(getattr(n, 'videos', [])), TOPE_VIDEOS[nivel])
             if fotos or videos:
                 linea += ' En su ficha hay ' + ' y '.join(
                     x for x in (f'{fotos} fotos' if fotos else '', f'{videos} video' + ('s' if videos > 1 else '') if videos else '') if x) + '.'

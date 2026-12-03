@@ -96,10 +96,10 @@ def test_gratuidad_inicial_una_vez_y_verificacion_completa(pub):
     with pytest.raises(ReglaPublicidad):
         pub.registrar_pago(s.id, 'X')                  # plan gratuito
     aprobada = pub.decidir(s.id, True)
-    assert aprobada.estado == 'aprobada' and aprobada.fin - aprobada.inicio == timedelta(days=30)
-    assert [a.negocio for a in pub.anuncios()] == ['Hostal Wari']
-    pub.t[0] += timedelta(days=31)
-    assert pub.anuncios() == []                        # vencida
+    assert aprobada.estado == 'aprobada' and aprobada.fin is None      # el plan Básico no vence nunca
+    assert pub.anuncios() == []                                         # el Básico no sale como «Patrocinado»
+    pub.t[0] += timedelta(days=400)
+    assert [a.negocio for a in pub.directorio()] == ['Hostal Wari']     # sigue vigente en el directorio
     with pytest.raises(ReglaPublicidad):
         pub.marcar_requisito(s.id, 'RUC activo', False)   # ya resuelta
 
@@ -115,7 +115,7 @@ def test_plan_de_pago_requiere_pago_registrado_y_destacados_primero(pub):
             pub.marcar_requisito(s.id, r, True)
         with pytest.raises(ReglaPublicidad):
             pub.decidir(s.id, True)                    # falta pago
-        pub.registrar_pago(s.id, 'YAPE-0001')
+        pub.registrar_pago(s.id, f'YAPE-{s.negocio}')
         pub.decidir(s.id, True)
     assert [x.negocio for x in pub.anuncios()] == ['Agencia Wari', 'Transportes Pampa']
     c = pub.solicitar('u4', 'Jo', 'Feria', 'artesania', 'Retablos', 'tel', normal.id, **ubic(3))

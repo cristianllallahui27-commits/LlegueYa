@@ -318,3 +318,8 @@ export function entradaDelDia(evento, iso) {
   const entrada = (evento.programa || []).find(p => p.dia === iso);
   return entrada ? { numero: diasEntre(evento.inicio, iso).length, ...entrada } : null;
 }
+
+// Fecha larga en hora de Lima («3 de diciembre de 2027»), la misma que usa el servidor para los vencimientos.
+export function fechaLima(iso) {
+  return new Date(iso).toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'long', year: 'numeric' });
+}

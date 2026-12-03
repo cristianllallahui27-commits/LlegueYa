@@ -2279,6 +2279,53 @@
           }
         },
         {
+          "name": "Pedir cambio de plan o renovación de mi negocio",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/mis-solicitudes/:sid/cambio-plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "mis-solicitudes",
+                ":sid",
+                "cambio-plan"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "sid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": \"texto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Todas las solicitudes de negocios",
           "request": {
             "method": "GET",
@@ -2444,7 +2491,7 @@
           }
         },
         {
-          "name": "Registrar el pago manual",
+          "name": "Registrar el pago manual (activa el plan o el cambio solicitado)",
           "request": {
             "method": "POST",
             "header": [
@@ -2482,13 +2529,41 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"referencia\": \"texto\"\n}",
+              "raw": "{\n  \"referencia\": \"texto\",\n  \"monto\": \"texto\",\n  \"moneda\": \"texto\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          }
+        },
+        {
+          "name": "Revisar ahora los planes vencidos y avisar a los dueños",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/admin/vencimientos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "admin",
+                "vencimientos"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin)."
           }
         },
         {
@@ -2632,6 +2707,98 @@
               "variable": [
                 {
                   "key": "vid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notificaciones",
+      "item": [
+        {
+          "name": "Mis avisos de la campana (más recientes primero)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notificaciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones"
+              ],
+              "query": [
+                {
+                  "key": "limite",
+                  "value": "",
+                  "disabled": true
+                }
+              ],
+              "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Marcar todos mis avisos como leídos",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notificaciones/leidas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "leidas"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Marcar un aviso como leído",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notificaciones/:nid/leida",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                ":nid",
+                "leida"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "nid",
                   "value": "id"
                 }
               ]

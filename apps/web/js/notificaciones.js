@@ -1,4 +1,5 @@
-// Campanita de notificaciones: avisos de los eventos que la persona pidió seguir con «Avísame».
+// Campanita de notificaciones: avisos del servidor (p. ej. vencimiento del plan de un negocio) y de los eventos
+// que la persona pidió seguir con «Avísame».
 // Panel que se abre y se cierra como en las apps modernas: ventana junto a la campana en escritorio,
 // hoja desde abajo en móvil; se cierra con Esc, tocando fuera o con la «x».
 import { api } from './api.js';
@@ -22,13 +23,21 @@ function aviso(e) {
   return { id: `ev:${e.id}:${e.inicio}`, titulo: e.titulo, detalle: `${cuando} · ${rangoFechas(e.inicio, e.fin)}`, urgente: d >= 0 && d <= 7, d, href: '#/calendario' };
 }
 
+// Aviso creado por el servidor: se marca leído allí (no en este navegador).
+function avisoServidor(n) {
+  return { id: `sv:${n.id}`, servidor: n.id, leida: n.leida, titulo: n.titulo, detalle: n.texto, urgente: !n.leida, d: -1000, href: n.enlace || '#/inicio' };
+}
+
 export async function cargarAvisos() {
   if (!estado.usuario) return [];
-  try {
-    const { items } = await api.eventos();
-    return items.filter(e => e.suscrito && e.estado !== 'cancelado').map(aviso).filter(a => a.d >= -1).sort((a, b) => a.d - b.d);
-  } catch { return []; }
+  const [propios, eventos] = await Promise.all([
+    api.notificaciones().then(r => r.items.map(avisoServidor)).catch(() => []),
+    api.eventos().then(({ items }) => items.filter(e => e.suscrito && e.estado !== 'cancelado').map(aviso).filter(a => a.d >= -1).sort((a, b) => a.d - b.d)).catch(() => []),
+  ]);
+  return [...propios, ...eventos];
 }
+
+const esLeida = (a, l) => (a.servidor ? a.leida : l.has(a.id));
 
 export function montarCampanita() {
   const botones = [...document.querySelectorAll('[data-campana]')];
@@ -42,7 +51,7 @@ export function montarCampanita() {
   document.body.append(velo, panel);
   let avisos = [], abierto = false, origen = null;
 
-  const pendientes = () => { const l = leidas(); return avisos.filter(a => !l.has(a.id)).length; };
+  const pendientes = () => { const l = leidas(); return avisos.filter(a => !esLeida(a, l)).length; };
   const pintarInsignia = () => {
     const n = pendientes();
     botones.forEach(b => {
@@ -69,9 +78,15 @@ export function montarCampanita() {
       return;
     }
     vaciar(lista, avisos.map(a => el('li', {},
-      el('a', { class: `notif-item${l.has(a.id) ? '' : ' nueva'}${a.urgente ? ' urgente' : ''}`, href: a.href, onclick: () => { l.add(a.id); guardarLeidas(l); pintarInsignia(); cerrarPanel(); } },
+      el('a', { class: `notif-item${esLeida(a, l) ? '' : ' nueva'}${a.urgente ? ' urgente' : ''}`, href: a.href, onclick: () => { leer(a); cerrarPanel(); } },
         el('span', { class: 'notif-punto', 'aria-hidden': 'true' }),
         el('span', { class: 'notif-texto' }, el('strong', {}, a.titulo), el('span', {}, a.detalle))))));
+  };
+  // Marca un aviso como leído: los del servidor, en el servidor; los de eventos, en este navegador.
+  const leer = a => {
+    if (a.servidor) { a.leida = true; api.marcarAvisoLeido(a.servidor).catch(() => { a.leida = false; pintarInsignia(); }); }
+    else { const l = leidas(); l.add(a.id); guardarLeidas(l); }
+    pintarInsignia();
   };
   const refrescar = async () => { avisos = await cargarAvisos(); pintarInsignia(); if (abierto) pintarLista(); };
 
@@ -97,7 +112,15 @@ export function montarCampanita() {
   cerrar.addEventListener('click', cerrarPanel);
   velo.addEventListener('click', cerrarPanel);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && abierto) cerrarPanel(); });
-  marcar.addEventListener('click', () => { const l = leidas(); avisos.forEach(a => l.add(a.id)); guardarLeidas(l); pintarInsignia(); pintarLista(); avisar('Todo marcado como leído'); });
+  marcar.addEventListener('click', async () => {
+    const l = leidas();
+    avisos.filter(a => !a.servidor).forEach(a => l.add(a.id));
+    guardarLeidas(l);
+    if (avisos.some(a => a.servidor && !a.leida)) {
+      try { await api.marcarAvisosLeidos(); avisos.filter(a => a.servidor).forEach(a => { a.leida = true; }); } catch (e) { avisar(e.message); }
+    }
+    pintarInsignia(); pintarLista(); avisar('Todo marcado como leído');
+  });
   window.addEventListener('hashchange', cerrarPanel);
   document.addEventListener('ly:avisos', refrescar);
   return refrescar;

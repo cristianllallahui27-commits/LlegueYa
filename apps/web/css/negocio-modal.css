@@ -24,3 +24,12 @@ body.modal-abierto { overflow: hidden; }
   .negocio-modal-cuerpo { padding: 4px 14px 24px; }
   .negocio-acciones .boton { flex: 1 1 140px; }
 }
+
+/* Aviso de plan por vencer o vencido en «Mi negocio» y Administración */
+.aviso-plan { margin: .4rem 0; padding: .55rem .75rem; border-radius: 10px; background: #fbf0d4; color: #6b4f05; font-size: .9rem; }
+.aviso-plan .ico { vertical-align: -2px; }
+
+/* Ventana «Cambiar de plan»: el plan vigente se marca y el Básico no se «renueva» */
+.plan-tarjeta.plan-actual { border-color: var(--verde); box-shadow: 0 0 0 3px var(--verde-suave); }
+.plan-tarjeta.plan-bloqueada { opacity: .75; cursor: default; }
+.plan-tarjeta.plan-bloqueada:hover { transform: none; box-shadow: none; }

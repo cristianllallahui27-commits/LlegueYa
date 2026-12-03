@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { carruselNegocio } from '../componentes.js';
 import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
-import { limpiarOfertas, precioPlan, precioSoles, rucValido } from '../util.js';
+import { fechaLima, limpiarOfertas, precioPlan, precioSoles, rucValido } from '../util.js';
 import { MENSAJE_PREPARANDO, prepararParaSubir } from '../imagen.js';
 import { selectorUbicacion } from './mapa.js';
 
@@ -15,26 +15,34 @@ const SERVICIOS = ['Wifi', 'Desayuno incluido', 'Agua caliente', 'Baño privado'
 const nivelDe = (niveles, plan) => niveles.find(n => n.id === plan.nivel) || niveles[0];
 
 // ---------------------------------------------------------------- Comparación de planes
-function tarjetaPlan(plan, nivel, alElegir) {
-  const tarjeta = el('div', { class: `plan-tarjeta plan-${nivel.id}`, role: 'button', tabindex: '0', 'aria-haspopup': 'dialog',
-    'aria-label': `Elegir el plan ${plan.nombre}` },
-    nivel.id === 'premium' ? el('span', { class: 'plan-cinta' }, 'Vitrina completa') : null,
+// `opciones.actual` (el plan vigente del negocio) activa el modo «cambiar de plan»: marca el actual, no ofrece «renovar» el
+// Básico y no repite la nota de gratuidad del registro.
+function tarjetaPlan(plan, nivel, alElegir, opciones = {}) {
+  const { actual } = opciones;
+  const esActual = !!actual && actual.id === plan.id;
+  const bloqueada = !!actual && actual.nivel === 'basico' && plan.nivel === 'basico';
+  const tarjeta = el('div', { class: `plan-tarjeta plan-${nivel.id}${esActual ? ' plan-actual' : ''}${bloqueada ? ' plan-bloqueada' : ''}`,
+    role: 'button', tabindex: bloqueada ? '-1' : '0', 'aria-haspopup': 'dialog', 'aria-disabled': bloqueada ? 'true' : null,
+    'aria-label': bloqueada ? `Plan ${plan.nombre}, es tu plan actual` : `Elegir el plan ${plan.nombre}` },
+    esActual ? el('span', { class: 'plan-cinta' }, 'Tu plan actual') : null,
+    nivel.id === 'premium' && !esActual ? el('span', { class: 'plan-cinta' }, 'Vitrina completa') : null,
     el('span', { class: 'plan-nombre' }, plan.nombre),
     el('span', { class: 'plan-precio' }, precioPlan(plan)),
     el('span', { class: 'plan-lema' }, nivel.lema),
     el('ul', { class: 'plan-beneficios' }, nivel.beneficios.map(b => el('li', {}, icono('check', 'ico ico-mini'), b))),
-    plan.gratuidad_inicial ? el('span', { class: 'nota' }, 'Una vez por cuenta.') : null,
-    el('span', { class: 'plan-elegir', 'aria-hidden': 'true' }, 'Elegir'));
+    plan.gratuidad_inicial && !actual ? el('span', { class: 'nota' }, 'Una vez por cuenta.') : null,
+    el('span', { class: 'plan-elegir', 'aria-hidden': 'true' }, bloqueada ? 'Plan actual' : esActual ? 'Renovar' : 'Elegir'));
+  if (bloqueada) return tarjeta;
   tarjeta.addEventListener('click', () => alElegir(plan));
   tarjeta.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alElegir(plan); } });
   return tarjeta;
 }
 
-export function comparacionPlanes(planes, niveles, alElegir) {
+export function comparacionPlanes(planes, niveles, alElegir, opciones = {}) {
   const orden = { basico: 0, plus: 1, premium: 2 };
   const lista = [...planes].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
   return el('div', { class: 'planes-negocio', role: 'group', 'aria-label': 'Planes para tu negocio' },
-    lista.map(p => tarjetaPlan(p, nivelDe(niveles, p), alElegir)));
+    lista.map(p => tarjetaPlan(p, nivelDe(niveles, p), alElegir, opciones)));
 }
 
 // ---------------------------------------------------------------- Editores de filas
@@ -306,6 +314,55 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
     el('h3', { class: 'titulo-bloque' }, 'Registrar o promocionar mi negocio'),
     el('p', { class: 'nota' }, 'Elige un plan y completa los datos de tu negocio en una ventana. LlegueYa verifica cada negocio antes de mostrarlo.'),
     comparacionPlanes(planes, niveles, plan => abrirVentana(rubros, planes, niveles, plan, alEnviar)));
+}
+
+// ---------------------------------------------------------------- Suscripción del negocio
+// Plan vigente, vencimiento y cambio en curso. Lo comparten «Mi negocio» y Administración.
+export function resumenSuscripcion(s) {
+  const x = s.suscripcion;
+  if (!x || s.estado !== 'aprobada') return null;
+  const filas = [];
+  if (x.sin_vencimiento) filas.push(el('p', { class: 'nota' }, `Plan ${x.plan.nombre} · Básico, sin vencimiento`));
+  else {
+    const d = x.dias_restantes;
+    const cuando = d <= 0 ? 'vence hoy' : d === 1 ? 'vence mañana' : `faltan ${d} días`;
+    filas.push(el('p', { class: 'nota' }, `Plan ${x.plan.nombre} · Vence el ${fechaLima(x.fin)} (${cuando})`));
+    if (x.por_vencer) filas.push(el('p', { class: 'aviso-plan', role: 'status' }, icono('campana', 'ico ico-mini'),
+      ` Tu plan ${x.plan.nombre} vence pronto. Si vence, tu negocio pasará al plan Básico: renueva para no perder fotos, horario, carta ni WhatsApp.`));
+  }
+  if (x.vencio) filas.push(el('p', { class: 'aviso-plan', role: 'status' },
+    `Tu plan ${x.vencio.plan} venció el ${fechaLima(x.vencio.en)} y tu negocio pasó al plan Básico. Tus datos siguen guardados: renueva para recuperarlos.`));
+  const c = x.cambio;
+  if (c) {
+    if (c.tipo === 'bajada') filas.push(el('p', { class: 'nota' }, `Pasará a ${c.plan.nombre} el ${fechaLima(c.aplica_desde)}`,
+      c.pago === 'pendiente' ? `. Falta pagar ${precioPlan(c.plan).split(' / ')[0]} antes de esa fecha.` : '.'));
+    else filas.push(el('p', { class: 'nota' }, `${c.tipo === 'renovacion' ? 'Renovación' : 'Cambio'} a ${c.plan.nombre} pedido: pago pendiente de ${precioPlan(c.plan).split(' / ')[0]}. Se activa cuando LlegueYa registre tu pago.`));
+  }
+  return filas;
+}
+
+// Ventana para cambiar de plan (o renovar): reutiliza la comparación de planes y el estilo de la ventana del formulario.
+export function ventanaCambioPlan(s, planes, niveles, alTerminar) {
+  const elegir = async plan => {
+    const actual = s.suscripcion.plan;
+    const rango = { basico: 0, plus: 1, premium: 2 };
+    const dif = rango[plan.nivel] - rango[actual.nivel];
+    const mensaje = dif === 0 ? `Pedirás renovar el plan ${plan.nombre}. Se extiende cuando LlegueYa registre tu pago.`
+      : dif < 0 ? `Pasarás al plan ${plan.nombre} cuando termine el periodo que ya pagaste${plan.nivel === 'basico' ? '.' : `; antes deberás pagar ${precioPlan(plan).split(' / ')[0]}.`}`
+        : `Pedirás el plan ${plan.nombre} (${precioPlan(plan)}). Se activa cuando LlegueYa registre tu pago.`;
+    if (!(await confirmar({ titulo: 'Cambiar de plan', mensaje, aceptar: 'Pedir el cambio' }))) return;
+    try { await api.cambioPlan(s.id, plan.id); d.close(); avisar('Cambio de plan registrado'); alTerminar(); } catch (e) { avisar(e.message); }
+  };
+  const d = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'cambio-titulo' },
+    el('header', { class: 'negocio-modal-cab' }, el('h2', { id: 'cambio-titulo' }, 'Cambiar de plan'),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Cerrar', onclick: () => d.close() }, icono('cerrar'))),
+    el('div', { class: 'negocio-modal-cuerpo' },
+      el('p', { class: 'nota' }, `Tu negocio «${s.negocio}» tiene el plan ${s.suscripcion.plan.nombre}. Subir de plan se activa al registrarse el pago; bajar se aplica al terminar el periodo que ya pagaste. Tus datos no se borran.`),
+      comparacionPlanes(planes, niveles, elegir, { actual: s.suscripcion.plan })));
+  d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); d.remove(); });
+  document.body.append(d);
+  document.body.classList.add('modal-abierto');
+  d.showModal();
 }
 
 // ---------------------------------------------------------------- Ficha pública (Servicios)

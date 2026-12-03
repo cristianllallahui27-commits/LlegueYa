@@ -5,7 +5,7 @@ import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
 import { precioPlan } from '../util.js';
-import { formularioNegocio, galeria } from './negocio.js';
+import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
 import { cambiarSonido, sonar, sonidoActivo } from '../sonido.js';
 import { abrirGuia } from '../guia.js';
 import { borrarIntereses, tieneIntereses } from '../preferencias.js';
@@ -29,7 +29,7 @@ function miViaje(viajes, recargar) {
 }
 
 function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
-  const estados = { pendiente: 'En verificación', aprobada: 'Aprobada · patrocinado', rechazada: 'Rechazada' };
+  const estados = { pendiente: 'En verificación', aprobada: 'Aprobada', rechazada: 'Rechazada' };
   return [
     solicitudes.map(s => el('article', { class: 'tarjeta admin-fila' },
       el('div', { class: 'admin-cabecera' }, icono('tienda'), el('div', { class: 'crece' }, el('strong', {}, s.negocio), el('span', {}, s.rubro_nombre)),
@@ -38,7 +38,9 @@ function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
       el('p', { class: 'nota' }, `Plan ${s.plan.nombre} · ${precioPlan(s.plan)}`,
         s.pago === 'pendiente' ? ' · Pago pendiente: te contactaremos para coordinarlo.' : ''),
       s.motivo ? el('p', { class: 'nota' }, `Motivo: ${s.motivo}`) : null,
-      s.fin ? el('p', { class: 'nota' }, `Patrocinado hasta el ${new Date(s.fin).toLocaleDateString('es-PE')}`) : null)),
+      resumenSuscripcion(s),
+      s.estado === 'aprobada' ? el('div', { class: 'post-pie' }, el('button', { class: 'boton boton-borde', type: 'button',
+        onclick: () => ventanaCambioPlan(s, planes.filter(p => p.activo !== false), niveles, recargar) }, icono('estrella'), 'Cambiar de plan')) : null)),
     formularioNegocio(rubros, planes, niveles, recargar),
   ];
 }

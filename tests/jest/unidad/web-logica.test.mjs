@@ -305,3 +305,11 @@ test('Programa por día: el texto no se pierde al pasar por fechas intermedias o
   assert.equal(esTituloAutomatico('Día 3', 3), true);
   assert.equal(esTituloAutomatico('Procesión', 3), false);
 });
+
+import { fechaLima } from '../../../apps/web/js/util.js';
+
+test('fechaLima muestra la fecha en hora de Lima, no la del navegador', () => {
+  // 03:00 UTC del 31 de diciembre es todavía el 30 en Lima (UTC-5).
+  assert.match(fechaLima('2026-12-31T03:00:00+00:00'), /^30 de diciembre de 2026$/);
+  assert.match(fechaLima('2027-12-03T21:11:50Z'), /^3 de diciembre de 2027$/);
+});

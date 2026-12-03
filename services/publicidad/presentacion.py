@@ -52,10 +52,25 @@ def solicitud_json(s, pub, admin=False):
             'inicio': s.inicio.isoformat() if s.inicio else None, 'fin': s.fin.isoformat() if s.fin else None,
             'fotos': s.fotos, 'videos': s.videos, 'whatsapp': s.whatsapp, 'horario': s.horario,
             'carta': [oferta_json(o) for o in s.carta], 'servicios': s.servicios, 'habitaciones': s.habitaciones,
-            'capacidad': s.capacidad, 'testimonios': s.testimonios, 'nivel': pub.nivel(s)}
+            'capacidad': s.capacidad, 'testimonios': s.testimonios, 'nivel': pub.nivel(s),
+            'suscripcion': suscripcion_json(pub.suscripcion(s))}
     if admin:
         data.update({'solicitante': s.solicitante, 'usuario_id': s.usuario_id, 'referencia_pago': s.referencia_pago})
     return data
+
+
+def suscripcion_json(x):
+    """Plan vigente del negocio, su vencimiento (el Básico no vence) y el cambio de plan en curso."""
+    cambio = x['cambio']
+    return {'plan': plan_json(x['plan']), 'nivel': x['nivel'], 'sin_vencimiento': x['sin_vencimiento'],
+            'fin': x['fin'].isoformat() if x['fin'] else None, 'dias_restantes': x['dias_restantes'], 'por_vencer': x['por_vencer'],
+            'cambio': {'tipo': cambio['tipo'], 'plan': plan_json(cambio['plan']), 'pago': cambio['pago'],
+                       'aplica_desde': cambio['aplica_desde'].isoformat() if cambio['aplica_desde'] else None} if cambio else None,
+            'vencio': {'plan': x['vencio']['plan'].nombre, 'en': x['vencio']['en'].isoformat()} if x['vencio'] else None}
+
+
+def recortar(texto, maximo):
+    return texto if len(texto) <= maximo else texto[:maximo - 1].rstrip() + '…'
 
 
 def oferta_json(o):
@@ -68,9 +83,9 @@ def negocio_json(s, pub, con_sesion):
     nivel = NIVELES[pub.nivel(s)]
     contacto = con_sesion and nivel.contacto
     return {'id': s.id, 'negocio': s.negocio, 'rubro': s.rubro, 'rubro_nombre': RUBROS[s.rubro],
-            'descripcion': s.descripcion, 'ruc': ruc_publico(s.ruc), 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon,
+            'descripcion': recortar(s.descripcion, nivel.descripcion), 'ruc': ruc_publico(s.ruc), 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon,
             'ofertas': [oferta_json(o) for o in s.ofertas[:nivel.ofertas]], 'lugar_slug': s.lugar_slug,
-            'patrocinado': s.vigente(pub.reloj()), 'verificado': True, 'nivel': nivel.id, 'nivel_nombre': nivel.nombre,
+            'patrocinado': pub.patrocinado(s), 'verificado': True, 'nivel': nivel.id, 'nivel_nombre': nivel.nombre,
             'contacto': s.contacto if contacto and nivel.completo else None,
             'enlace': s.enlace if contacto and nivel.completo else None,
             'requiere_sesion': nivel.contacto and not con_sesion, **extras_json(s, nivel, contacto)}
@@ -79,13 +94,13 @@ def negocio_json(s, pub, con_sesion):
 def anuncio_json(s, pub):
     nivel = pub.nivel(s)
     n = NIVELES[nivel]
-    data = {'id': s.id, 'negocio': s.negocio, 'rubro': RUBROS[s.rubro], 'descripcion': s.descripcion,
+    data = {'id': s.id, 'negocio': s.negocio, 'rubro': RUBROS[s.rubro], 'descripcion': recortar(s.descripcion, n.descripcion),
             'contacto': s.contacto if n.completo else None, 'enlace': s.enlace if n.completo else None,
             'whatsapp': s.whatsapp if n.contacto else None, 'lugar_slug': s.lugar_slug,
             'foto': s.fotos[0] if s.fotos else None,
             'destacado': nivel == 'premium', 'nivel': nivel, 'verificado': True}
     if nivel != 'basico':   # más detalle cuanto mayor es el plan
-        data.update({'direccion': s.direccion, 'ofertas': [oferta_json(o) for o in s.ofertas]})
+        data.update({'direccion': s.direccion, 'ofertas': [oferta_json(o) for o in s.ofertas[:n.ofertas]]})
     if nivel == 'premium':
         data.update({'lat': s.lat, 'lon': s.lon})
     return data
@@ -141,6 +156,12 @@ class RequisitoEntrada(BaseModel):
 
 class PagoEntrada(BaseModel):
     referencia: str = Field(max_length=100)
+    monto: Optional[str] = Field(default=None, max_length=12)
+    moneda: Optional[str] = Field(default=None, max_length=3)
+
+
+class CambioPlanEntrada(BaseModel):
+    plan_id: str = Field(max_length=40)
 
 
 class DecisionEntrada(BaseModel):
@@ -224,6 +245,16 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
             return JSONResponse(SESION, status_code=401)
         return {'items': [solicitud_json(s, pub) for s in pub.mis_solicitudes(u.id)]}
 
+    @router.post('/mis-solicitudes/{sid}/cambio-plan')
+    async def cambio_plan(sid: str, request: Request, e: CambioPlanEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return solicitud_json(pub.solicitar_cambio_plan(u.id, sid[:40], e.plan_id[:40]), pub)
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
     # --- administración --------------------------------------------------
     @router.get('/admin/solicitudes')
     async def todas(request: Request, estado: Optional[str] = None):
@@ -269,9 +300,16 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return solicitud_json(pub.registrar_pago(sid[:40], e.referencia), pub, admin=True)
+            return solicitud_json(pub.activar_pago(sid[:40], e.referencia, e.monto, e.moneda), pub, admin=True)
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
+
+    @router.post('/admin/vencimientos')
+    async def vencimientos(request: Request):
+        _, r = await admin(request)
+        if r:
+            return r
+        return await run_in_threadpool(pub.procesar_vencimientos)
 
     @router.post('/admin/solicitudes/{sid}/decision')
     async def decision(sid: str, request: Request, e: DecisionEntrada):

@@ -1,0 +1,55 @@
+# Tarea diaria de LlegueYa: revisa los planes de negocio vencidos (pasan a Básico) y avisa a los dueños
+# 7 y 3 días antes y el día que vence. Llama al backend a través del Worker de Cloudflare.
+# Requiere el secreto TAREAS_CLAVE en GitHub (Settings > Environments > produccion), con el MISMO valor que
+# la variable TAREAS_CLAVE de Render. Ver docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md
+name: Tareas diarias
+
+on:
+  schedule:
+    - cron: '0 11 * * *'   # 11:00 UTC = 6:00 hora de Lima
+  workflow_dispatch:       # «Run workflow» para probarla a mano
+
+permissions: {}
+
+concurrency:
+  group: tareas-diarias
+  cancel-in-progress: false
+
+jobs:
+  vencimientos:
+    name: Revisar vencimientos de planes
+    runs-on: ubuntu-latest
+    environment: produccion
+    timeout-minutes: 8
+    env:
+      TAREAS_CLAVE: ${{ secrets.TAREAS_CLAVE }}
+      URL_TAREA: https://llegueya-borde.llegueya-borde.workers.dev/api/v1/tareas/vencimientos
+    steps:
+      - name: Llamar a la tarea de vencimientos
+        shell: bash
+        run: |
+          if [ -z "$TAREAS_CLAVE" ]; then
+            echo "::error::Falta el secreto TAREAS_CLAVE en el entorno produccion de GitHub (Settings > Environments > produccion). Debe ser el mismo valor que TAREAS_CLAVE en Render."
+            exit 1
+          fi
+          for intento in 1 2; do
+            # La clave viaja por stdin (-H @-) para no aparecer en la lista de procesos; nunca se imprime.
+            codigo=$(printf 'X-LlegueYa-Tareas: %s\n' "$TAREAS_CLAVE" | curl -sS -o respuesta.json -w '%{http_code}' \
+              --max-time 90 -X POST -H @- "$URL_TAREA" || true)
+            # Si curl no conecta o se acaba el tiempo ya imprime 000; `|| true` evita duplicarlo («000000»), que impedía el reintento.
+            codigo=${codigo:-000}
+            echo "Intento $intento: HTTP $codigo"
+            case "$codigo" in
+              200)
+                echo "Resultado (solo conteos):"; cat respuesta.json; echo
+                exit 0 ;;
+              401|403)
+                echo "::error::El servidor rechazó la clave (HTTP $codigo). Revisa que TAREAS_CLAVE sea igual en GitHub (produccion) y en Render."
+                exit 1 ;;
+              000|502|503|504)
+                # Render free tarda ~1 minuto en despertar: se espera y se reintenta una vez.
+                if [ "$intento" = 1 ]; then echo "El servidor no respondió (¿despertando?). Reintento en 45 s."; sleep 45; continue; fi ;;
+            esac
+            echo "::error::La tarea falló (HTTP $codigo). Si es 503, puede faltar TAREAS_CLAVE en Render o el servidor no está disponible."
+            exit 1
+          done
