@@ -6,6 +6,7 @@ import { confirmar, pedirTexto } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
 import { TIPOS, hrefSeguro, precioPlan, precioSoles, rangoFechas, tiempoRelativo } from '../util.js';
+import { MENSAJE_PREPARANDO, prepararParaSubir } from '../imagen.js';
 import { extrasNegocio } from './negocio.js';
 import { selectorUbicacion } from './mapa.js';
 
@@ -55,7 +56,7 @@ function filaFoto(f = {}, n) {
   const id = `foto-${++fotoSec}`;
   const url = el('input', { id: `${id}-url`, name: 'foto_url', type: 'text', placeholder: 'https://…', value: f.url || '' });
   const estadoSubida = el('p', { class: 'nota foto-estado', role: 'status' });
-  const archivo = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, 'aria-label': `Elegir foto ${n} de tu computadora` });
+  const archivo = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif', hidden: true, 'aria-label': `Elegir foto ${n} de tu computadora` });
   const previa = el('img', { class: 'foto-tarjeta-img', alt: `Foto ${n}`, hidden: !f.url || null, src: f.url || '' });
   const vacia = el('div', { class: 'foto-tarjeta-vacia', hidden: Boolean(f.url) || null }, icono('foto'), el('span', {}, 'Sin foto'));
   const subir = el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => archivo.click() }, icono('subir'), f.url ? 'Cambiar foto' : 'Subir foto');
@@ -63,12 +64,20 @@ function filaFoto(f = {}, n) {
   archivo.addEventListener('change', async () => {
     const elegido = archivo.files[0];
     if (!elegido) return;
-    estadoSubida.textContent = 'Subiendo…';
+    estadoSubida.textContent = MENSAJE_PREPARANDO;
     try {
-      const r = await api.admin.subirFotoLugar(elegido);
+      const lista = await prepararParaSubir(elegido);
+      estadoSubida.textContent = 'Subiendo…';
+      const r = await api.admin.subirFotoLugar(lista);
       url.value = r.url; mostrar(r.url);
       estadoSubida.textContent = 'Foto subida. Pulsa «Guardar cambios» al final para que quede guardada.';
     } catch (e) { estadoSubida.textContent = e.message; }
+    finally { archivo.value = ''; }
+  });
+  previa.addEventListener('error', () => {
+    if (!previa.getAttribute('src')) return;
+    mostrar('');
+    estadoSubida.textContent = 'La foto ya no existe, vuelve a subirla.';
   });
   url.addEventListener('change', () => mostrar(url.value.trim()));
   const campo = (sufijo, etiqueta, ayuda, input) => el('div', { class: 'foto-campo' },
@@ -183,12 +192,24 @@ function formularioEvento(ev, lugares, alTerminar) {
   const url = el('input', { id: 'ev-foto', name: 'foto_url', type: 'text', placeholder: 'Sube una foto pequeña o pega un enlace https://…', value: e.foto_url || '' });
   const previa = el('img', { class: 'foto-previa', alt: 'Vista previa', width: 96, height: 72, hidden: !e.foto_url || null, src: e.foto_url || '' });
   const estadoSubida = el('span', { class: 'nota', role: 'status' });
-  const archivo = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, 'aria-label': 'Elegir foto del evento' });
+  const archivo = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif', hidden: true, 'aria-label': 'Elegir foto del evento' });
   archivo.addEventListener('change', async () => {
-    if (!archivo.files[0]) return;
-    estadoSubida.textContent = 'Subiendo…';
-    try { const r = await api.admin.subirFotoLugar(archivo.files[0]); url.value = r.url; previa.src = r.url; previa.hidden = false; estadoSubida.textContent = 'Foto subida'; }
-    catch (err) { estadoSubida.textContent = err.message; }
+    const elegido = archivo.files[0];
+    if (!elegido) return;
+    estadoSubida.textContent = MENSAJE_PREPARANDO;
+    try {
+      const lista = await prepararParaSubir(elegido);
+      estadoSubida.textContent = 'Subiendo…';
+      const r = await api.admin.subirFotoLugar(lista);
+      url.value = r.url; previa.src = r.url; previa.hidden = false; estadoSubida.textContent = 'Foto subida. Pulsa «Publicar» para guardarla';
+    } catch (err) { estadoSubida.textContent = err.message; }
+    finally { archivo.value = ''; }
+  });
+  previa.addEventListener('error', () => {
+    if (!previa.getAttribute('src')) return;
+    previa.hidden = true;
+    estadoSubida.textContent = 'La foto ya no existe, vuelve a subirla.';
+    avisar('La foto ya no existe, vuelve a subirla');
   });
   url.addEventListener('change', () => { previa.hidden = !url.value; previa.src = url.value; });
   const quitarFoto = el('button', { class: 'boton boton-texto', type: 'button', onclick: () => { url.value = ''; previa.hidden = true; estadoSubida.textContent = 'Sin foto: se guardará sin imagen.'; } }, 'Quitar foto');
@@ -218,8 +239,23 @@ function formularioEvento(ev, lugares, alTerminar) {
   return form;
 }
 
+// Miniatura de la lista: foto del evento, si no la portada del lugar vinculado (como el calendario) y, si falla, un ícono.
+function miniaturaEvento(e, portadas) {
+  const vacia = () => el('div', { class: 'foto-previa foto-vacia', 'aria-hidden': 'true' }, icono('foto'));
+  const portada = portadas[e.lugar_slug] || '';
+  const src = e.foto_url || portada;
+  if (!src) return vacia();
+  const img = el('img', { class: 'foto-previa', src, alt: '', width: 96, height: 72, referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => {
+    if (portada && img.getAttribute('src') !== portada) { img.src = portada; return; }
+    img.replaceWith(vacia());
+  });
+  return img;
+}
+
 async function eventos(panel) {
-  const [{ items }, lug] = await Promise.all([api.admin.eventos(), api.lugares({ limite: 48 })]);
+  const [{ items }, lug] = await Promise.all([api.admin.eventos(), api.lugares({ limite: 48 }, { cache: 'no-store' })]);
+  const portadas = Object.fromEntries(lug.items.filter(l => l.portada && l.portada.url).map(l => [l.slug, l.portada.url]));
   const recargar = () => eventos(panel);
   const abrir = ev => { vaciar(panel, formularioEvento(ev, lug.items, ok => (ok ? recargar() : recargar()))); panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   vaciar(panel,
@@ -227,7 +263,7 @@ async function eventos(panel) {
       el('p', { class: 'bajada crece' }, 'Fiestas y actividades del calendario. Cada una puede llevar una foto pequeña que ayuda a entender de qué se trata.'),
       el('button', { class: 'boton boton-principal', type: 'button', onclick: () => abrir(null) }, icono('mas'), 'Agregar evento')),
     items.length ? items.map(e => el('article', { class: 'admin-fila tarjeta fila-lugar' },
-      e.foto_url ? el('img', { class: 'foto-previa', src: e.foto_url, alt: '', width: 96, height: 72 }) : el('div', { class: 'foto-previa foto-vacia', 'aria-hidden': 'true' }, icono('foto')),
+      miniaturaEvento(e, portadas),
       el('div', { class: 'crece' }, el('strong', {}, e.titulo), el('span', { class: 'nota fila-tipo' }, `${rangoFechas(e.inicio, e.fin)} · ${e.lugar}`)),
       el('div', { class: 'post-pie' },
         el('button', { class: 'boton boton-borde', type: 'button', onclick: () => abrir(e) }, 'Editar'),
@@ -397,6 +433,8 @@ async function cuentas(panel) {
     }) : vacio('Sin cuentas todavía', 'Aquí aparecerán quienes entren, publiquen o comenten.'));
 }
 
+const CONSULTA_RUC = 'https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp';
+
 function tarjetaSolicitud(s, recargar) {
   const requisitos = el('ul', { class: 'requisitos' }, Object.entries(s.requisitos).map(([nombre, cumple]) => {
     const id = `req-${s.id}-${nombre}`.replace(/[^a-z0-9-]/gi, '');
@@ -437,6 +475,8 @@ function tarjetaSolicitud(s, recargar) {
     extrasNegocio(s),
     el('p', { class: 'nota' }, `Contacto: ${s.contacto}`, s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', hrefSeguro(s.enlace) ? [' · ', el('a', { href: hrefSeguro(s.enlace), target: '_blank', rel: 'noopener' }, s.enlace)] : null),
     el('p', { class: 'nota' }, `Plan ${s.plan.nivel_nombre}: ${s.plan.nombre} (${precioPlan(s.plan)}) · ${pago}`),
+    el('p', { class: 'nota' }, `RUC: ${s.ruc || 'sin RUC'}`, s.ruc ? [' · ', el('a', { href: hrefSeguro(CONSULTA_RUC), target: '_blank', rel: 'noopener noreferrer' }, 'Verificar en SUNAT'), ' (escribe el RUC en la consulta)'] : null),
+    el('p', { class: 'nota' }, s.direccion || 'Sin dirección', s.lat != null && s.lon != null ? [' · ', el('a', { href: hrefSeguro(`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`), target: '_blank', rel: 'noopener noreferrer' }, 'Ver ubicación en Google Maps')] : ' · Sin ubicación en el mapa'),
     s.motivo ? el('p', { class: 'nota' }, `Motivo: ${s.motivo}`) : null,
     el('h3', { class: 'subtitulo' }, 'Requisitos verificados por LlegueYa'), requisitos, acciones);
 }

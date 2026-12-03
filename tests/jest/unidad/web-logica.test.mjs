@@ -1,8 +1,8 @@
 // Pruebas Jest de la lógica pura de la web (apps/web/js/util.js). El DOM se prueba en E2E con Playwright.
-import { test } from '@jest/globals';
+import { jest, test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { agruparPorMes, etiquetaTipo, iniciales, intercalar, leerRuta, mensajeEstadoAcceso, partesFecha,
-  rangoFechas, textoComentarios, textoLikes, tiempoRelativo, validarFoto, FOTO_MAXIMA } from '../../../apps/web/js/util.js';
+  rangoFechas, textoComentarios, textoLikes, tiempoRelativo, validarFoto, validarFotoEntrada, FOTO_MAXIMA } from '../../../apps/web/js/util.js';
 
 test('Rutas válidas, filtros y rutas maliciosas', () => {
   assert.deepEqual(leerRuta('#/explorar?tipo=natural&q=wari'), { vista: 'explorar', parametro: null, filtros: { tipo: 'natural', q: 'wari' } });
@@ -65,6 +65,14 @@ test('Validación de fotos antes de subir', () => {
   assert.equal(validarFoto({ type: 'image/jpeg', size: 1000 }), null);
   assert.match(validarFoto({ type: 'image/svg+xml', size: 10 }), /JPG, PNG o WebP/);
   assert.match(validarFoto({ type: 'image/png', size: FOTO_MAXIMA + 1 }), /5 MB/);
+  assert.match(validarFoto({ type: 'image/heic', size: 10 }), /JPG, PNG o WebP/);   // al servidor solo llega la foto ya convertida
+  // Antes de preparar: una foto de cámara de 12 MB o un HEIC se aceptan (se comprimen después).
+  assert.equal(validarFotoEntrada({ type: 'image/jpeg', size: 12 * 1024 * 1024 }), null);
+  assert.equal(validarFotoEntrada({ type: 'image/heic', size: 3000 }), null);
+  assert.equal(validarFotoEntrada({ type: 'image/heif', size: 3000 }), null);
+  assert.equal(validarFotoEntrada({ type: '', size: 3000, name: 'IMG_01.HEIC' }), null);
+  assert.match(validarFotoEntrada({ type: 'image/gif', size: 10 }), /JPG, PNG, WebP o HEIC/);
+  assert.match(validarFotoEntrada({ type: 'image/jpeg', size: 41 * 1024 * 1024 }), /40 MB/);
 });
 
 test('Mensajes de acceso sin filtrar detalles', () => {
@@ -213,4 +221,37 @@ test('503 JSON con detail es error normal; con mantenimiento o sin JSON es servi
   assert.equal(servidorNoDisponible({ estado: 503, tipoContenido: 'application/json', datos: { detail: 'x', mantenimiento: true } }), true);
   assert.equal(servidorNoDisponible({ estado: 502, tipoContenido: 'text/html' }), true);
   assert.equal(servidorNoDisponible({ estado: 504, tipoContenido: 'application/json', datos: null }), true);
+});
+
+test('rucValido: 11 dígitos, prefijo peruano y dígito verificador de SUNAT', async () => {
+  const { rucValido } = await import('../../../apps/web/js/util.js');
+  for (const ruc of ['20100113610', '20100055237', '20100047218', '20100053455', '20100017491', '20131312955', '10123456781', '15000000016', '17000000027']) assert.equal(rucValido(ruc), true, ruc);
+  for (const ruc of ['', '2010011361', '201001136100', '20100113611', '30100113610', '2010011361A', '16000000004', '20 100113610', null, undefined, 20100113611]) {
+    assert.equal(rucValido(ruc), false, String(ruc));
+  }
+  assert.equal(rucValido(20100113610), true);   // un número también se normaliza a texto
+});
+
+test('avisar usa el popover (capa superior, sobre las ventanas) y, sin Popover API, se inserta en el dialog abierto', async () => {
+  jest.useFakeTimers();
+  const eventos = [];
+  const aviso = { textContent: '', hidden: true, abierto: false, append() {},
+    showPopover() { eventos.push('show'); this.abierto = true; }, hidePopover() { if (!this.abierto) throw new Error('cerrado'); eventos.push('hide'); this.abierto = false; } };
+  globalThis.document = { getElementById: () => aviso, querySelectorAll: () => [], body: { append: n => eventos.push('body') } };
+  const { avisar } = await import('../../../apps/web/js/dom.js');
+  avisar('Uno'); avisar('Dos');
+  assert.deepEqual(eventos, ['show', 'hide', 'show']);          // se vuelve a mostrar para quedar sobre la última ventana
+  assert.equal(aviso.textContent, 'Dos'); assert.equal(aviso.hidden, false);
+  jest.advanceTimersByTime(3300);
+  assert.equal(aviso.hidden, true); assert.equal(aviso.abierto, false);
+  // Respaldo: sin showPopover el aviso va dentro del dialog abierto más reciente.
+  const sinPopover = { textContent: '', hidden: true };
+  const dentro = [];
+  const dialogo = { append: n => dentro.push(n) };
+  globalThis.document = { getElementById: () => sinPopover, querySelectorAll: () => [{ append() {} }, dialogo], body: { append: n => eventos.push('body') } };
+  avisar('Tres');
+  assert.deepEqual(dentro, [sinPopover]); assert.equal(sinPopover.hidden, false);
+  jest.advanceTimersByTime(3300);
+  assert.equal(sinPopover.hidden, true);
+  jest.useRealTimers(); delete globalThis.document;
 });

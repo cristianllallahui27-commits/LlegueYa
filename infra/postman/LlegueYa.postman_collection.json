@@ -2247,7 +2247,7 @@
             "description": "Requiere sesión (401 sin ella).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"negocio\": \"texto\",\n  \"rubro\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"contacto\": \"texto\",\n  \"plan_id\": \"texto\",\n  \"enlace\": \"\",\n  \"lugar_slug\": \"texto\",\n  \"direccion\": \"\",\n  \"lat\": -13.1588,\n  \"lon\": -74.2238,\n  \"ofertas\": [\n    \"texto\"\n  ],\n  \"fotos\": [\n    \"texto\"\n  ],\n  \"videos\": [\n    \"texto\"\n  ],\n  \"whatsapp\": \"\",\n  \"horario\": \"\",\n  \"carta\": [\n    \"texto\"\n  ],\n  \"servicios\": [\n    \"texto\"\n  ],\n  \"habitaciones\": 1,\n  \"capacidad\": 1,\n  \"testimonios\": [\n    \"texto\"\n  ]\n}",
+              "raw": "{\n  \"negocio\": \"texto\",\n  \"rubro\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"contacto\": \"texto\",\n  \"plan_id\": \"texto\",\n  \"enlace\": \"\",\n  \"lugar_slug\": \"texto\",\n  \"ruc\": \"texto\",\n  \"direccion\": \"texto\",\n  \"lat\": -13.1588,\n  \"lon\": -74.2238,\n  \"ofertas\": [\n    \"texto\"\n  ],\n  \"fotos\": [\n    \"texto\"\n  ],\n  \"videos\": [\n    \"texto\"\n  ],\n  \"whatsapp\": \"\",\n  \"horario\": \"\",\n  \"carta\": [\n    \"texto\"\n  ],\n  \"servicios\": [\n    \"texto\"\n  ],\n  \"habitaciones\": 1,\n  \"capacidad\": 1,\n  \"testimonios\": [\n    \"texto\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -4024,32 +4024,22 @@
             ],
             "title": "Lugar Slug"
           },
+          "ruc": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Ruc"
+          },
           "direccion": {
             "type": "string",
             "maxLength": 200,
-            "title": "Direccion",
-            "default": ""
+            "title": "Direccion"
           },
           "lat": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "number",
             "title": "Lat"
           },
           "lon": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "number",
             "title": "Lon"
           },
           "ofertas": {
@@ -4129,7 +4119,11 @@
           "rubro",
           "descripcion",
           "contacto",
-          "plan_id"
+          "plan_id",
+          "ruc",
+          "direccion",
+          "lat",
+          "lon"
         ],
         "title": "SolicitudEntrada"
       },

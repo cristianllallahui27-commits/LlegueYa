@@ -5,7 +5,7 @@ import { avisar, el, icono } from './dom.js';
 import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
-import { TIPOS, etiquetaTipo, iniciales, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
+import { TIPOS, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
 
 // Icono simple de la categoría (cerámica, plato, pirámide…). Si el tipo no existe usa el pin genérico.
 export function iconoTipo(tipo, clase = 'ico ico-tipo') {
@@ -335,4 +335,114 @@ export function tarjetaPaquete(n) {
       el('li', {}, el('span', {}, o.nombre), o.precio_desde ? el('b', {}, soles(o.precio_desde)) : null))) : null,
     el('p', { class: 'nota' }, icono('escudo', 'ico ico-mini'), ' Verificado por LlegueYa',
       n.contacto ? ` · Contacto: ${n.contacto}` : ' · Inicia sesión para ver el contacto'));
+}
+
+// ---------------------------------------------------------------- Información de eventos
+// Dos formas de ver el detalle de una fiesta, ambas con solo los datos que existen:
+//  - Día de la hoja: «tooltip» de solo texto al pasar el cursor o con foco; al tocar en móvil se abre como diálogo
+//    no modal (con el enlace de la fuente, foco dentro, cerrar y Escape).
+//  - Tarjeta: panel desplegable «Ver detalles» (botón con aria-expanded) con la fuente enlazada.
+function datosEvento(e, { enlace = false, resumido = false } = {}) {
+  const url = enlace ? hrefSeguro(e.fuente_url) : null;
+  return el('div', { class: 'ficha-evento-item' },
+    el('strong', { class: 'ficha-evento-titulo' }, e.titulo),
+    el('span', { class: 'ficha-evento-dato' }, rangoFechas(e.inicio, e.fin)),
+    e.lugar ? el('span', { class: 'ficha-evento-dato' }, icono('pin', 'ico ico-mini'), e.lugar) : null,
+    e.descripcion ? el('p', { class: `ficha-evento-texto${resumido ? ' resumido' : ''}` }, e.descripcion) : null,
+    e.fecha_referencial ? el('span', { class: 'ficha-evento-aviso' }, 'Fecha referencial: confírmala antes de viajar') : null,
+    e.fuente ? el('span', { class: 'ficha-evento-fuente' }, 'Fuente: ', url
+      ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, e.fuente) : e.fuente) : null);
+}
+
+// Panel para el desplegable de una tarjeta (con enlace a la fuente).
+export function detalleEvento(e) {
+  return el('div', { class: 'evento-detalle' }, datosEvento(e, { enlace: true }));
+}
+
+let fichaViva = null;
+
+function crearFicha() {
+  const caja = el('div', { class: 'ficha-evento', id: 'ficha-evento', hidden: true });
+  document.body.append(caja);
+  const f = { caja, origen: null, temporizador: 0, fijada: false, ignorarFoco: false };
+  f.ocultar = () => {
+    clearTimeout(f.temporizador);
+    caja.hidden = true;
+    f.fijada = false;
+    f.origen?.removeAttribute('aria-describedby');
+    f.origen?.removeAttribute('aria-expanded');
+    f.origen = null;
+  };
+  f.ocultarPronto = () => { clearTimeout(f.temporizador); f.temporizador = setTimeout(f.ocultar, 180); };
+  f.cerrarYDevolverFoco = () => {
+    const o = f.origen, estabaDentro = caja.contains(document.activeElement);
+    f.ocultar();
+    if (o && estabaDentro) { f.ignorarFoco = true; o.focus(); f.ignorarFoco = false; }
+  };
+  caja.addEventListener('pointerenter', () => clearTimeout(f.temporizador));
+  caja.addEventListener('pointerleave', () => { if (!f.fijada) f.ocultarPronto(); });
+  caja.addEventListener('focusout', ev => { if (f.fijada && ev.relatedTarget && !caja.contains(ev.relatedTarget) && ev.relatedTarget !== f.origen) f.ocultar(); });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !caja.hidden) f.cerrarYDevolverFoco(); });
+  document.addEventListener('pointerdown', ev => {
+    if (!caja.hidden && !caja.contains(ev.target) && !(f.origen && f.origen.contains(ev.target))) f.ocultar();
+  });
+  window.addEventListener('scroll', () => { if (!caja.hidden && !f.fijada) f.ocultar(); }, { passive: true });
+  window.addEventListener('resize', () => { if (!caja.hidden) f.ocultar(); });
+  window.addEventListener('hashchange', f.ocultar);
+  return f;
+}
+
+function colocar(f, origen) {
+  const caja = f.caja, vista = document.documentElement;
+  const r = origen.getBoundingClientRect();
+  const ancho = caja.offsetWidth, alto = caja.offsetHeight, margen = 12;
+  const izquierda = Math.min(Math.max(margen, r.left + r.width / 2 - ancho / 2), vista.clientWidth - ancho - margen);
+  const abajo = r.bottom + 8, arriba = r.top - alto - 8;
+  const y = abajo + alto <= vista.clientHeight - margen || arriba < margen ? abajo : arriba;
+  caja.style.left = `${Math.round(izquierda)}px`;
+  caja.style.top = `${Math.round(Math.max(margen, Math.min(y, vista.clientHeight - alto - margen)))}px`;
+}
+
+function mostrarFicha(origen, eventos, fijar) {
+  fichaViva ||= crearFicha();
+  const f = fichaViva, caja = f.caja;
+  clearTimeout(f.temporizador);
+  if (f.origen && f.origen !== origen) { f.origen.removeAttribute('aria-describedby'); f.origen.removeAttribute('aria-expanded'); }
+  f.origen = origen;
+  f.fijada = fijar;
+  const varios = eventos.length > 1;
+  const items = eventos.map(e => datosEvento(e, { enlace: fijar, resumido: varios }));
+  if (fijar) {
+    caja.setAttribute('role', 'dialog');
+    caja.setAttribute('aria-label', varios ? 'Fiestas del día' : eventos[0].titulo);
+    caja.setAttribute('tabindex', '-1');
+    origen.removeAttribute('aria-describedby');
+    origen.setAttribute('aria-expanded', 'true');
+    const cerrar = el('button', { class: 'ficha-evento-cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: () => f.cerrarYDevolverFoco() }, icono('cerrar'));
+    caja.replaceChildren(cerrar, ...items);
+  } else {
+    caja.setAttribute('role', 'tooltip');
+    caja.removeAttribute('aria-label');
+    caja.removeAttribute('tabindex');
+    origen.removeAttribute('aria-expanded');
+    origen.setAttribute('aria-describedby', 'ficha-evento');
+    caja.replaceChildren(...items);
+  }
+  caja.hidden = false;
+  colocar(f, origen);
+  if (fijar) caja.focus({ preventScroll: true });
+}
+
+// Conecta un día de la hoja con su ficha (todas las fiestas de ese día).
+// Devuelve una función para el toque en móvil: abre o cierra el diálogo con los enlaces.
+export function fichaDia(origen, eventos) {
+  origen.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && !fichaViva?.fijada) mostrarFicha(origen, eventos, false); });
+  origen.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && fichaViva && !fichaViva.fijada) fichaViva.ocultarPronto(); });
+  origen.addEventListener('focus', () => { if (!fichaViva?.ignorarFoco && !fichaViva?.fijada) mostrarFicha(origen, eventos, false); });
+  origen.addEventListener('blur', () => { if (fichaViva && !fichaViva.fijada) fichaViva.ocultarPronto(); });
+  return () => {
+    if (fichaViva && !fichaViva.caja.hidden && fichaViva.origen === origen && fichaViva.fijada) { fichaViva.cerrarYDevolverFoco(); return false; }
+    mostrarFicha(origen, eventos, true);
+    return true;
+  };
 }

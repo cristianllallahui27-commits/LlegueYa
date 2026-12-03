@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://llegueya-borde.llegueya-borde.workers.dev/sitemap.xml

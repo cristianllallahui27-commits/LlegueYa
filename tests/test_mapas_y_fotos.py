@@ -58,11 +58,12 @@ Q_RUTA = '/geo/ruta?desde_lat=-13.1&desde_lon=-74.2&hasta_lat=-13.11&hasta_lon=-
 
 
 # ------------------------------------------------------------------ Búsqueda de sitios
-def test_buscar_solo_devuelve_sitios_de_ayacucho_y_usa_la_cache():
+def test_buscar_acepta_sudamerica_con_ayacucho_primero_y_usa_la_cache():
     proveedor = Proveedor({'photon': PHOTON})
     c = cliente_geo(proveedor)
     r = c.get('/geo/buscar?q=plaza').json()
-    assert r == {'items': [{'nombre': 'Plaza Mayor', 'detalle': 'Huamanga, Ayacucho', 'lat': -13.16, 'lon': -74.22}]}
+    assert [i['nombre'] for i in r['items']] == ['Plaza Mayor', 'Jr. de la Unión']       # Lima también sirve de partida
+    assert r['items'][0] == {'nombre': 'Plaza Mayor', 'detalle': 'Huamanga, Ayacucho', 'lat': -13.16, 'lon': -74.22}
     assert c.get('/geo/buscar?q=PLAZA ').json() == r
     assert len(proveedor.llamadas) == 1
 

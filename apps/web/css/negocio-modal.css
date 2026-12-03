@@ -1,0 +1,26 @@
+/* Ventana (dialog nativo) del formulario de negocio. Sin estilos en línea; usa las variables de app.css. */
+body.modal-abierto { overflow: hidden; }
+
+.plan-tarjeta:focus-visible { outline: 3px solid var(--mostaza); outline-offset: 3px; }
+
+.dialogo-negocio { border: 0; border-radius: 20px; padding: 0; width: min(780px, calc(100vw - 24px)); max-width: none;
+  max-height: calc(100dvh - 32px); background: var(--blanco, #fff); color: var(--texto);
+  box-shadow: 0 30px 80px -30px rgba(10, 30, 26, .6); overflow: hidden; }
+.dialogo-negocio[open] { display: flex; flex-direction: column; }
+.dialogo-negocio::backdrop { background: rgba(16, 36, 32, .55); }
+
+.negocio-modal-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+  padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--piedra); background: var(--blanco, #fff); }
+.negocio-modal-cab h2 { font: 650 1.15rem/1.2 var(--display); margin: 0; }
+
+.negocio-modal-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; }
+.dialogo-negocio .form-plan { margin-top: 8px; }
+
+.negocio-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.negocio-acciones .boton { margin-top: 0; justify-self: auto; }
+
+@media (max-width: 640px) {
+  .dialogo-negocio { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  .negocio-modal-cuerpo { padding: 4px 14px 24px; }
+  .negocio-acciones .boton { flex: 1 1 140px; }
+}

@@ -4,7 +4,8 @@ import { avatar, error, vacio } from './componentes.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, cargarSesion, cuentasActivas, estado, pedirAcceso } from './estado.js';
 import * as acceso from './acceso.js';
-import { leerRuta, mensajeEstadoAcceso, partesFecha, tiempoRelativo, validarFoto } from './util.js';
+import { leerRuta, mensajeEstadoAcceso, partesFecha, tiempoRelativo } from './util.js';
+import { MENSAJE_PREPARANDO, prepararParaSubir } from './imagen.js';
 import { abrir as abrirWillaq, iniciarWillaq } from './willaq.js';
 import * as inicio from './vistas/inicio.js';
 import * as explorar from './vistas/explorar.js';
@@ -96,26 +97,38 @@ function prepararCrear() {
   document.querySelectorAll('[data-accion="crear"]').forEach(b => b.addEventListener('click', () => abrir()));
   document.addEventListener('ly:crear', ev => abrir(ev.detail || {}));
 
-  archivo.addEventListener('change', () => {
+  let fotoLista = null, turno = 0;   // fotoLista: la foto ya reducida que se enviará
+  const quitarFoto = () => { fotoLista = null; archivo.value = ''; vistaPrevia.hidden = true; textoFoto.hidden = false; };
+  archivo.addEventListener('change', async () => {
     const f = archivo.files[0];
-    const problema = validarFoto(f);
-    if (url) URL.revokeObjectURL(url);
-    if (problema) { estadoForm.textContent = problema; archivo.value = ''; vistaPrevia.hidden = true; textoFoto.hidden = false; return; }
-    estadoForm.textContent = '';
-    if (f) { url = URL.createObjectURL(f); vistaPrevia.src = url; vistaPrevia.hidden = false; textoFoto.hidden = true; }
+    const mio = ++turno;
+    if (url) { URL.revokeObjectURL(url); url = null; }
+    fotoLista = null;
+    if (!f) { quitarFoto(); estadoForm.textContent = ''; return; }
+    estadoForm.textContent = MENSAJE_PREPARANDO;
+    try {
+      const lista = await prepararParaSubir(f);
+      if (mio !== turno) return;
+      fotoLista = lista; estadoForm.textContent = '';
+      url = URL.createObjectURL(lista); vistaPrevia.src = url; vistaPrevia.hidden = false; textoFoto.hidden = true;
+    } catch (e) {
+      if (mio !== turno) return;
+      estadoForm.textContent = e.message; quitarFoto();
+    }
   });
 
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     const datos = new FormData(form);
-    if (!archivo.files[0]) datos.delete('foto');
-    if (!String(datos.get('texto') || '').trim() && !archivo.files[0]) { estadoForm.textContent = 'Escribe algo o agrega una foto.'; return; }
+    if (archivo.files[0] && !fotoLista) { estadoForm.textContent = estadoForm.textContent || MENSAJE_PREPARANDO; return; }
+    if (fotoLista) datos.set('foto', fotoLista, fotoLista.name); else datos.delete('foto');
+    if (!String(datos.get('texto') || '').trim() && !fotoLista) { estadoForm.textContent = 'Escribe algo o agrega una foto.'; return; }
     if (!(await confirmar({ titulo: 'Publicar', mensaje: 'Tu publicación se enviará para revisión y la verán los viajeros cuando se apruebe.', aceptar: 'Publicar' }))) return;
     const enviar = form.querySelector('button[type="submit"]');
     enviar.disabled = true; estadoForm.textContent = 'Publicando…';
     try {
       const p = await api.publicar(datos);
-      form.reset(); vistaPrevia.hidden = true; textoFoto.hidden = false;
+      form.reset(); fotoLista = null; vistaPrevia.hidden = true; textoFoto.hidden = false;
       dialogo.close();
       avisar(p.estado === 'en_revision' ? 'Publicado. Lo verás marcado «En revisión» hasta que se apruebe.' : 'Publicado');
       if (location.hash === '#/inicio' || !location.hash) navegar(); else location.hash = '#/inicio';

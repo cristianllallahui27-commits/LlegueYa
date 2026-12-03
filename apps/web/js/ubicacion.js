@@ -1,5 +1,5 @@
 // Ubicación del dispositivo, compartida por Mapa y Terminales. Siempre con permiso de la persona,
-// solo en su navegador (nunca se envía al servidor) y solo para orientarse.
+// solo en su navegador; solo al pedir una ruta (Mapa) se envía un punto de partida aproximado (~110 m) al backend, que no lo guarda.
 import { el, icono } from './dom.js';
 
 export const ubicacion = { posicion: null, precision: null, hora: 0 };
@@ -23,7 +23,7 @@ export function pedirUbicacion() {
     };
     const mensaje = e => new Error(e.code === 1
       ? 'No diste permiso de ubicación. Actívalo en el candado junto a la dirección → Ubicación → Permitir.'
-      : 'Tu equipo no pudo darnos la ubicación. Revisa que la ubicación de Windows (o de tu celular) esté encendida.');
+      : 'Tu equipo no pudo darnos la ubicación. Revisa que la ubicación de Windows (o de tu celular) esté encendida. Si abriste LlegueYa dentro de otra app (Facebook, WhatsApp), ábrelo en Chrome o tu navegador.');
     navigator.geolocation.getCurrentPosition(ok, e => {
       if (e.code === 1) { rechazar(mensaje(e)); return; }
       navigator.geolocation.getCurrentPosition(ok, e2 => rechazar(mensaje(e2)), { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });

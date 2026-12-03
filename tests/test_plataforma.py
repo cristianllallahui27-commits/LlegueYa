@@ -573,7 +573,7 @@ def test_geo_busca_y_rutas_con_proveedor_doble_y_cache():
     app = FastAPI(); app.include_router(crear_router_geo(Falso()), prefix='/g')
     c = TestClient(app)
     r = c.get('/g/geo/buscar', params={'q': 'plaza'}).json()
-    assert [i['nombre'] for i in r['items']] == ['Plaza Mayor']          # fuera de Ayacucho se descarta
+    assert [i['nombre'] for i in r['items']] == ['Plaza Mayor']          # fuera de Sudamérica se descarta
     c.get('/g/geo/buscar', params={'q': 'plaza'})
     assert Falso.llamadas == 1                                            # segunda vez sale de la caché
     ruta = c.get('/g/geo/ruta', params={'desde_lat': -13.1, 'desde_lon': -74.2, 'hasta_lat': -13.0, 'hasta_lon': -74.1}).json()

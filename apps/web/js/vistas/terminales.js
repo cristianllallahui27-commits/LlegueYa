@@ -3,9 +3,8 @@
 import { api } from '../api.js';
 import { error, foto, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
+import { enlaceGoogleMaps } from '../rutas.js';
 import { pedirUbicacion, ubicacion, ubicacionVigente } from '../ubicacion.js';
-
-const q = encodeURIComponent;
 
 function distancia(a, b) {   // metros en línea recta
   const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
@@ -15,9 +14,8 @@ function distancia(a, b) {   // metros en línea recta
 const fmt = m => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 
 function enlaceTerminal(t) {
-  // Google toma tu ubicación actual como partida; si la activaste aquí, se la pasamos para mayor precisión.
-  const origen = ubicacionVigente() ? `&origin=${ubicacion.posicion.map(v => v.toFixed(6)).join(',')}` : '';
-  return `https://www.google.com/maps/dir/?api=1${origen}&destination=${q(t.mapa)}`;
+  // Sin origen: Google parte de la ubicación del dispositivo, en cualquier país.
+  return enlaceGoogleMaps(t.lat, t.lon);
 }
 
 export async function render(vista, ruta, ctx) {

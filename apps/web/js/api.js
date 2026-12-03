@@ -41,6 +41,8 @@ async function pedir(ruta, { timeoutMs = 0, ...opciones } = {}) {
 }
 
 const TIMEOUT_SESION_MS = 20_000;
+// Las listas del panel de administración nunca se toman de la caché: tras guardar, el admin ve su cambio al instante.
+const SIN_CACHE = { cache: 'no-store' };
 const json = (metodo, cuerpo) => ({ method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
 
 export const api = {
@@ -52,7 +54,8 @@ export const api = {
   verificarCodigo: (correo, codigo) => pedir('/api/v1/auth/verificar', json('POST', { correo, codigo })),
   reenviarCodigo: correo => pedir('/api/v1/auth/reenviar', json('POST', { correo })),
   confirmarRecuperacion: (correo, codigo, clave) => pedir('/api/v1/auth/recuperar/confirmar', json('POST', { correo, codigo, clave })),
-  lugares: (params = {}) => pedir('/api/v1/catalogo/lugares?' + new URLSearchParams(params)),
+  // `opciones` permite pedir sin caché ({ cache: 'no-store' }) cuando hace falta ver un cambio al instante.
+  lugares: (params = {}, opciones = {}) => pedir('/api/v1/catalogo/lugares?' + new URLSearchParams(params), opciones),
   lugar: slug => pedir(`/api/v1/catalogo/lugares/${encodeURIComponent(slug)}`),
   transporte: () => pedir('/api/v1/catalogo/transporte'),
   terminales: () => pedir('/api/v1/catalogo/terminales'),
@@ -92,7 +95,7 @@ export const api = {
     decidir: (tipo, id, aprobar) => pedir(`/api/v1/admin/moderacion/${tipo}/${encodeURIComponent(id)}`, json('POST', { aprobar })),
     cuentas: () => pedir('/api/v1/admin/cuentas'),
     suspensionMasiva: (ids, motivo) => pedir('/api/v1/admin/cuentas/suspension-masiva', json('POST', { ids, motivo })),
-    lugares: () => pedir('/api/v1/catalogo/admin/lugares'),
+    lugares: () => pedir('/api/v1/catalogo/admin/lugares', SIN_CACHE),
     crearLugar: datos => pedir('/api/v1/catalogo/admin/lugares', json('POST', datos)),
     editarLugar: (slug, datos) => pedir(`/api/v1/catalogo/admin/lugares/${encodeURIComponent(slug)}`, json('PUT', datos)),
     estadoLugar: (slug, publicado) => pedir(`/api/v1/catalogo/admin/lugares/${encodeURIComponent(slug)}/estado`, json('POST', { publicado })),
@@ -102,7 +105,7 @@ export const api = {
     editarTerminal: (id, datos) => pedir(`/api/v1/catalogo/admin/terminales/${encodeURIComponent(id)}`, json('PUT', datos)),
     eliminarTerminal: id => pedir(`/api/v1/catalogo/admin/terminales/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     subirFotoLugar: archivo => { const f = new FormData(); f.append('foto', archivo); return pedir('/api/v1/catalogo/admin/fotos', { method: 'POST', body: f }); },
-    eventos: () => pedir('/api/v1/eventos/admin'),
+    eventos: () => pedir('/api/v1/eventos/admin', SIN_CACHE),
     crearEvento: datos => pedir('/api/v1/eventos/admin', json('POST', datos)),
     editarEvento: (id, datos) => pedir(`/api/v1/eventos/admin/${encodeURIComponent(id)}`, json('PUT', datos)),
     eliminarEvento: id => pedir(`/api/v1/eventos/admin/${encodeURIComponent(id)}`, { method: 'DELETE' }),

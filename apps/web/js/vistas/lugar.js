@@ -2,7 +2,8 @@ import { api } from '../api.js';
 import { bloqueTransporte, error, etiquetaCategoria, galeria, postViajero, tarjetaPaquete, vacio } from '../componentes.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { conSesion, estado, pedirAcceso } from '../estado.js';
-import { TIPOS, enlaceComoLlegar, sinRepetir } from '../util.js';
+import { TIPOS, sinRepetir } from '../util.js';
+import { enlaceGoogleMaps } from '../rutas.js';
 import { compartir } from '../compartir.js';
 import { crearMapa, marcar } from './mapa.js';
 import { registrarInteres } from '../preferencias.js';
@@ -111,8 +112,9 @@ export async function render(vista, ruta, ctx) {
     tieneCoord ? opcion(!t, 'pin', 'En auto, taxi o caminando (GPS)', 'Ruta desde donde estás con Google Maps',
       l.como_llegar && !t ? el('p', {}, l.como_llegar) : null,
       mapa,
-      el('a', { class: 'boton boton-secundario', href: enlaceComoLlegar(l.lat, l.lon, l.nombre), target: '_blank', rel: 'noopener noreferrer' },
-        icono('pin'), 'Abrir la ruta en Google Maps')) : (l.como_llegar && !t ? el('p', {}, l.como_llegar) : null),
+      el('a', { class: 'boton boton-secundario', href: enlaceGoogleMaps(l.lat, l.lon), target: '_blank', rel: 'noopener noreferrer' },
+        icono('pin'), 'Abrir la ruta en Google Maps'),
+      el('p', { class: 'nota' }, 'Si viajas desde otro país en vehículo, Google Maps calcula la ruta completa desde donde estés.')) : (l.como_llegar && !t ? el('p', {}, l.como_llegar) : null),
     t ? opcion(true, 'bus', 'En transporte público (por tu cuenta)', 'Desde dónde salen los autos y buses, pasaje y tiempo',
       bloqueTransporte(t, transporte.aviso, l, transporte.por_tu_cuenta)) : null);
 

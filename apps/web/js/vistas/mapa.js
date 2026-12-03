@@ -1,10 +1,12 @@
 // Mapa de LlegueYa: capas tipo Google Maps, pines por tipo de lugar, «Cómo llegar»,
-// y «Mi ubicación» opcional (solo si la persona la pulsa; nunca se envía a nuestro servidor).
+// y «Mi ubicación» opcional (solo si la persona la pulsa). Solo al pedir una ruta se envía un punto de partida
+// aproximado (redondeado a ~110 m) al backend, que lo pasa al servicio de mapas OSM y no lo guarda.
 import { api } from '../api.js';
 import { error, foto } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
-import { enlaceComoLlegar, etiquetaTipo } from '../util.js';
+import { etiquetaTipo } from '../util.js';
 import { ubicacion, ubicacionVigente } from '../ubicacion.js';
+import { enlaceGoogleMaps } from '../rutas.js';
 
 const CENTRO = [-13.25, -74.15];
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
@@ -62,7 +64,7 @@ export function pin(clase) {
 
 function botonesRuta(lat, lon, nombre = '') {
   return el('div', { class: 'popup-acciones' },
-    el('a', { href: enlaceComoLlegar(lat, lon, nombre), target: '_blank', rel: 'noopener noreferrer' }, icono('flecha', 'ico ico-giro'), 'Cómo llegar'));
+    el('a', { href: enlaceGoogleMaps(lat, lon), target: '_blank', rel: 'noopener noreferrer' }, icono('flecha', 'ico ico-giro'), 'Cómo llegar'));
 }
 
 export function marcar(mapa, m) {
@@ -133,7 +135,7 @@ function enLinea(a, b) { // distancia en línea recta (haversine), respaldo si n
 // Control de ubicación: GPS opcional con círculo de precisión, o punto manual / sitio buscado.
 function controlUbicacion(mapa, marcadores, estado) {
   const L = window.L;
-  const aviso = el('p', { class: 'nota', role: 'status' }, 'Pulsa «Mi ubicación»: tu dispositivo te pedirá permiso y, si aceptas, usaremos tu posición real para calcular rutas y distancias. Tu posición se queda en tu navegador; nunca la enviamos a nuestro servidor.');
+  const aviso = el('p', { class: 'nota', role: 'status' }, 'Pulsa «Mi ubicación»: tu dispositivo te pedirá permiso y, si aceptas, usaremos tu posición real para calcular distancias en tu navegador. Para calcular la ruta enviamos tu punto de partida aproximado (unos 100 m) a nuestro servidor y al servicio de mapas OpenStreetMap; solo se conserva unos minutos para no repetir el cálculo y no se guarda en ninguna base de datos. ¿Viajas desde otro país? Busca tu ciudad abajo o abre la ruta directamente en Google Maps.');
   const btnGps = el('button', { class: 'boton', type: 'button' }, icono('pin', 'ico'), 'Mi ubicación');
   const btnQuitar = el('button', { class: 'boton boton-texto', type: 'button', hidden: true }, 'Quitar mi punto');
   const entrada = el('input', { type: 'search', placeholder: 'Buscar sitio de referencia (plaza, hotel, terminal…)', 'aria-label': 'Buscar sitio de referencia', maxlength: '80' });
@@ -272,15 +274,19 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
 
     let trazo = null;
     const rutaDesdeAqui = async (lat, lon, modo) => {
-      if (!estado.origen) { infoRuta.hidden = false; infoRuta.textContent = 'Para calcular la ruta necesito saber dónde estás: pulsa «Mi ubicación» y permite el acceso.'; return; }
-      infoRuta.hidden = false; infoRuta.textContent = 'Calculando ruta…';
+      const respaldo = texto => vaciar(infoRuta, texto, ' ',
+        el('a', { href: enlaceGoogleMaps(lat, lon), target: '_blank', rel: 'noopener noreferrer' }, 'Abrir en Google Maps (navega desde donde estás)'));
+      infoRuta.hidden = false;
+      if (!estado.origen) { respaldo('Para calcular la ruta aquí necesito saber dónde estás: pulsa «Mi ubicación» y permite el acceso. Si vienes de otro país, también puedes buscar tu ciudad en «Buscar sitio de referencia».'); return; }
+      infoRuta.textContent = 'Calculando ruta…';
       trazo?.remove(); trazo = null;
       try {
-        const r = await api.geoRuta(estado.origen, [lat, lon], modo);
+        const aproximado = estado.origen.map(v => Math.round(v * 1000) / 1000);   // ~110 m: nunca se manda la posición exacta
+        const r = await api.geoRuta(aproximado, [lat, lon], modo);
         trazo = window.L.polyline(r.trazo, { className: 'trazo-ruta', weight: 5 }).addTo(mapa);
         mapa.fitBounds(trazo.getBounds(), { padding: [60, 60] });
         infoRuta.textContent = `${modo === 'foot' ? 'A pie' : 'En auto'}: ${fmtDist(r.distancia_m)} · ${fmtTiempo(r.duracion_s)} (referencial).`;
-      } catch (e) { infoRuta.textContent = `${e.message} En línea recta estás a ${fmtDist(enLinea(estado.origen, [lat, lon]))}.`; }
+      } catch (e) { respaldo(`${e.message} En línea recta estás a ${fmtDist(enLinea(estado.origen, [lat, lon]))}.`); }
     };
     // Distancia y tiempo a pie aproximados desde tu punto (solo si activaste tu ubicación).
     const cercania = (lat, lon) => {
@@ -307,7 +313,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
         acciones: [el('a', { class: 'enlace-flecha', href: `#/lugar/${m.slug}` }, 'Abrir ficha ', icono('siguiente', 'ico ico-mini')),
           estado.origen ? el('button', { class: 'btn-ruta', type: 'button', onclick: () => rutaDesdeAqui(m.lat, m.lon, 'driving') }, 'Ruta en auto') : null,
           estado.origen && !lejos ? el('button', { class: 'btn-ruta', type: 'button', onclick: () => rutaDesdeAqui(m.lat, m.lon, 'foot') }, 'Ruta a pie') : null,
-          el('a', { class: 'btn-ruta', href: enlaceComoLlegar(m.lat, m.lon, m.nombre), target: '_blank', rel: 'noopener noreferrer' }, 'Google Maps'),
+          el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(m.lat, m.lon), target: '_blank', rel: 'noopener noreferrer' }, 'Abrir en Google Maps'),
           estado.origen ? null : el('span', { class: 'ruta-pista' }, 'Activa «Mi ubicación» para ver la ruta desde donde estás.')],
       });
     };
@@ -332,7 +338,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
           t.pasaje ? el('p', { class: 'mapa-tarjeta-pasaje' }, `Pasaje ref. ${t.pasaje}`) : null,
           destinos.length ? el('p', { class: 'popup-destinos' }, 'Lleva a: ', destinos.map((d, i) => [i ? ', ' : '', el('a', { href: `#/lugar/${d.slug}` }, d.nombre)])) : null,
           el('p', { class: 'ruta-pista' }, terminalesDatos.por_tu_cuenta)),
-        acciones: [el('a', { class: 'btn-ruta', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(t.mapa)}`, target: '_blank', rel: 'noopener noreferrer' }, 'Cómo llegar'),
+        acciones: [el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(t.lat, t.lon), target: '_blank', rel: 'noopener noreferrer' }, 'Cómo llegar'),
           el('a', { class: 'enlace-flecha', href: '#/terminales' }, 'Ver terminales ', icono('siguiente', 'ico ico-mini'))],
       });
     };
@@ -351,7 +357,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
           linea: [n.rubro_nombre, cercania(n.lat, n.lon)].filter(Boolean).join(' · '),
           extra: n.direccion ? el('p', { class: 'nota' }, n.direccion) : null,
           acciones: [el('a', { class: 'enlace-flecha', href: `#/servicios?rubro=${n.rubro}` }, 'Ver en Servicios ', icono('siguiente', 'ico ico-mini')),
-            el('a', { class: 'btn-ruta', href: enlaceComoLlegar(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, 'Cómo llegar')],
+            el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, 'Cómo llegar')],
         })).addTo(capaNegocios);
     }
 

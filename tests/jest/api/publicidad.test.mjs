@@ -15,7 +15,7 @@ describe('Negocios verificados (RF30-RF33, EQ-05)', () => {
 
   const solicitud = extra => ({
     negocio: 'Retablos Jiménez Jest', rubro: 'artesania', descripcion: 'Retablos ayacuchanos hechos a mano', contacto: '966 222 333',
-    plan_id: plan, direccion: 'Jr. 28 de Julio 100', lat: -13.16, lon: -74.22,
+    plan_id: plan, ruc: '20100113610', direccion: 'Jr. 28 de Julio 100, Huamanga', lat: -13.16, lon: -74.22,
     ofertas: [{ nombre: 'Retablo pequeño', precio_desde: '45', detalle: 'Dos niveles' }], ...extra,
   });
 

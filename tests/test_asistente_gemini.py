@@ -18,6 +18,7 @@ from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import UsuarioSesion
 from services.publicidad.aplicacion import Publicidad
 from services.publicidad.infraestructura import AlmacenMemoria, RepositorioMemoria
+from tests.datos_negocio import ubic
 
 TEXTO_IA = 'Wari es un lugar muy lindo para conocer la historia de Ayacucho.'
 PREGUNTA = '¿Qué me cuentas del Complejo Arqueológico Wari?'
@@ -80,7 +81,7 @@ def test_hechos_sin_telefonos_whatsapp_autores_ni_nombre():
     pub = Publicidad(RepositorioMemoria(), reloj=lambda: datetime(2026, 11, 23, tzinfo=timezone.utc), almacen=AlmacenMemoria())
     plan = next(p for p in pub.planes() if p.nivel == 'premium')
     s = pub.solicitar('u1', solicitante='Rosa', negocio='Hotel Plaza', rubro='hospedaje', descripcion='Frente a la Plaza Mayor',
-                      contacto='066 312 000', plan_id=plan.id, whatsapp='966111222', horario='24 h')
+                      contacto='066 312 000', plan_id=plan.id, whatsapp='966111222', horario='24 h', **ubic(0))
     for req in s.requisitos:
         pub.marcar_requisito(s.id, req, True)
     pub.registrar_pago(s.id, 'YAPE-1')

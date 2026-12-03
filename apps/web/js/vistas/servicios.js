@@ -33,7 +33,7 @@ export function fichaNegocio(n, alUbicar) {
     el('header', { class: 'negocio-cabecera' },
       el('span', { class: 'negocio-icono', 'aria-hidden': 'true' }, icono('tienda')),
       el('div', { class: 'crece' }, el('h2', {}, n.negocio),
-        el('span', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : '')),
+        el('span', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : '', n.ruc ? ` · RUC: ${n.ruc}` : '')),
       nivel !== 'basico' ? el('span', { class: `etiqueta-estado nivel-plan nivel-${nivel}` }, icono('estrella', 'ico ico-mini'), n.nivel_nombre) : null,
       el('span', { class: 'etiqueta-estado verificado' }, icono('escudo'), 'Verificado')),
     el('p', {}, n.descripcion),

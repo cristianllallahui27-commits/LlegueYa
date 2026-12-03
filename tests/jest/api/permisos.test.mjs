@@ -13,7 +13,7 @@ const CON_SESION = [
   ['GET', '/api/v1/catalogo/favoritos'],
   ['PUT', '/api/v1/eventos/x/suscripcion', { activa: true }],
   ['GET', '/api/v1/recomendaciones/viajes'],
-  ['POST', '/api/v1/publicidad/solicitudes', { negocio: 'N', rubro: 'otro', descripcion: 'D', contacto: 'C', plan_id: 'p' }],
+  ['POST', '/api/v1/publicidad/solicitudes', { negocio: 'N', rubro: 'otro', descripcion: 'D', contacto: 'C', plan_id: 'p', ruc: '20100113610', direccion: 'Jr. Lima 100', lat: -13.16, lon: -74.22 }],
   ['GET', '/api/v1/publicidad/mis-solicitudes'],
   ['GET', '/api/v1/auth/me'],
 ];

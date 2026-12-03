@@ -4,7 +4,8 @@ import { api } from '../api.js';
 import { carruselNegocio } from '../componentes.js';
 import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
-import { limpiarOfertas, precioPlan, precioSoles, validarFoto } from '../util.js';
+import { limpiarOfertas, precioPlan, precioSoles, rucValido } from '../util.js';
+import { MENSAJE_PREPARANDO, prepararParaSubir } from '../imagen.js';
 import { selectorUbicacion } from './mapa.js';
 
 const SERVICIOS = ['Wifi', 'Desayuno incluido', 'Agua caliente', 'Baño privado', 'Estacionamiento', 'Lavandería',
@@ -15,9 +16,8 @@ const nivelDe = (niveles, plan) => niveles.find(n => n.id === plan.nivel) || niv
 
 // ---------------------------------------------------------------- Comparación de planes
 function tarjetaPlan(plan, nivel, alElegir) {
-  const radio = el('input', { type: 'radio', name: 'plan_id', value: plan.id, required: true, class: 'oculto-visual' });
-  radio.addEventListener('change', () => alElegir(plan));
-  return el('label', { class: `plan-tarjeta plan-${nivel.id}` }, radio,
+  const tarjeta = el('div', { class: `plan-tarjeta plan-${nivel.id}`, role: 'button', tabindex: '0', 'aria-haspopup': 'dialog',
+    'aria-label': `Elegir el plan ${plan.nombre}` },
     nivel.id === 'premium' ? el('span', { class: 'plan-cinta' }, 'Vitrina completa') : null,
     el('span', { class: 'plan-nombre' }, plan.nombre),
     el('span', { class: 'plan-precio' }, precioPlan(plan)),
@@ -25,12 +25,15 @@ function tarjetaPlan(plan, nivel, alElegir) {
     el('ul', { class: 'plan-beneficios' }, nivel.beneficios.map(b => el('li', {}, icono('check', 'ico ico-mini'), b))),
     plan.gratuidad_inicial ? el('span', { class: 'nota' }, 'Una vez por cuenta.') : null,
     el('span', { class: 'plan-elegir', 'aria-hidden': 'true' }, 'Elegir'));
+  tarjeta.addEventListener('click', () => alElegir(plan));
+  tarjeta.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alElegir(plan); } });
+  return tarjeta;
 }
 
 export function comparacionPlanes(planes, niveles, alElegir) {
   const orden = { basico: 0, plus: 1, premium: 2 };
   const lista = [...planes].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
-  return el('div', { class: 'planes-negocio', role: 'radiogroup', 'aria-label': 'Planes para tu negocio' },
+  return el('div', { class: 'planes-negocio', role: 'group', 'aria-label': 'Planes para tu negocio' },
     lista.map(p => tarjetaPlan(p, nivelDe(niveles, p), alElegir)));
 }
 
@@ -76,7 +79,7 @@ function seccion(titulo, desde, ...hijos) {
 }
 
 // ---------------------------------------------------------------- Formulario
-export function formularioNegocio(rubros, planes, niveles, alEnviar) {
+function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alCancelar) {
   let nivel = null;
   const requisitos = el('ul', { class: 'requisitos lectura' });
   const rubro = el('select', { id: 'neg-rubro', name: 'rubro', required: true },
@@ -95,8 +98,8 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
   // Fotos: se eligen aquí y se suben al enviar (no quedan fotos sueltas si te arrepientes).
   let archivos = [];
   const miniaturas = el('div', { class: 'fotos-negocio' });
-  const notaFotos = el('p', { class: 'nota' });
-  const elegirFotos = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true, hidden: true });
+  const notaFotos = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
+  const elegirFotos = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif', multiple: true, hidden: true });
   const botonFotos = el('button', { class: 'boton boton-borde', type: 'button', onclick: () => elegirFotos.click() }, icono('foto'), 'Agregar fotos');
   const pintarFotos = () => {
     const tope = nivel ? nivel.limites.fotos : 2;
@@ -104,19 +107,25 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
     vaciar(miniaturas, archivos.map((a, i) => el('figure', { class: 'foto-negocio' },
       el('img', { src: a.url, alt: `Foto ${i + 1} del negocio` }),
       el('button', { class: 'boton-icono', type: 'button', 'aria-label': `Quitar foto ${i + 1}`, onclick: () => { URL.revokeObjectURL(a.url); archivos.splice(i, 1); pintarFotos(); } }, icono('cerrar')))));
-    notaFotos.textContent = `${archivos.length} de ${tope} fotos que permite tu plan. JPG, PNG o WebP de hasta 5 MB.`;
+    notaFotos.textContent = `${archivos.length} de ${tope} fotos que permite tu plan. JPG, PNG o WebP (las reducimos para que se suban rápido).`;
     botonFotos.hidden = archivos.length >= tope;
   };
-  elegirFotos.addEventListener('change', () => {
+  elegirFotos.addEventListener('change', async () => {
     const tope = nivel ? nivel.limites.fotos : 2;
-    for (const f of elegirFotos.files) {
-      const problema = validarFoto(f);
-      if (problema) { avisar(problema); continue; }
-      if (archivos.length >= tope) { avisar(`Tu plan permite ${tope} fotos. Sube de plan para agregar más.`); break; }
-      archivos.push({ archivo: f, url: URL.createObjectURL(f) });
-    }
+    const elegidas = [...elegirFotos.files];
     elegirFotos.value = '';
-    pintarFotos();
+    botonFotos.disabled = true;
+    try {
+      for (const f of elegidas) {
+        if (archivos.length >= tope) { avisar(`Tu plan permite ${tope} fotos. Sube de plan para agregar más.`); break; }
+        notaFotos.textContent = MENSAJE_PREPARANDO;
+        try {
+          const lista = await prepararParaSubir(f);
+          if (archivos.length >= tope) break;
+          archivos.push({ archivo: lista, url: URL.createObjectURL(lista) });
+        } catch (e) { avisar(e.message); }
+      }
+    } finally { botonFotos.disabled = false; pintarFotos(); }
   });
 
   const ofertas = editorFilas({ max: () => (nivel ? nivel.limites.ofertas : 3), nombre: 'oferta', campos: CAMPOS_OFERTA, agregarTexto: 'Agregar producto o servicio' });
@@ -178,36 +187,53 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
   };
 
   vaciar(detalle,
-    el('h4', { class: 'subtitulo' }, '2. Tu negocio'),
+    el('h3', { class: 'subtitulo' }, 'Tu negocio'),
     el('label', { class: 'etiqueta', for: 'neg-nombre' }, 'Nombre del negocio'), el('input', { id: 'neg-nombre', name: 'negocio', required: true, maxlength: 120 }),
     el('label', { class: 'etiqueta', for: 'neg-rubro' }, 'Rubro'), rubro,
     el('p', { class: 'nota' }, 'Te pediremos:'), requisitos,
+    el('p', { class: 'nota' }, 'Para evitar estafas, verificamos el RUC y la ubicación de cada negocio.'),
+    el('label', { class: 'etiqueta', for: 'neg-ruc' }, 'RUC del negocio'),
+    el('input', { id: 'neg-ruc', name: 'ruc', required: true, inputmode: 'numeric', maxlength: 14, autocomplete: 'off', placeholder: '11 dígitos' }),
     el('label', { class: 'etiqueta', for: 'neg-desc' }, 'Qué ofreces'), desc, contador,
     el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, 'Fotos del local'), notaFotos, miniaturas, botonFotos, elegirFotos),
     el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, 'Productos y servicios con precio'), ofertas.nodo),
-    el('label', { class: 'etiqueta', for: 'neg-direccion' }, 'Dirección'), el('input', { id: 'neg-direccion', name: 'direccion', maxlength: 160, placeholder: 'Jr. 28 de Julio 100, Huamanga' }),
-    el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, 'Ubicación en el mapa'), selectorUbicacion({ ayuda: 'Toca el mapa donde está tu local. Puedes arrastrar el pin.' })),
+    el('label', { class: 'etiqueta', for: 'neg-direccion' }, 'Dirección'), el('input', { id: 'neg-direccion', name: 'direccion', required: true, minlength: 8, maxlength: 160, placeholder: 'Jr. 28 de Julio 100, Huamanga' }),
+    el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, 'Ubicación en el mapa (obligatoria)'), selectorUbicacion({ ayuda: 'Toca el mapa donde está tu local (obligatorio). Puedes arrastrar el pin.' })),
     el('label', { class: 'etiqueta', for: 'neg-contacto' }, 'Teléfono o correo para administración'),
     el('input', { id: 'neg-contacto', name: 'contacto', required: true, maxlength: 120 }),
     el('p', { class: 'nota' }, 'Con este dato coordinamos la verificación y el pago. Solo en Premium lo ven los viajeros.'),
-    el('h4', { class: 'subtitulo' }, '3. Lo que muestran los planes superiores'),
+    el('h3', { class: 'subtitulo' }, 'Lo que muestran los planes superiores'),
     contactoPlus, ...premium,
-    el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, 'Enviar solicitud'));
+    el('div', { class: 'negocio-acciones' },
+      el('button', { class: 'boton boton-borde', type: 'button', onclick: alCancelar }, 'Cancelar'),
+      el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, 'Enviar solicitud')));
 
-  const form = el('form', { class: 'tarjeta form-plan form-negocio', novalidate: true },
-    el('h3', { class: 'titulo-bloque' }, 'Registrar o promocionar mi negocio'),
-    el('p', { class: 'nota' }, 'Artesanos, movilidad, agencias, hospedajes y restaurantes. LlegueYa verifica cada negocio antes de mostrarlo, para que el viajero viva una buena experiencia.'),
-    el('h4', { class: 'subtitulo' }, '1. Elige tu plan'),
-    comparacionPlanes(planes, niveles, aplicarNivel), resumenPlan, detalle);
+  // Se aceptan espacios y guiones al pegar «20 100 113 610»: se limpian al escribir.
+  const ruc = detalle.querySelector('#neg-ruc');
+  ruc.addEventListener('input', () => { ruc.value = ruc.value.replace(/[\s-]/g, ''); });
+
+  // Selector de plan: se puede cambiar sin perder lo escrito (los campos no cambian, solo se habilitan o bloquean).
+  const orden = { basico: 0, plus: 1, premium: 2 };
+  const ordenados = [...planes].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
+  const selectorPlan = el('select', { id: 'neg-plan', name: 'plan_id', required: true },
+    ordenados.map(p => el('option', { value: p.id, selected: p.id === planInicial.id || null }, `${p.nombre} · ${precioPlan(p)}`)));
+  selectorPlan.addEventListener('change', () => aplicarNivel(planes.find(p => p.id === selectorPlan.value)));
+
+  const form = el('form', { class: 'form-plan form-negocio', novalidate: true },
+    el('label', { class: 'etiqueta', for: 'neg-plan' }, 'Tu plan'), selectorPlan, resumenPlan, detalle);
 
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (!nivel) { avisar('Elige un plan primero.'); return; }
     const fd = new FormData(form);
-    const d = Object.fromEntries(['negocio', 'rubro', 'descripcion', 'direccion', 'contacto', 'plan_id', 'whatsapp', 'horario', 'enlace']
+    const d = Object.fromEntries(['negocio', 'rubro', 'ruc', 'descripcion', 'direccion', 'contacto', 'plan_id', 'whatsapp', 'horario', 'enlace']
       .map(k => [k, String(fd.get(k) || '').trim()]));
     if (!d.negocio || !d.rubro || !d.descripcion || !d.contacto) { avisar('Completa nombre, rubro, qué ofreces y el teléfono o correo.'); return; }
-    if (fd.get('lat')) { d.lat = Number(fd.get('lat')); d.lon = Number(fd.get('lon')); }
+    d.ruc = d.ruc.replace(/[\s-]/g, '');
+    if (!rucValido(d.ruc)) { avisar('El RUC no es válido: son 11 dígitos y empieza con 10, 15, 17 o 20.'); return; }
+    if (d.direccion.length < 8) { avisar('Escribe la dirección completa de tu negocio.'); return; }
+    if (!fd.get('lat') || !fd.get('lon')) { avisar('Marca la ubicación de tu negocio en el mapa.'); return; }
+    d.lat = Number(fd.get('lat')); d.lon = Number(fd.get('lon'));
     const filas = (nombre, ids) => limpiarOfertas(leerFilas(fd, nombre, ids).map(f => ({ nombre: f.nombre, precio_desde: f.precio, detalle: f.detalle })), 40);
     d.ofertas = filas('oferta', ['nombre', 'precio', 'detalle']).slice(0, nivel.limites.ofertas);
     d.carta = nivel.limites.carta ? filas('carta', ['nombre', 'precio', 'detalle']) : [];
@@ -233,7 +259,53 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
     } catch (e) { avisar(e.message); }
     finally { boton.disabled = false; boton.textContent = 'Enviar solicitud'; }
   });
-  return form;
+
+  aplicarNivel(planInicial);
+  // ¿Hay algo escrito que se perdería al cerrar? (el plan elegido no cuenta)
+  const sucio = () => archivos.length > 0 || [...form.elements].some(e => e.name && e.name !== 'plan_id' && !e.closest('.mapa-selector') && (
+    e.type === 'checkbox' ? e.checked : e.tagName !== 'BUTTON' && String(e.value).trim() !== ''));
+  const limpiar = () => { for (const a of archivos) URL.revokeObjectURL(a.url); archivos = []; };
+  return { form, sucio, limpiar };
+}
+
+// ---------------------------------------------------------------- Ventana del formulario (un plan, encima de la página)
+function abrirVentana(rubros, planes, niveles, plan, alEnviar) {
+  let preguntando = false;
+  const { form, sucio, limpiar } = construirFormulario(rubros, planes, niveles, plan, () => { d.close(); alEnviar(); }, () => pedirCierre());
+  const pedirCierre = async () => {
+    if (preguntando) return;
+    if (sucio()) {
+      preguntando = true;
+      const descartar = await confirmar({ titulo: 'Descartar los datos', mensaje: '¿Descartar los datos? Lo que escribiste no se guardará.', aceptar: 'Descartar', cancelar: 'Seguir editando', peligro: true });
+      preguntando = false;
+      if (!descartar) return;
+    }
+    d.close();
+  };
+  const d = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'negocio-titulo' },
+    el('header', { class: 'negocio-modal-cab' },
+      el('h2', { id: 'negocio-titulo' }, 'Registrar mi negocio'),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Cerrar', onclick: pedirCierre }, icono('cerrar'))),
+    el('div', { class: 'negocio-modal-cuerpo' },
+      el('p', { class: 'nota' }, 'Artesanos, movilidad, agencias, hospedajes y restaurantes. LlegueYa verifica cada negocio antes de mostrarlo, para que el viajero viva una buena experiencia.'),
+      form));
+  d.addEventListener('cancel', ev => { ev.preventDefault(); pedirCierre(); });   // Escape
+  d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); limpiar(); d.remove(); });
+  document.body.append(d);
+  document.body.classList.add('modal-abierto');      // sin scroll de la página de fondo
+  d.showModal();
+  d.querySelector('#neg-nombre').focus();
+  // El mapa (Leaflet) se mide al abrir: se le avisa del tamaño real de la ventana.
+  const medir = () => window.dispatchEvent(new Event('resize'));
+  requestAnimationFrame(() => requestAnimationFrame(medir));
+  setTimeout(medir, 300);
+}
+
+export function formularioNegocio(rubros, planes, niveles, alEnviar) {
+  return el('section', { class: 'tarjeta form-plan form-negocio-planes' },
+    el('h3', { class: 'titulo-bloque' }, 'Registrar o promocionar mi negocio'),
+    el('p', { class: 'nota' }, 'Elige un plan y completa los datos de tu negocio en una ventana. LlegueYa verifica cada negocio antes de mostrarlo.'),
+    comparacionPlanes(planes, niveles, plan => abrirVentana(rubros, planes, niveles, plan, alEnviar)));
 }
 
 // ---------------------------------------------------------------- Ficha pública (Servicios)
