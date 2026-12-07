@@ -25,6 +25,9 @@
     { "name": "LIMITE_ASISTENTE", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } },   // Willaq Uma
     { "name": "LIMITE_SUBIDAS",   "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }    // subida de fotos
   ],
+  // Mantiene despierto el backend de Render free (se duerme tras 15 min sin tráfico): ver §4.6 del doc de integración.
+  // Para desactivarlo, deja la lista vacía ("crons": []) y vuelve a desplegar.
+  "triggers": { "crons": ["*/10 * * * *"] },
   "observability": { "enabled": true }
   // Por ahora se publica en *.workers.dev (sin dominio propio). Si más adelante compras un dominio
   // y lo añades a Cloudflare, descomenta y ajusta (después actualiza APP_ORIGIN en Render):

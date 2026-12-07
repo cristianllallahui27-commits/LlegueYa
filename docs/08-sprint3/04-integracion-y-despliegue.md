@@ -137,6 +137,13 @@ Sin cambios: balanceo con afinidad por sesión, failover entre backends, la firm
 - Para decidir ruta, límite y tamaño, el borde usa la ruta **decodificada** (`/auth/%65ntrar` cuenta como `/auth/entrar`), porque el backend también la decodifica; al backend se reenvía la ruta tal como llegó. Una ruta mal codificada recibe `400`.
 - Los números de `namespace_id` (4101 a 4103) deben ser únicos en la cuenta de Cloudflare.
 
+### Mantener despierto el backend (Cron Trigger)
+
+- **Por qué:** Render gratuito duerme el servicio tras 15 minutos sin tráfico y despertarlo tarda cerca de 50 segundos; la primera persona que entra después de una pausa esperaría ese tiempo.
+- **Cómo:** el Worker tiene un Cron Trigger (`"triggers": { "crons": ["*/10 * * * *"] }` en `wrangler.jsonc`) que cada 10 minutos ejecuta la función `scheduled`. Esta hace un `GET /api/v1/health` a cada backend de `ORIGENES` con la misma firma `X-LlegueYa-Borde` de las peticiones normales, con un máximo de espera de 60 s (cubre un arranque en frío), un solo intento por backend y sin tocar el `fetch` de los visitantes. Solo escribe en el registro el estado (por ejemplo `calentar backend 1: 200`), nunca la clave ni mensajes de error. Los Cron Triggers están disponibles en el plan gratuito de Workers (hasta 5 por cuenta, según la página de límites de Cloudflare); este usa uno.
+- **Cálculo de horas:** Render free incluye 750 horas de instancia al mes; un mes de 31 días tiene 744 horas (31 × 24). Con el servicio siempre despierto se consumen unas 744 h, así que **alcanza para un solo servicio**; un segundo servicio gratuito encendido todo el mes superaría las 750 h. Por eso no conviene agregar más backends al plan free mientras el cron esté activo.
+- **Cómo desactivarlo:** en `wrangler.jsonc` poner `"triggers": { "crons": [] }` y volver a desplegar (un arreglo vacío elimina el cron; si se borra el bloque, el cron ya desplegado se queda). También se puede borrar desde el panel: Workers y Pages, llegueya-borde, Triggers, tres puntos, Delete. Los cambios pueden tardar hasta 15 minutos en aplicarse. Con el cron apagado, el backend vuelve a dormirse y la web muestra el aviso «El servidor está despertando».
+
 ### Pasos manuales en Cloudflare
 
 No hay pasos nuevos para el despliegue: el job `desplegar` de `ci.yml` ya ejecuta `wrangler deploy`, que crea los tres límites a partir de `wrangler.jsonc`. Los límites no aparecen en el panel; para ver los `429` se usa **Workers y Pages → llegueya-borde → Observabilidad (Logs)**. Para ver los tiempos, `Server-Timing` y `X-Request-Id` aparecen en las cabeceras de respuesta.

@@ -1,6 +1,6 @@
 // Pruebas Jest del API Gateway (infra/cloudflare/borde/src/gateway.js y logica.js): rutas, límites, tamaño,
 // identificador de petición, caché de fotos, cabeceras de seguridad y reintento cuando el backend despierta.
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { crearBorde, resolverServicio, grupoDeLimite, limiteDeCuerpo, idDePeticion, esFotoCatalogo, crearLimitadorMemoria,
   aplicarSeguridad, rutaParaDecidir, LIMITE_JSON_BYTES, LIMITE_SUBIDA_BYTES, MENSAJE_NO_DISPONIBLE, REINTENTO_DESPIERTA_MS }
@@ -324,4 +324,62 @@ test('GET /auth/callback consume el code de OAuth: nunca se reintenta ni cambia 
   n = 0;
   await borde.fetch(pet('/api/v1/auth/%63allback?code=1'), env);
   assert.equal(n, 1);
+});
+
+// ---- Cron Trigger: mantener despierto el backend ----
+test('scheduled: GET /api/v1/health a cada origen con la firma, usando waitUntil', async () => {
+  const llamadas = [];
+  const pedir = async (url, init) => { llamadas.push({ url, init }); return new Response('{}'); };
+  const logs = jest.spyOn(console, 'log').mockImplementation(() => {});
+  const borde = crearBorde({ fetch: pedir, esperar: sinEspera });
+  const pendientes = [];
+  await borde.scheduled({ cron: '*/10 * * * *' }, { ...env, ORIGENES: `${A}, https://api-2.ejemplo.pe/` }, { waitUntil: p => pendientes.push(p) });
+  assert.equal(pendientes.length, 1);
+  await Promise.all(pendientes);
+  assert.deepEqual(llamadas.map(l => l.url).sort(), [`${A}/api/v1/health`, 'https://api-2.ejemplo.pe/api/v1/health']);
+  for (const l of llamadas) {
+    assert.equal(l.init.method, 'GET');
+    assert.equal(l.init.headers['X-LlegueYa-Borde'], 'secreto');
+    assert.ok(l.init.signal instanceof AbortSignal);
+  }
+  const texto = logs.mock.calls.map(c => c.join(' ')).join('\n');
+  assert.match(texto, /backend 1: 200/);
+  assert.ok(!texto.includes('secreto'));
+  logs.mockRestore();
+});
+
+test('scheduled: tolera errores y caídas, no reintenta y no rompe el fetch', async () => {
+  let n = 0;
+  const logs = jest.spyOn(console, 'log').mockImplementation(() => {});
+  const pedir = async (url) => { n++; if (url.startsWith(A)) throw Object.assign(new Error('clave secreto filtrada'), { name: 'TimeoutError' }); return dormido(); };
+  const borde = crearBorde({ fetch: pedir, esperar: sinEspera });
+  await borde.scheduled({}, { ...env, ORIGENES: `${A},https://api-2.ejemplo.pe` }, undefined);   // sin ctx: espera directamente
+  assert.equal(n, 2);                                                                              // un intento por origen
+  const texto = logs.mock.calls.map(c => c.join(' ')).join('\n');
+  assert.match(texto, /backend 1: error \(TimeoutError\)/);
+  assert.match(texto, /backend 2: 404/);
+  assert.ok(!texto.includes('secreto filtrada'));
+  logs.mockRestore();
+  await borde.scheduled({}, { ...env, ORIGENES: '' }, {});                                         // sin backends: no hace nada
+  assert.equal(n, 2);
+  const b = nuevo();
+  assert.equal((await b.borde.fetch(pet('/api/v1/eventos'), env)).status, 200);                    // el fetch sigue igual
+});
+
+test('Valores por defecto: fetch global, reloj, identificador y espera reales (sin inyecciones)', async () => {
+  const antes = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+  let n = 0;
+  globalThis.fetch = async () => (++n === 1 ? dormido() : new Response('{"ok":1}'));
+  globalThis.setTimeout = (f) => { f(); return 0; };   // la espera de 5 s del reintento no debe durar de verdad
+  try {
+    const r = await crearBorde().fetch(pet('/api/v1/eventos'), env);
+    assert.equal(r.status, 200);
+    assert.equal(n, 2);
+    assert.match(r.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
+    assert.ok(r.headers.get('server-timing').startsWith('borde;dur='));
+    await crearBorde().scheduled({}, env, undefined);   // calentar con el fetch global
+    assert.equal(n, 3);
+  } finally {
+    globalThis.fetch = antes.fetch; globalThis.setTimeout = antes.setTimeout;
+  }
 });

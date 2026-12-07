@@ -30,6 +30,7 @@ export const TIMEOUT_ORIGEN_MS = 75_000;
 export const MENSAJE_NO_DISPONIBLE = 'El servidor está despertando, intenta en unos segundos';
 export const REINTENTO_DESPIERTA_MS = 5_000;   // espera antes del único reintento de un GET cuando el backend no responde
 export const RONDA_RAPIDA_MS = 20_000;         // solo se reintenta si el fallo fue rápido (no un timeout de 75 s)
+export const TIMEOUT_CALENTAR_MS = 60_000;     // cubre el arranque en frío de Render (~50 s)
 export const RETRY_AFTER_DESPIERTA_S = '15';
 
 // Un 404 o 503 JSON del backend (FastAPI, con su detail) NO es una caída: solo el de Render sin servidor o un 502/503/504 no JSON.
@@ -154,7 +155,29 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
     return r.ok ? null : { esperaS: r.esperaS };
   }
 
+  // Cron Trigger: un GET /api/v1/health por backend para que Render free no se duerma. Sin reintentos; solo registra el estado.
+  async function calentar(env) {
+    const origenes = listarOrigenes(env.ORIGENES);
+    await Promise.all(origenes.map(async (origen, i) => {
+      try {
+        const r = await pedir(origen + '/api/v1/health', {
+          method: 'GET', redirect: 'manual',
+          headers: { 'X-LlegueYa-Borde': env.BORDE_CLAVE || '', 'X-Request-Id': generarId() },
+          ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(TIMEOUT_CALENTAR_MS) } : {}),
+        });
+        try { if (r.body) r.body.cancel(); } catch { /* sin cuerpo */ }
+        console.log(`calentar backend ${i + 1}: ${r.status}`);
+      } catch (e) {
+        console.log(`calentar backend ${i + 1}: error (${e && e.name ? e.name : 'desconocido'})`);   // nunca el mensaje ni la clave
+      }
+    }));
+  }
+
   return {
+    async scheduled(_evento, env, ctx) {
+      const tarea = calentar(env);
+      if (ctx && ctx.waitUntil) ctx.waitUntil(tarea); else await tarea;
+    },
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
       const t0 = ahora();
