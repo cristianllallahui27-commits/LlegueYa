@@ -15,7 +15,7 @@ por_servicio = defaultdict(lambda: [0, 0, 0, 0])
 for archivo, info in data['files'].items():
     partes = Path(archivo).parts
     servicio = partes[partes.index('services') + 1]
-    if not con_base and archivo.endswith('infraestructura.py') and servicio in ('catalogo', 'comunidad'):
+    if not con_base and archivo.endswith('infraestructura.py') and servicio in ('catalogo', 'comunidad', 'eventos', 'publicidad', 'notificaciones'):
         print(f'  (sin TEST_DATABASE_URL: {archivo} se mide solo en CI con PostgreSQL)')
         continue
     s = info['summary']

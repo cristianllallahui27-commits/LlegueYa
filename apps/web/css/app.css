@@ -818,7 +818,6 @@ p { text-wrap: pretty; }
 }
 /* Sin parpadeos: reservar el espacio de las imágenes y respetar «reducir movimiento» */
 img { height: auto; }
-.post-media img, .ficha-portada img { aspect-ratio: 4 / 5; object-fit: cover; width: 100%; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
 /* Sin arcos ni contornos escalonados: formas simples */
@@ -1051,10 +1050,7 @@ button, .perfil-boton, .riel a, .post-media, .marca, img, svg { -webkit-user-sel
   .categoria, .categoria:first-child { min-height: 38px; font-size: .85rem; }
 }
 /* Fotos del muro: altura moderada para que la publicación se lea completa en pantalla. */
-.post .carrusel { max-height: 420px; }
-.post .carrusel > *, .post .carrusel img { height: 420px; max-height: 420px; object-fit: cover; }
-.post-media img { max-height: 460px; object-fit: cover; }
-@media (max-width: 720px) { .post .carrusel, .post .carrusel > *, .post .carrusel img { height: 320px; max-height: 320px; } .post-media img { max-height: 340px; } }
+/* La altura de las fotos del muro la fija el contenedor .post-media (bloque «Fotos que llenan su espacio», al final). */
 
 /* ---------- Transporte público (paraderos y pasaje) ---------- */
 .transporte-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 8px 0 12px; }
@@ -1657,7 +1653,6 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .historia-mas summary { cursor: pointer; font-weight: 700; color: var(--verde); margin: 4px 0 8px; }
 .creditos-plegables > summary { cursor: pointer; font: 700 1rem/1.2 var(--display); color: var(--texto-2); }
 /* Ficha: portada de altura razonable y paraderos como lista limpia */
-.ficha-portada .carrusel, .ficha-portada .carrusel > *, .ficha-portada .carrusel img { height: 100%; max-height: none; }
 @media (max-width: 720px) { .ficha-portada { aspect-ratio: 4 / 3; max-height: min(520px, 75vh); } }
 .ficha-portada .contador-fotos { top: auto; bottom: 10px; }
 .opcion-cuerpo .paraderos { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; border: 0; background: none; }
@@ -1874,3 +1869,43 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 .contador-historia { margin: 0; text-align: right; }
 .formulario-admin .dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 640px) { .formulario-admin .dos-columnas { grid-template-columns: 1fr; } }
+
+
+/* ================================================================ Fotos que llenan su espacio
+   Regla común: el contenedor fija la proporción (aspect-ratio) y la foto lo cubre entero
+   (object-fit: cover), sin hueco de línea base ni franjas grises, sea vertical, horizontal o cuadrada. */
+.post-media, .ficha-portada, .galeria-negocio { position: relative; overflow: hidden; background: var(--crema); }
+.post-media { width: 100%; aspect-ratio: 4 / 5; max-height: 520px; }
+.post-media.horizontal { aspect-ratio: 4 / 3; }
+.post-media.galeria-negocio { aspect-ratio: 16 / 9; max-height: none; }
+.post-media:has(.foto-anuncio) { aspect-ratio: 16 / 9; max-height: none; }
+.post-media > img, .post-media > .sin-foto, .post-media > .carrusel,
+.ficha-portada > .carrusel, .galeria-negocio > .carrusel { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; }
+.post-media .carrusel > *, .ficha-portada .carrusel > *, .galeria-negocio .carrusel > * { height: 100%; max-height: none; }
+.post-media img, .ficha-portada img, .galeria-negocio img,
+.carrusel > img, .carrusel > picture > img {
+  display: block; width: 100%; height: 100%; max-height: none; aspect-ratio: auto; object-fit: cover; object-position: center; }
+.carrusel > picture { display: block; }
+.celda img, .hoja-mini img, .terminal-mini img, .mapa-tarjeta-foto img, .terminal-mas-foto img, .fila-lugar > img,
+.lista-mapa img, .miniatura img, .foto-negocio img, .foto-tarjeta-img, .evento-foto, .foto-previa, .admin-foto,
+.popup-lugar img, .terminal-destino-foto img { display: block; object-fit: cover; object-position: center; }
+.foto-previa, .evento-foto, .foto-vacia { background: var(--crema); }
+.admin-foto { width: 100%; aspect-ratio: 16 / 9; max-height: none; }
+.foto-anuncio { display: block; width: 100%; height: 100%; aspect-ratio: auto; max-height: none; object-fit: cover; }
+.zona-foto img { display: block; object-fit: cover; }
+@media (max-width: 720px) { .post-media { max-height: 440px; } }
+
+/* ================================================================ Tarjetas con su propia altura
+   Al desplegar «Ver detalles», «Destinos…», la historia de una fiesta, etc., solo crece la tarjeta tocada;
+   las vecinas de la fila conservan su altura (sin estirarse ni dejar espacio vacío). */
+.eventos-rejilla, .terminales-rejilla, .admin-rejilla, .calendario-arriba { align-items: start; }
+.eventos-rejilla > *, .terminales-rejilla > *, .admin-rejilla > * { align-self: start; }
+.lista-negocios, .lista-mapa { align-items: start; }
+.evento-destacado { align-self: start; }
+.evento-destacado-foto { align-self: stretch; }
+.foto-previa, .terminal-foto img, .evento-destacado-foto img, .evento-tarjeta-foto img { display: block; }
+.terminal-foto img, .evento-destacado-foto img, .evento-tarjeta-foto img { object-position: center; }
+
+/* «Sin foto» conserva su diseño (rejilla centrada y apilada) y llena el contenedor */
+.post-media .sin-foto, .ficha-portada .sin-foto, .galeria-negocio .sin-foto { display: grid; place-content: center; justify-items: center; width: 100%; height: 100%; }
+.post-media > .sin-foto, .ficha-portada > .sin-foto { position: absolute; inset: 0; }

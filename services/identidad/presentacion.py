@@ -1,14 +1,14 @@
 from dataclasses import asdict
 import os
 from typing import Optional
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import APIRouter, BackgroundTasks, FastAPI, File, Request, UploadFile
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from services.compartido.limite import LimiteSimple
 from services.compartido.seguridad import aplicar_seguridad, ip_cliente
 from services.compartido.sesion import UsuarioSesion
-from .dominio import AuthError, DatosInvalidos
+from .dominio import FOTO_MAX_BYTES, AuthError, DatosInvalidos
 
 
 class RegistroEntrada(BaseModel):
@@ -41,11 +41,14 @@ class CodigoEntrada(BaseModel):
 RUTA_COOKIE = '/api'
 
 
-def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=True, limite=None):
+def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=True, limite=None, limite_foto=None, limite_imagenes=None):
     router = APIRouter()
     secure = origin.startswith('https://')
     # Contra fuerza bruta: pocos intentos de clave por IP y minuto.
     limite = limite or LimiteSimple(maximo=int(os.getenv('AUTH_LIMITE_MINUTO', '10')), ventana=60)
+    # Foto de perfil, por PERSONA (no por IP): cambiarla es poco frecuente; verla ocurre una vez por imagen del muro.
+    limite_foto = limite_foto or LimiteSimple(maximo=10, ventana=60)
+    limite_imagenes = limite_imagenes or LimiteSimple(maximo=600, ventana=60)
 
     def poner_sesion(response, session):
         response.set_cookie('ly_session', session, max_age=7 * 24 * 3600, httponly=True, secure=secure, samesite='lax', path=RUTA_COOKIE)
@@ -197,6 +200,54 @@ def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=Tr
             return {**asdict(usuario), 'admin': es_admin(usuario.correo)}
         except AuthError:
             return JSONResponse({'detail': 'Inicia sesión para continuar.'}, status_code=401)
+
+    async def usuario_o_401(request, topes=None, reciente=False):
+        try:
+            if acceso is None:
+                raise AuthError()
+            sesion = request.cookies.get('ly_session')
+            usuario = await (acceso.actual_reciente(sesion) if reciente else acceso.actual(sesion))
+        except AuthError:
+            return None, JSONResponse({'detail': 'Inicia sesión para continuar.'}, status_code=401)
+        if topes is not None and not topes.permitir(usuario.id):
+            return None, JSONResponse({'detail': 'Demasiadas solicitudes. Espera un minuto.'}, status_code=429)
+        return usuario, None
+
+    @router.put('/api/v1/perfil/foto')
+    async def subir_foto_perfil(request: Request, foto: UploadFile = File(...)):
+        usuario, r = await usuario_o_401(request, limite_foto)
+        if r:
+            return r
+        try:
+            url = await acceso.subir_foto(usuario, await foto.read(FOTO_MAX_BYTES + 1))
+        except DatosInvalidos as ex:
+            return JSONResponse({'detail': str(ex)}, status_code=413 if 'supera' in str(ex) else 422)
+        except AuthError as ex:
+            return error(ex)
+        return {'avatar': url}
+
+    @router.delete('/api/v1/perfil/foto')
+    async def quitar_foto_perfil(request: Request):
+        usuario, r = await usuario_o_401(request, limite_foto)
+        if r:
+            return r
+        try:
+            await acceso.quitar_foto(usuario)
+        except AuthError as ex:
+            return error(ex)
+        return Response(status_code=204)
+
+    @router.get('/api/v1/perfil/{usuario_id}/foto')
+    async def ver_foto_perfil(usuario_id: str, request: Request):
+        # `v` (la clave vigente) no se lee: solo rompe la caché del navegador. Siempre se sirve la foto actual.
+        _, r = await usuario_o_401(request, limite_imagenes, reciente=True)
+        if r:
+            return r
+        encontrada = await acceso.foto_vigente(usuario_id)
+        if encontrada is None:
+            return JSONResponse({'detail': 'Foto no disponible.'}, status_code=404)
+        # Privada (solo con sesión) y de corta vida, para que una foto cambiada se vea pronto aunque la URL tenga otro `v`.
+        return Response(encontrada[0], media_type=encontrada[1], headers={'Cache-Control': 'private, max-age=300', 'Vary': 'Cookie'})
 
     @router.post('/api/v1/auth/logout')
     def logout(request: Request):

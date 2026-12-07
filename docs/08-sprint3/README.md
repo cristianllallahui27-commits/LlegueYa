@@ -10,7 +10,7 @@
 | [1. Arquitectura implementada](01-arquitectura-implementada.md) | Lo implementado frente al SDD, lo que quedó como propuesta y las decisiones tomadas en el Sprint 3 |
 | [2. Diagramas C4 y despliegue](02-diagramas-c4-y-despliegue.md) | Vistas C1–C4 actualizadas y diagrama de despliegue real con nodos, protocolos y puertos |
 | [3. Configuración](03-configuracion.md) | Variables de entorno por entorno (sin valores), Supabase, Google y Cloudflare |
-| [4. Integración y despliegue](04-integracion-y-despliegue.md) | Flujo CI/CD, comunicación entre componentes, procedimiento de publicación, reversión y verificación |
+| [4. Integración y despliegue](04-integracion-y-despliegue.md) | Flujo CI/CD, comunicación entre componentes, Cloudflare como API Gateway, procedimiento de publicación, reversión y verificación |
 | [5. Seguridad de IA y caché](05-seguridad-ia-y-cache.md) | Willaq Uma con Gemini: amenazas y controles; caché del asistente |
 | [6. Reproducibilidad](06-reproducibilidad.md) | Desde un clon limpio: local, Docker, pruebas, scripts y publicación |
 | [`evidencias/`](evidencias/README.md) | Lista de evidencias por capturar tras el despliegue |

@@ -128,6 +128,13 @@ class ReglaPublicidad(ValueError):
     """Mensaje apto para mostrar al usuario."""
 
 
+class ConflictoVersion(ReglaPublicidad):
+    """Otro proceso cambió el mismo negocio entre leerlo y guardarlo (control optimista de la base)."""
+
+    def __init__(self):
+        super().__init__('Otro cambio se aplicó al mismo tiempo en este negocio. Vuelve a intentarlo.')
+
+
 class NoEncontrada(LookupError):
     pass
 
@@ -203,6 +210,8 @@ class Solicitud:
     # Último plan de pago que terminó sin renovarse (para invitar a renovar; se borra al volver a pagar).
     plan_vencido_id: Optional[str] = None
     vencido_en: Optional[datetime] = None
+    # Número de versión guardado en la base (0 = aún no guardada). Lo maneja el repositorio; no cuenta para comparar.
+    version: int = field(default=0, compare=False, repr=False)
 
     @property
     def requisitos_completos(self) -> bool:

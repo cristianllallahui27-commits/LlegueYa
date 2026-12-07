@@ -340,6 +340,120 @@
         ]
       }
     },
+    "/api/v1/perfil/foto": {
+      "put": {
+        "tags": [
+          "Identidad"
+        ],
+        "summary": "Subir o reemplazar mi foto de perfil (JPG, PNG o WebP, hasta 2 MB)",
+        "operationId": "subir_foto_perfil_api_v1_perfil_foto_put",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_subir_foto_perfil_api_v1_perfil_foto_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Identidad"
+        ],
+        "summary": "Quitar mi foto de perfil",
+        "operationId": "quitar_foto_perfil_api_v1_perfil_foto_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/perfil/{usuario_id}/foto": {
+      "get": {
+        "tags": [
+          "Identidad"
+        ],
+        "summary": "Ver la foto de perfil vigente de una persona",
+        "operationId": "ver_foto_perfil_api_v1_perfil__usuario_id__foto_get",
+        "parameters": [
+          {
+            "name": "usuario_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Usuario Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "tags": [
@@ -3525,6 +3639,20 @@
           "foto"
         ],
         "title": "Body_subir_foto_api_v1_publicidad_fotos_post"
+      },
+      "Body_subir_foto_perfil_api_v1_perfil_foto_put": {
+        "properties": {
+          "foto": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Foto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "foto"
+        ],
+        "title": "Body_subir_foto_perfil_api_v1_perfil_foto_put"
       },
       "CambioPlanEntrada": {
         "properties": {

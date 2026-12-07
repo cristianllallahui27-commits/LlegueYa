@@ -1,6 +1,6 @@
 from urllib.parse import urlencode
 import httpx
-from .dominio import CLAVE_INCORRECTA, CODIGO_INVALIDO, CORREO_REGISTRADO, AuthError, Credencial, Usuario
+from .dominio import CLAVE_INCORRECTA, CODIGO_INVALIDO, CORREO_REGISTRADO, NOMBRE_FOTO, UUID, AuthError, Credencial, Usuario, url_foto
 
 # Códigos de error de Supabase Auth → mensaje claro para el usuario.
 MENSAJES = {
@@ -22,9 +22,14 @@ MENSAJES = {
 
 
 class Supabase:
-    def __init__(self, url, key, origin, transport=None):
+    def __init__(self, url, key, origin, transport=None, secreta=None):
         self.url, self.key, self.origin = url, key, origin
         self.transport = transport
+        self.secreta = secreta   # sb_secret_ (solo del servidor): permite guardar la foto de perfil en app_metadata
+
+    @property
+    def fotos_persistentes(self):
+        return bool(self.secreta)
 
     def autorizar(self, challenge):
         return self.url + '/auth/v1/authorize?' + urlencode({
@@ -33,8 +38,8 @@ class Supabase:
             'scopes': 'openid email profile',
         })
 
-    async def request(self, method, path, token=None, body=None):
-        headers = {'apikey': self.key}
+    async def request(self, method, path, token=None, body=None, admin=False):
+        headers = {'apikey': self.secreta if admin else self.key}
         if token:
             headers['Authorization'] = 'Bearer ' + token
         try:
@@ -98,6 +103,21 @@ class Supabase:
         # No persistimos refresh ni tokens Google en esta etapa local.
         return self._credencial(await self.request('POST', 'token?grant_type=pkce', body={'auth_code': code, 'code_verifier': verifier}))
 
+    async def fijar_foto(self, usuario_id, clave):
+        """Guarda (o quita, con None) la clave de la foto en app_metadata: el usuario no puede editarla."""
+        if not self.secreta or not UUID.match(usuario_id or ''):
+            raise AuthError()
+        await self.request('PUT', f'admin/users/{usuario_id}', body={'app_metadata': {'foto_perfil': clave}}, admin=True)
+
+    async def foto_de(self, usuario_id):
+        """Clave de la foto vigente de cualquier persona (None si no tiene), leída de app_metadata con la clave secreta."""
+        if not self.secreta or not UUID.match(usuario_id or ''):
+            raise AuthError()
+        data = await self.request('GET', f'admin/users/{usuario_id}', admin=True)
+        meta = data.get('app_metadata')
+        foto = meta.get('foto_perfil') if isinstance(meta, dict) else None
+        return foto if isinstance(foto, str) and NOMBRE_FOTO.match(foto) else None
+
     async def usuario(self, token):
         data = await self.request('GET', 'user', token=token)
         if not isinstance(data.get('id'), str) or not data['id'] or data.get('is_anonymous'):
@@ -110,5 +130,9 @@ class Supabase:
         # Solo aceptamos avatares HTTPS de Google; cualquier otro valor se descarta.
         if not (isinstance(avatar, str) and avatar.startswith('https://lh3.googleusercontent.com/') and len(avatar) < 500):
             avatar = None
+        meta = data.get('app_metadata')
+        foto = meta.get('foto_perfil') if isinstance(meta, dict) else None
+        if isinstance(foto, str) and NOMBRE_FOTO.match(foto):   # la foto subida tiene prioridad sobre la de Google
+            avatar = url_foto(data['id'], foto)
         correo = data.get('email') if isinstance(data.get('email'), str) else None
         return Usuario(data['id'], str(name)[:100], avatar, correo.lower()[:254] if correo else None)

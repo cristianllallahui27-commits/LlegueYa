@@ -218,12 +218,11 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
     @router.get('/directorio')
     async def directorio(request: Request, rubro: Optional[str] = None):
         u = await verificar(request)
-        try:
-            items = pub.directorio(rubro)
+        try:   # la base se consulta en un hilo: no bloquea el servidor mientras responde PostgreSQL
+            cuerpo = await run_in_threadpool(lambda: {'items': [negocio_json(s, pub, u is not None) for s in pub.directorio(rubro)]})
         except ReglaPublicidad as ex:
             return error(ex)
-        return JSONResponse({'items': [negocio_json(s, pub, u is not None) for s in items]},
-                            headers={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
+        return JSONResponse(cuerpo, headers={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
 
     @router.post('/solicitudes')
     async def solicitar(request: Request, e: SolicitudEntrada):
@@ -231,19 +230,20 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if u is None:
             return JSONResponse(SESION, status_code=401)
         try:
-            s = pub.solicitar(u.id, u.nombre, e.negocio, e.rubro, e.descripcion, e.contacto, e.plan_id, e.enlace,
+            cuerpo = await run_in_threadpool(lambda: solicitud_json(
+                pub.solicitar(u.id, u.nombre, e.negocio, e.rubro, e.descripcion, e.contacto, e.plan_id, e.enlace,
                               e.lugar_slug, e.direccion, e.lat, e.lon, e.ofertas, e.fotos, e.videos, e.whatsapp,
-                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, e.testimonios, e.ruc)
+                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, e.testimonios, e.ruc), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
-        return JSONResponse(solicitud_json(s, pub), status_code=201)
+        return JSONResponse(cuerpo, status_code=201)
 
     @router.get('/mis-solicitudes')
     async def mias(request: Request):
         u = await verificar(request)
         if u is None:
             return JSONResponse(SESION, status_code=401)
-        return {'items': [solicitud_json(s, pub) for s in pub.mis_solicitudes(u.id)]}
+        return await run_in_threadpool(lambda: {'items': [solicitud_json(s, pub) for s in pub.mis_solicitudes(u.id)]})
 
     @router.post('/mis-solicitudes/{sid}/cambio-plan')
     async def cambio_plan(sid: str, request: Request, e: CambioPlanEntrada):
@@ -251,7 +251,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if u is None:
             return JSONResponse(SESION, status_code=401)
         try:
-            return solicitud_json(pub.solicitar_cambio_plan(u.id, sid[:40], e.plan_id[:40]), pub)
+            return await run_in_threadpool(lambda: solicitud_json(pub.solicitar_cambio_plan(u.id, sid[:40], e.plan_id[:40]), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
@@ -261,8 +261,8 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         _, r = await admin(request)
         if r:
             return r
-        return {'items': [solicitud_json(s, pub, admin=True) for s in pub.solicitudes(estado)],
-                'planes': [plan_json(p) for p in pub.planes(solo_activos=False)]}
+        return await run_in_threadpool(lambda: {'items': [solicitud_json(s, pub, admin=True) for s in pub.solicitudes(estado)],
+                                                'planes': [plan_json(p) for p in pub.planes(solo_activos=False)]})
 
     @router.post('/admin/planes')
     async def nuevo_plan(request: Request, e: PlanEntrada):
@@ -270,7 +270,8 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return JSONResponse(plan_json(pub.crear_plan(e.nombre, e.descripcion, e.precio, e.duracion_dias, e.destacado, nivel=e.nivel, moneda=e.moneda)), status_code=201)
+            plan = await run_in_threadpool(lambda: pub.crear_plan(e.nombre, e.descripcion, e.precio, e.duracion_dias, e.destacado, nivel=e.nivel, moneda=e.moneda))
+            return JSONResponse(plan_json(plan), status_code=201)
         except ReglaPublicidad as ex:
             return error(ex)
 
@@ -280,7 +281,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return plan_json(pub.editar_plan(pid[:40], **e.model_dump()))
+            return plan_json(await run_in_threadpool(lambda: pub.editar_plan(pid[:40], **e.model_dump())))
         except (NoEncontrada, ReglaPublicidad) as ex:
             return error(ex)
 
@@ -290,7 +291,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return solicitud_json(pub.marcar_requisito(sid[:40], e.requisito, e.cumple), pub, admin=True)
+            return await run_in_threadpool(lambda: solicitud_json(pub.marcar_requisito(sid[:40], e.requisito, e.cumple), pub, admin=True))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
@@ -300,7 +301,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return solicitud_json(pub.activar_pago(sid[:40], e.referencia, e.monto, e.moneda), pub, admin=True)
+            return await run_in_threadpool(lambda: solicitud_json(pub.activar_pago(sid[:40], e.referencia, e.monto, e.moneda), pub, admin=True))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
@@ -317,7 +318,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         if r:
             return r
         try:
-            return solicitud_json(pub.decidir(sid[:40], e.aprobar, e.motivo), pub, admin=True)
+            return await run_in_threadpool(lambda: solicitud_json(pub.decidir(sid[:40], e.aprobar, e.motivo), pub, admin=True))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 

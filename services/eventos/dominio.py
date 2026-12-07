@@ -38,6 +38,10 @@ class Evento:
     programa: tuple = field(default=())   # DiaPrograma por día, dentro de [inicio, fin], sin repetir, ordenado
 
     def __post_init__(self):
+        textos = [self.titulo, self.descripcion, self.lugar_texto, self.lugar_slug, self.fuente, self.fuente_url, self.foto_url,
+                  self.historia] + [t for d in (self.programa or ()) for t in (getattr(d, 'titulo', None), getattr(d, 'detalle', None))]
+        if any(isinstance(t, str) and '\x00' in t for t in textos):
+            raise ValueError('El texto contiene caracteres no permitidos.')   # PostgreSQL no admite NUL en texto
         if self.fin < self.inicio:
             raise ValueError('El evento termina antes de empezar.')
         if self.foto_url is not None and not _FOTO.match(self.foto_url):

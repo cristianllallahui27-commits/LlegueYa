@@ -5,8 +5,8 @@ import json
 
 root = Path(__file__).resolve().parents[1]
 files = sorted((root / 'supabase/migrations').glob('*.sql'))
-if len(files) != 10:
-    raise SystemExit('La instalación inicial espera las diez migraciones revisadas.')
+if not files:
+    raise SystemExit('No hay migraciones en supabase/migrations.')
 parts = [
     '-- LlegueYa: instalación inicial para un proyecto NUEVO y vacío.',
     '-- Ejecutar una vez en Supabase SQL Editor como propietario de migración.',

@@ -3,13 +3,13 @@ import { api } from '../api.js';
 import { avatar, error, foto, insigniaConfianza, postViajero, vacio } from '../componentes.js';
 import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
-import { estado, pedirAcceso } from '../estado.js';
+import { actualizarUsuario, estado, pedirAcceso } from '../estado.js';
 import { precioPlan } from '../util.js';
 import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
 import { cambiarSonido, sonar, sonidoActivo } from '../sonido.js';
 import { abrirGuia } from '../guia.js';
 import { borrarIntereses, tieneIntereses } from '../preferencias.js';
-import { PERSONAS, dibujoPersona, guardarAvatar, leerAvatar, reducirFoto } from '../avatarlocal.js';
+import { PERSONAS, dataUrlABlob, dibujoPersona, fotoAntigua, guardarAvatar, leerAvatar, reducirFoto, tieneFotoSubida } from '../avatarlocal.js';
 import { TIPOS } from '../util.js';
 
 function miViaje(viajes, recargar) {
@@ -45,20 +45,43 @@ function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
   ];
 }
 
+let migracionOfrecida = false;
+async function migrarFotoAntigua(u, cambiarFoto) {
+  const antigua = fotoAntigua(u.id);
+  if (!antigua) return;
+  if (tieneFotoSubida(estado.usuario)) { guardarAvatar(u.id, null); return; }   // la cuenta ya tiene foto: la del navegador sobra
+  if (migracionOfrecida) return;
+  migracionOfrecida = true;
+  if (!(await confirmar({ titulo: 'Pasar tu foto a tu cuenta', mensaje: 'Encontramos una foto de perfil guardada solo en este navegador. Si la subes, la verás en todos tus dispositivos y los demás viajeros también la verán.', aceptar: 'Subir mi foto' }))) return;
+  await cambiarFoto(async () => { await api.subirFotoPerfil(dataUrlABlob(antigua)); guardarAvatar(u.id, null); }, 'Tu foto ya está en tu cuenta');
+}
+
 function miCuenta(u) {
   const vista = el('div', { class: 'avatar-vista' }, avatar(u, 'avatar avatar-grande'));
   const repintar = () => vaciar(vista, avatar(u, 'avatar avatar-grande'));
+  // La foto vive en el servidor: se ve igual en cualquier dispositivo y para los demás viajeros.
+  const cambiarFoto = async (accion, exito) => {
+    try { await accion(); await actualizarUsuario(); repintar(); avisar(exito); }
+    catch (e) { avisar(e.message || 'No pudimos actualizar tu foto. Inténtalo otra vez.'); }
+  };
   const iconos = el('div', { class: 'avatar-iconos', role: 'group', 'aria-label': 'Elige tu personaje' }, PERSONAS.map(([id, nombre]) =>
     el('button', { class: 'icono-opcion persona-opcion', type: 'button', 'aria-label': `Personaje ${PERSONAS.findIndex(x => x[0] === id) + 1}`,
-      onclick: async () => { if (!(await confirmar({ titulo: 'Cambiar foto de perfil', mensaje: 'Usarás este personaje como tu foto de perfil.', aceptar: 'Guardar cambios' }))) return; try { guardarAvatar(u.id, { tipo: 'persona', persona: id }); repintar(); avisar('Foto de perfil actualizada'); } catch (e) { avisar(e.message); } } },
+      onclick: async () => {
+        const conFoto = tieneFotoSubida(estado.usuario);
+        if (!(await confirmar({ titulo: 'Cambiar foto de perfil', mensaje: conFoto ? 'Usarás este personaje y se quitará la foto que subiste.' : 'Usarás este personaje como tu foto de perfil.', aceptar: 'Guardar cambios' }))) return;
+        await cambiarFoto(async () => { if (conFoto) await api.quitarFotoPerfil(); guardarAvatar(u.id, { tipo: 'persona', persona: id }); }, 'Foto de perfil actualizada');
+      } },
       dibujoPersona(id))));
   const archivo = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
   archivo.addEventListener('change', async () => {
-    if (!archivo.files[0]) return;
-    if (!(await confirmar({ titulo: 'Cambiar foto de perfil', mensaje: 'Esta foto se verá como tu foto de perfil en este navegador.', aceptar: 'Guardar cambios' }))) { archivo.value = ''; return; }
-    try { guardarAvatar(u.id, { tipo: 'foto', data: await reducirFoto(archivo.files[0]) }); repintar(); avisar('Foto de perfil actualizada'); }
-    catch (e) { avisar(e.message); }
+    const elegida = archivo.files[0];
+    archivo.value = '';
+    if (!elegida) return;
+    if (!(await confirmar({ titulo: 'Cambiar foto de perfil', mensaje: 'Esta foto se guardará en tu cuenta y la verás igual en todos tus dispositivos. Los demás viajeros también la verán.', aceptar: 'Guardar cambios' }))) return;
+    await cambiarFoto(async () => { await api.subirFotoPerfil(await reducirFoto(elegida)); guardarAvatar(u.id, null); }, 'Foto de perfil actualizada');
   });
+  // Foto que una versión anterior dejó solo en este navegador: se ofrece pasarla a la cuenta (una vez por visita).
+  migrarFotoAntigua(u, cambiarFoto);
   // La clave nueva se confirma con un código de 6 dígitos enviado al correo de la cuenta.
   const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' },
     u.correo ? `Te enviaremos un código de 6 dígitos a ${u.correo} para crear tu clave nueva.` : 'Tu cuenta no tiene un correo asociado: entra con Google.');
@@ -96,11 +119,15 @@ function miCuenta(u) {
     preferencias,
     el('section', { class: 'tarjeta form-plan' },
       el('h3', { class: 'titulo-bloque' }, 'Mi foto de perfil'), vista,
-      el('p', { class: 'nota' }, 'Elige un personaje o sube una foto tuya. Se guarda en este navegador.'),
+      el('p', { class: 'nota' }, 'Elige un personaje o sube una foto tuya. La foto se guarda en tu cuenta y la ven los demás viajeros.'),
       iconos,
       el('div', { class: 'post-pie' },
         el('button', { class: 'boton boton-borde', type: 'button', onclick: () => archivo.click() }, icono('foto'), 'Subir mi foto'), archivo,
-        el('button', { class: 'boton boton-texto', type: 'button', onclick: async () => { if (!(await confirmar({ titulo: 'Quitar foto de perfil', mensaje: 'Volverás a tu foto de cuenta o a tus iniciales.', aceptar: 'Quitar', peligro: true }))) return; guardarAvatar(u.id, null); repintar(); avisar('Volviste a tu foto de cuenta o iniciales'); } }, 'Quitar'))),
+        el('button', { class: 'boton boton-texto', type: 'button', onclick: async () => {
+          if (!tieneFotoSubida(estado.usuario) && !leerAvatar(u.id)) { avisar('No tienes una foto o personaje elegido.'); return; }
+          if (!(await confirmar({ titulo: 'Quitar foto de perfil', mensaje: 'Volverás a tu foto de cuenta o a tus iniciales.', aceptar: 'Quitar', peligro: true }))) return;
+          await cambiarFoto(async () => { if (tieneFotoSubida(estado.usuario)) await api.quitarFotoPerfil(); guardarAvatar(u.id, null); }, 'Volviste a tu foto de cuenta o iniciales');
+        } }, 'Quitar'))),
     form);
 }
 

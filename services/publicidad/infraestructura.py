@@ -1,9 +1,13 @@
-"""Repositorio de Publicidad en memoria (un proceso) y almacén de fotos de negocios.
+"""Adaptadores de Publicidad: memoria (local y pruebas), PostgreSQL/Supabase y almacén de fotos de negocios.
 
-El esquema `publicidad` de Supabase ya tiene tablas de campañas y planes; el
-adaptador PostgreSQL queda pendiente para la siguiente etapa (ver docs/06).
+Con `DB_PUBLICIDAD_DSN` el gateway usa `RepositorioPostgres` (esquema `publicidad`, migración 20261203000200):
+negocios, planes, fotos y referencias de pago sobreviven a un reinicio del servidor.
 """
+import json
+from dataclasses import fields
+from decimal import Decimal
 from services.compartido.almacen import mime_de_clave
+from .dominio import ConflictoVersion, Plan, REQUISITOS, ReglaPublicidad, Solicitud
 
 
 class RepositorioMemoria:
@@ -12,6 +16,10 @@ class RepositorioMemoria:
 
     def guardar_plan(self, plan):
         self._planes[plan.id] = plan
+
+    def sembrar_planes(self, planes):
+        for plan in planes:
+            self._planes.setdefault(plan.id, plan)
 
     def plan(self, plan_id):
         return self._planes.get(plan_id)
@@ -35,6 +43,13 @@ class RepositorioMemoria:
     def guardar_referencia(self, referencia, solicitud_id, cambio):
         self._referencias[referencia] = (solicitud_id, cambio)
 
+    def guardar_pago(self, referencia, solicitud, cambio):
+        previo = self._referencias.get(referencia)
+        if previo is not None and previo != (solicitud.id, cambio):
+            raise ReglaPublicidad('Esa referencia de pago ya se usó en otro pago. Revisa el comprobante.')
+        self._referencias[referencia] = (solicitud.id, cambio)
+        self._solicitudes[solicitud.id] = solicitud
+
     # Fotos subidas: nombre de archivo -> id del usuario que la subió.
     def guardar_foto(self, nombre, usuario_id):
         self._fotos[nombre] = usuario_id
@@ -44,6 +59,200 @@ class RepositorioMemoria:
 
     def fotos_de(self, usuario_id):
         return sum(1 for u in self._fotos.values() if u == usuario_id)
+
+
+_CAMPOS_PLAN = tuple(f.name for f in fields(Plan))
+_CAMPOS_SOLICITUD = tuple(f.name for f in fields(Solicitud) if f.name != 'version')   # la versión se maneja aparte
+_JSON = frozenset({'requisitos', 'ofertas', 'fotos', 'videos', 'carta', 'servicios', 'testimonios'})
+
+
+def _decimal_a_json(o):
+    if isinstance(o, Decimal):
+        return {'__decimal__': str(o)}
+    raise TypeError(f'No se puede guardar {type(o).__name__}')
+
+
+def _a_json(valor) -> str:
+    """JSON de un campo estructurado; los Decimal (precios de la carta) viajan como {"__decimal__": "12.50"}."""
+    return json.dumps(valor, ensure_ascii=False, default=_decimal_a_json)
+
+
+def _de_json(valor):
+    if isinstance(valor, dict):
+        if set(valor) == {'__decimal__'}:
+            return Decimal(valor['__decimal__'])
+        return {k: _de_json(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_de_json(v) for v in valor]
+    return valor
+
+
+class RepositorioPostgres:
+    """Publicidad sobre el esquema `publicidad` con el rol svc_publicidad y RLS.
+
+    Misma interfaz que `RepositorioMemoria`. Cada operación abre su transacción, adopta el rol del servicio y confirma
+    al salir. A diferencia de la memoria, devuelve copias: todo cambio debe guardarse con guardar_solicitud/guardar_plan.
+    La unicidad de una referencia de pago la garantiza la clave primaria de `publicidad.referencia_pago`.
+    """
+
+    def __init__(self, dsn, conectar=None):
+        self.dsn = dsn
+        if conectar is None:
+            import psycopg
+            conectar = psycopg.connect
+        self.conectar = conectar
+
+    def _con(self, fn):
+        with self.conectar(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute('set local role svc_publicidad')
+            return fn(cur)
+
+    # --- planes --------------------------------------------------------
+    def guardar_plan(self, plan):
+        cols = ', '.join(_CAMPOS_PLAN)
+        marcas = ', '.join(['%s'] * len(_CAMPOS_PLAN))
+        cambia = ', '.join(f'{c} = excluded.{c}' for c in _CAMPOS_PLAN if c != 'id')
+        valores = tuple(getattr(plan, c) for c in _CAMPOS_PLAN)
+        self._con(lambda c: c.execute(
+            f'insert into publicidad.plan_negocio({cols}) values ({marcas}) '
+            f'on conflict (id) do update set {cambia}, actualizado_en = now()', valores))
+
+    def sembrar_planes(self, planes):
+        """Inserta solo los planes cuyo id no existe, en una transacción (ids fijos: dos procesos arrancando a la vez no duplican)."""
+        cols = ', '.join(_CAMPOS_PLAN)
+        marcas = ', '.join(['%s'] * len(_CAMPOS_PLAN))
+
+        def q(c):
+            for plan in planes:
+                c.execute(f'insert into publicidad.plan_negocio({cols}) values ({marcas}) on conflict (id) do nothing',
+                          tuple(getattr(plan, k) for k in _CAMPOS_PLAN))
+        self._con(q)
+
+    @staticmethod
+    def _plan(fila):
+        return Plan(**dict(zip(_CAMPOS_PLAN, fila)))
+
+    def plan(self, plan_id):
+        def q(c):
+            c.execute(f'select {", ".join(_CAMPOS_PLAN)} from publicidad.plan_negocio where id = %s', (plan_id,))
+            f = c.fetchone()
+            return self._plan(f) if f else None
+        return self._con(q)
+
+    def planes(self):
+        def q(c):
+            c.execute(f'select {", ".join(_CAMPOS_PLAN)} from publicidad.plan_negocio order by orden')
+            return [self._plan(f) for f in c.fetchall()]
+        return self._con(q)
+
+    # --- solicitudes ---------------------------------------------------
+    _SELECT = f'select {", ".join(_CAMPOS_SOLICITUD)}, version from publicidad.solicitud_negocio'
+
+    @staticmethod
+    def _guardar(c, s):
+        """Control optimista: una solicitud ya guardada solo se actualiza si nadie la cambió desde que se leyó (versión).
+        Si cambió, lanza ConflictoVersion y no escribe nada. Una nueva (versión 0) se inserta."""
+        cols = ', '.join(_CAMPOS_SOLICITUD)
+        valores = tuple(_a_json(getattr(s, k)) if k in _JSON else getattr(s, k) for k in _CAMPOS_SOLICITUD)
+        if s.version == 0:
+            marcas = ', '.join('%s::jsonb' if k in _JSON else '%s' for k in _CAMPOS_SOLICITUD)
+            c.execute(f'insert into publicidad.solicitud_negocio({cols}) values ({marcas}) on conflict (id) do nothing returning version', valores)
+        else:
+            cambia = ', '.join(f'{k} = %s::jsonb' if k in _JSON else f'{k} = %s' for k in _CAMPOS_SOLICITUD if k != 'id')
+            c.execute(f'update publicidad.solicitud_negocio set {cambia}, version = version + 1, actualizado_en = now() '
+                      f'where id = %s and version = %s returning version',
+                      tuple(v for k, v in zip(_CAMPOS_SOLICITUD, valores) if k != 'id') + (s.id, s.version))
+        fila = c.fetchone()
+        if fila is None:
+            raise ConflictoVersion()
+        s.version = fila[0]
+
+    def guardar_solicitud(self, s):
+        antes = s.version
+        try:
+            self._con(lambda c: self._guardar(c, s))
+        except Exception:
+            s.version = antes
+            raise
+
+    @staticmethod
+    def _solicitud(fila):
+        d = dict(zip(_CAMPOS_SOLICITUD, fila[:-1]))
+        for k in _JSON:
+            d[k] = _de_json(d[k])
+        orden = list(REQUISITOS.get(d['rubro'], ()))           # jsonb no conserva el orden de las claves
+        d['requisitos'] = {**{r: d['requisitos'][r] for r in orden if r in d['requisitos']},
+                           **{r: v for r, v in d['requisitos'].items() if r not in orden}}
+        return Solicitud(**d, version=fila[-1])
+
+    def solicitud(self, solicitud_id):
+        def q(c):
+            c.execute(self._SELECT + ' where id = %s', (solicitud_id,))
+            f = c.fetchone()
+            return self._solicitud(f) if f else None
+        return self._con(q)
+
+    def solicitudes(self):
+        def q(c):
+            c.execute(self._SELECT + ' order by orden')
+            return [self._solicitud(f) for f in c.fetchall()]
+        return self._con(q)
+
+    # --- referencias de pago -------------------------------------------
+    def referencia_pago(self, referencia):
+        def q(c):
+            c.execute('select solicitud_id, cambio from publicidad.referencia_pago where referencia = %s', (referencia,))
+            f = c.fetchone()
+            return (f[0], f[1]) if f else None
+        return self._con(q)
+
+    def guardar_referencia(self, referencia, solicitud_id, cambio):
+        """Atómico: si otra operación ya guardó esa referencia para otro pago, la base la rechaza (clave primaria)."""
+        def q(c):
+            c.execute("""insert into publicidad.referencia_pago(referencia, solicitud_id, cambio) values (%s,%s,%s)
+                         on conflict (referencia) do nothing""", (referencia, solicitud_id, cambio))
+            if c.rowcount == 0:
+                c.execute('select solicitud_id, cambio from publicidad.referencia_pago where referencia = %s', (referencia,))
+                if tuple(c.fetchone()) != (solicitud_id, cambio):
+                    raise ReglaPublicidad('Esa referencia de pago ya se usó en otro pago. Revisa el comprobante.')
+        self._con(q)
+
+    def guardar_pago(self, referencia, solicitud, cambio):
+        """Referencia de pago y solicitud en UNA transacción: o quedan las dos o ninguna (no hay pago «perdido»)."""
+        antes = solicitud.version
+
+        def q(c):
+            c.execute("""insert into publicidad.referencia_pago(referencia, solicitud_id, cambio) values (%s,%s,%s)
+                         on conflict (referencia) do nothing""", (referencia, solicitud.id, cambio))
+            if c.rowcount == 0:
+                c.execute('select solicitud_id, cambio from publicidad.referencia_pago where referencia = %s', (referencia,))
+                if tuple(c.fetchone()) != (solicitud.id, cambio):
+                    raise ReglaPublicidad('Esa referencia de pago ya se usó en otro pago. Revisa el comprobante.')
+            self._guardar(c, solicitud)
+        try:
+            self._con(q)
+        except Exception:
+            solicitud.version = antes
+            raise
+
+    # --- fotos ---------------------------------------------------------
+    def guardar_foto(self, nombre, usuario_id):
+        self._con(lambda c: c.execute(
+            """insert into publicidad.foto_negocio(nombre, usuario_id) values (%s,%s)
+               on conflict (nombre) do update set usuario_id = excluded.usuario_id""", (nombre, usuario_id)))
+
+    def dueno_foto(self, nombre):
+        def q(c):
+            c.execute('select usuario_id from publicidad.foto_negocio where nombre = %s', (nombre,))
+            f = c.fetchone()
+            return f[0] if f else None
+        return self._con(q)
+
+    def fotos_de(self, usuario_id):
+        def q(c):
+            c.execute('select count(*) from publicidad.foto_negocio where usuario_id = %s', (usuario_id,))
+            return c.fetchone()[0]
+        return self._con(q)
 
 
 class AlmacenNegocios:

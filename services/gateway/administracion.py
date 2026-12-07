@@ -52,7 +52,7 @@ def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
         p = comunidad.pendientes()
         return {'publicaciones_pendientes': len(p['publicaciones']), 'comentarios_pendientes': len(p['comentarios']),
                 'reportes_pendientes': len(comunidad.reportes()),
-                'solicitudes_pendientes': len(publicidad.solicitudes('pendiente')),
+                'solicitudes_pendientes': len(await run_in_threadpool(publicidad.solicitudes, 'pendiente')),
                 'cuentas_suspendidas': len(acceso.suspendidos) if acceso else 0}
 
     @router.get('/moderacion')

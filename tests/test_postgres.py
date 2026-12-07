@@ -14,7 +14,7 @@ URL = os.getenv('TEST_DATABASE_URL')
 pytestmark = pytest.mark.skipif(not URL, reason='TEST_DATABASE_URL no configurada')
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ['svc_identidad', 'svc_catalogo', 'svc_comunidad', 'svc_eventos', 'svc_publicidad',
-         'svc_recomendaciones', 'svc_asistente']
+         'svc_recomendaciones', 'svc_asistente', 'svc_notificaciones']
 
 
 @pytest.fixture(scope='module')

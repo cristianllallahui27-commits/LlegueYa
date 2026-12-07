@@ -1,4 +1,5 @@
 # LlegueYa en contenedores (Guía de Laboratorio 06): aplicación + PostgreSQL con volumen y healthcheck.
+#   (si ya tenías .env.docker: agrega DB_EVENTOS_PASSWORD, DB_PUBLICIDAD_PASSWORD y DB_NOTIFICACIONES_PASSWORD)
 #   copy env.docker.ejemplo .env.docker   (completar contraseñas propias; NO subir a Git)
 #   docker compose --env-file .env.docker config
 #   docker compose --env-file .env.docker up --build -d
@@ -14,11 +15,15 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Completa POSTGRES_PASSWORD en .env.docker}
       DB_CATALOGO_PASSWORD: ${DB_CATALOGO_PASSWORD:?Completa DB_CATALOGO_PASSWORD en .env.docker}
       DB_COMUNIDAD_PASSWORD: ${DB_COMUNIDAD_PASSWORD:?Completa DB_COMUNIDAD_PASSWORD en .env.docker}
+      DB_EVENTOS_PASSWORD: ${DB_EVENTOS_PASSWORD:?Completa DB_EVENTOS_PASSWORD en .env.docker}
+      DB_PUBLICIDAD_PASSWORD: ${DB_PUBLICIDAD_PASSWORD:?Completa DB_PUBLICIDAD_PASSWORD en .env.docker}
+      DB_NOTIFICACIONES_PASSWORD: ${DB_NOTIFICACIONES_PASSWORD:?Completa DB_NOTIFICACIONES_PASSWORD en .env.docker}
     volumes:
       - llegueya_pgdata:/var/lib/postgresql/data
       - ./infra/docker/db-init:/docker-entrypoint-initdb.d:ro
       - ./supabase/migrations:/migraciones:ro
       - ./supabase/seed:/semillas:ro
+      - ./infra/docker:/infra:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U llegueya_admin -d llegueya"]
       interval: 5s
@@ -48,6 +53,9 @@ services:
       SUPABASE_GOOGLE_ACTIVO: ${SUPABASE_GOOGLE_ACTIVO:-false}
       DB_CATALOGO_DSN: postgresql://svc_catalogo:${DB_CATALOGO_PASSWORD}@db:5432/llegueya
       DB_COMUNIDAD_DSN: postgresql://svc_comunidad:${DB_COMUNIDAD_PASSWORD}@db:5432/llegueya
+      DB_EVENTOS_DSN: postgresql://svc_eventos:${DB_EVENTOS_PASSWORD}@db:5432/llegueya
+      DB_PUBLICIDAD_DSN: postgresql://svc_publicidad:${DB_PUBLICIDAD_PASSWORD}@db:5432/llegueya
+      DB_NOTIFICACIONES_DSN: postgresql://svc_notificaciones:${DB_NOTIFICACIONES_PASSWORD}@db:5432/llegueya
       COMUNIDAD_AUTOPUBLICAR: ${COMUNIDAD_AUTOPUBLICAR:-true}
       # Opcionales: vacíos = sin candado de origen y asistente sin Gemini.
       BORDE_CLAVE: ${BORDE_CLAVE:-}

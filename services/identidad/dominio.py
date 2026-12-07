@@ -79,6 +79,37 @@ def validar_nombre(nombre) -> str:
     return nombre
 
 
+# Foto de perfil subida por la persona: se sirve desde el propio backend (la CSP no permite imágenes externas).
+RUTA_PERFIL = '/api/v1/perfil/'
+UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+FOTO_MAX_BYTES = 2 * 1024 * 1024
+NOMBRE_FOTO = re.compile(r'^[0-9a-f]{32}\.(jpg|png|webp)$')
+FORMATOS_FOTO = {b'\xff\xd8\xff': ('jpg', 'image/jpeg'), b'\x89PNG\r\n\x1a\n': ('png', 'image/png'), b'RIFF': ('webp', 'image/webp')}
+MIME_FOTO = {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}
+
+
+def detectar_formato_foto(datos: bytes):
+    """(extensión, mime) según los primeros bytes (no según lo que declare el navegador), o None."""
+    for firma, formato in FORMATOS_FOTO.items():
+        if datos.startswith(firma) and (firma != b'RIFF' or datos[8:12] == b'WEBP'):
+            return formato
+    return None
+
+
+def url_foto(usuario_id: str, clave: str) -> str:
+    """URL ESTABLE de la foto de una persona: sirve siempre la foto vigente. `v` (la clave actual) solo rompe la caché del navegador."""
+    return f'{RUTA_PERFIL}{usuario_id}/foto?v={clave}'
+
+
+def clave_de_avatar(avatar) -> Optional[str]:
+    """Clave del almacén si el avatar es una foto subida a LlegueYa; None si es de Google o no hay."""
+    if isinstance(avatar, str) and avatar.startswith(RUTA_PERFIL):
+        resto = avatar[len(RUTA_PERFIL):].split('/foto?v=')
+        if len(resto) == 2 and UUID.match(resto[0]) and NOMBRE_FOTO.match(resto[1]):
+            return resto[1]
+    return None
+
+
 @dataclass(frozen=True)
 class Usuario:
     id: str

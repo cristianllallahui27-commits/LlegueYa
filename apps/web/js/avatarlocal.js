@@ -1,30 +1,58 @@
-// Foto o ícono de perfil elegido por la persona. Se guarda solo en este navegador (localStorage):
-// los demás viajeros ven la foto de su cuenta de Google o sus iniciales hasta que exista almacenamiento en el servidor.
+// Personaje elegido por la persona. Es solo una preferencia de este navegador (localStorage).
+// La FOTO de perfil se guarda en el servidor (PUT /api/v1/perfil/foto): aquí solo queda lo necesario para
+// reducirla antes de subirla y para pasar al servidor las fotos que versiones anteriores guardaron en el navegador.
 const clave = id => `ly:avatar:${id}`;
+const FOTO_SERVIDOR = /^\/api\/v1\/perfil\/[0-9a-f-]{36}\/foto\?v=[0-9a-f]{32}\.(jpg|png|webp)$/;
 
-export function leerAvatar(id) {
+// ¿Es una foto subida a LlegueYa (y no la de Google)?
+export const esFotoSubida = url => typeof url === 'string' && FOTO_SERVIDOR.test(url);
+
+// ¿Esta persona tiene una foto subida a su cuenta? Se pregunta siempre al estado actual de la sesión.
+export const tieneFotoSubida = usuario => Boolean(usuario) && esFotoSubida(usuario.avatar);
+
+function leer(id) {
   try { return id ? JSON.parse(localStorage.getItem(clave(id)) || 'null') : null; } catch { return null; }
+}
+
+// Solo el personaje; una foto antigua del navegador ya no se muestra (ver fotoAntigua).
+export function leerAvatar(id) {
+  const valor = leer(id);
+  return valor && valor.tipo === 'persona' ? valor : null;
+}
+
+// Foto que una versión anterior guardó solo en este navegador (data URL JPEG), o null.
+export function fotoAntigua(id) {
+  const valor = leer(id);
+  return valor && valor.tipo === 'foto' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(valor.data) ? valor.data : null;
+}
+
+// Convierte un data URL JPEG en Blob sin fetch (la CSP solo permite connect-src 'self').
+export function dataUrlABlob(dataUrl) {
+  const binario = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+  return new Blob([bytes], { type: 'image/jpeg' });
 }
 
 export function guardarAvatar(id, valor) {
   try {
     if (valor) localStorage.setItem(clave(id), JSON.stringify(valor)); else localStorage.removeItem(clave(id));
-  } catch { throw new Error('Tu navegador no permite guardar la foto. Libera espacio o activa el almacenamiento.'); }
+  } catch { throw new Error('Tu navegador no permite guardar tu elección. Libera espacio o activa el almacenamiento.'); }
   document.dispatchEvent(new CustomEvent('ly:avatar'));
 }
 
-// Reduce la foto a 192 px (cuadrada, JPEG) para que pese poco.
+// Reduce la foto a 256 px (cuadrada, JPEG) para que pese poco. Devuelve un Blob listo para subir.
 export function reducirFoto(archivo) {
   return new Promise((resolver, rechazar) => {
     const url = URL.createObjectURL(archivo);
     const img = new Image();
     img.onload = () => {
-      const lado = Math.min(img.width, img.height), L = 192;
+      const lado = Math.min(img.width, img.height), L = 256;
       const lienzo = document.createElement('canvas');
       lienzo.width = lienzo.height = L;
       lienzo.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, L, L);
       URL.revokeObjectURL(url);
-      resolver(lienzo.toDataURL('image/jpeg', 0.82));
+      lienzo.toBlob(b => (b ? resolver(b) : rechazar(new Error('No pudimos preparar esa imagen.'))), 'image/jpeg', 0.85);
     };
     img.onerror = () => { URL.revokeObjectURL(url); rechazar(new Error('No pudimos leer esa imagen.')); };
     img.src = url;

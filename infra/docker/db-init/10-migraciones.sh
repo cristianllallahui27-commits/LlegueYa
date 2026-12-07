@@ -9,6 +9,9 @@ done
 psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<SQL
 alter role svc_catalogo login password '${DB_CATALOGO_PASSWORD}';
 alter role svc_comunidad login password '${DB_COMUNIDAD_PASSWORD}';
+alter role svc_eventos login password '${DB_EVENTOS_PASSWORD}';
+alter role svc_publicidad login password '${DB_PUBLICIDAD_PASSWORD}';
+alter role svc_notificaciones login password '${DB_NOTIFICACIONES_PASSWORD}';
 SQL
 # Lugares de demostración del catálogo (identificados como tales en la web).
 for f in /semillas/*.sql; do

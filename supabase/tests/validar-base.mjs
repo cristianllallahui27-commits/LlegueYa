@@ -8,17 +8,17 @@ const db=new PGlite();
 const results=[];
 async function test(name,fn){await fn();results.push(name);}
 async function rejects(sql,code){try{await db.exec(sql);}catch(e){assert.equal(e.code,code);return;}throw new Error('Se esperaba rechazo '+code);}
-const schemas=['identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente'];
-const scope="n.nspname in ('identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente')";
+const schemas=['identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente','notificaciones'];
+const scope="n.nspname in ('identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente','notificaciones')";
 try{
  await db.exec('create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;');
  for(const f of (await fs.readdir(path.join(root,'supabase/migrations'))).filter(f=>f.endsWith('.sql')).sort()){
   const sql=await fs.readFile(path.join(root,'supabase/migrations',f),'utf8');
   await test('Aplicar '+f,()=>db.exec(sql));
  }
- await test('67 tablas con RLS activado y forzado',async()=>{
+ await test('75 tablas con RLS activado y forzado',async()=>{
   const {rows}=await db.query(`select count(*)::int as total, count(*) filter(where c.relrowsecurity and c.relforcerowsecurity)::int as rls from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind='r' and ${scope}`);
-  assert.deepEqual(rows[0],{total:67,rls:67});
+  assert.deepEqual(rows[0],{total:75,rls:75});
  });
  await test('Ninguna FK cruza servicios',async()=>{
   const {rows}=await db.query(`select count(*)::int as total from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_class f on f.oid=c.confrelid join pg_namespace n on n.oid=t.relnamespace where c.contype='f' and t.relnamespace<>f.relnamespace and ${scope}`);
@@ -26,7 +26,7 @@ try{
  });
  await test('Roles de servicio no son propietarios ni privilegiados',async()=>{
   const {rows}=await db.query("select rolname,rolcanlogin,rolsuper,rolbypassrls,rolcreaterole from pg_roles where rolname like 'svc_%'");
-  assert.equal(rows.length,7);for(const r of rows)assert.ok(!r.rolcanlogin&&!r.rolsuper&&!r.rolbypassrls&&!r.rolcreaterole);
+  assert.equal(rows.length,8);for(const r of rows)assert.ok(!r.rolcanlogin&&!r.rolsuper&&!r.rolbypassrls&&!r.rolcreaterole);
  });
  for(const role of ['anon','authenticated','service_role']) await test('Sin acceso Data API: '+role,async()=>{
   for(const s of schemas){const {rows}=await db.query("select has_schema_privilege($1,$2,'USAGE') as permitido",[role,s]);assert.equal(rows[0].permitido,false);}
@@ -83,9 +83,9 @@ try{
    const sql=await fs.readFile(path.join(root,'reports/instalar-supabase.sql'),'utf8');
    await initial.exec(sql);
    const query=`select count(*)::int as total from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind='r' and ${scope}`;
-   assert.equal((await initial.query(query)).rows[0].total,64);
+   assert.equal((await initial.query(query)).rows[0].total,75);
    let rejected=false;try{await initial.exec(sql);}catch(e){rejected=true;await initial.exec('rollback');}
-   assert.ok(rejected);assert.equal((await initial.query(query)).rows[0].total,64);
+   assert.ok(rejected);assert.equal((await initial.query(query)).rows[0].total,75);
   }finally{await initial.close();}
  });
  const report={date:new Date().toISOString(),engine:'PGlite PostgreSQL embebido, no Supabase remoto',passed:results.length,results,remoteApplied:false};

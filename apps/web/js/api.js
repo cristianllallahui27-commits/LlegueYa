@@ -48,6 +48,9 @@ const json = (metodo, cuerpo) => ({ method: metodo, headers: { 'Content-Type': '
 export const api = {
   salud: () => pedir('/api/v1/health', { timeoutMs: TIMEOUT_SESION_MS }),
   yo: () => pedir('/api/v1/auth/me', { timeoutMs: TIMEOUT_SESION_MS }),
+  // Foto de perfil guardada en el servidor (se ve igual en cualquier dispositivo y para los demás viajeros).
+  subirFotoPerfil: blob => { const f = new FormData(); f.append('foto', blob, 'perfil.jpg'); return pedir('/api/v1/perfil/foto', { method: 'PUT', body: f }); },
+  quitarFotoPerfil: () => pedir('/api/v1/perfil/foto', { method: 'DELETE' }),
   registrar: datos => pedir('/api/v1/auth/registro', json('POST', datos)),
   entrar: (correo, clave) => pedir('/api/v1/auth/entrar', json('POST', { correo, clave })),
   recuperar: correo => pedir('/api/v1/auth/recuperar', json('POST', { correo })),

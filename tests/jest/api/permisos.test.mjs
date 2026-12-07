@@ -2,6 +2,9 @@
 import { beforeAll, describe, expect, test } from '@jest/globals';
 import { Cliente, comoAdmin } from './cliente.mjs';
 
+const foto = new FormData();
+foto.set('foto', new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])], { type: 'image/jpeg' }), 'a.jpg');
+
 const CON_SESION = [
   ['POST', '/api/v1/comunidad/likes', { tipo: 'publicacion', id: 'x', activo: true }],
   ['POST', '/api/v1/comunidad/publicaciones/x/comentarios', { texto: 'Hola' }],
@@ -16,6 +19,9 @@ const CON_SESION = [
   ['POST', '/api/v1/publicidad/solicitudes', { negocio: 'N', rubro: 'otro', descripcion: 'D', contacto: 'C', plan_id: 'p', ruc: '20100113610', direccion: 'Jr. Lima 100', lat: -13.16, lon: -74.22 }],
   ['GET', '/api/v1/publicidad/mis-solicitudes'],
   ['GET', '/api/v1/auth/me'],
+  ['PUT', '/api/v1/perfil/foto', foto],
+  ['DELETE', '/api/v1/perfil/foto'],
+  ['GET', '/api/v1/perfil/00000000-0000-4000-8000-0000000000e2/foto'],
 ];
 
 const SOLO_ADMIN = [

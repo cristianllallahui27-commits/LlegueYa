@@ -40,6 +40,15 @@ services:
         sync: false
       - key: DB_COMUNIDAD_DSN
         sync: false
+      # Eventos, Publicidad (negocios, planes, fotos, pagos) y Notificaciones (campana): sin estas tres, todo vive en
+      # memoria y se pierde al reiniciar. Logins llegueya_eventos / llegueya_publicidad / llegueya_notificaciones
+      # (supabase/manual/crear-logins-servicios.sql) tras aplicar las migraciones 20261203000100 y 20261203000200.
+      - key: DB_EVENTOS_DSN
+        sync: false
+      - key: DB_PUBLICIDAD_DSN
+        sync: false
+      - key: DB_NOTIFICACIONES_DSN
+        sync: false
       - key: COMUNIDAD_AUTOPUBLICAR
         value: "false"
       # Asistente Willaq Uma

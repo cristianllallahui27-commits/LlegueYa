@@ -628,6 +628,98 @@
           }
         },
         {
+          "name": "Subir o reemplazar mi foto de perfil (JPG, PNG o WebP, hasta 2 MB)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/perfil/foto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "perfil",
+                "foto"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Quitar mi foto de perfil",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/perfil/foto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "perfil",
+                "foto"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Ver la foto de perfil vigente de una persona",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/perfil/:usuario_id/foto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "perfil",
+                ":usuario_id",
+                "foto"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "usuario_id",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
           "name": "Cerrar sesión",
           "request": {
             "method": "POST",

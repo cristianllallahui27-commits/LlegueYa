@@ -14,7 +14,7 @@ def ahora():
 
 
 class RepositorioNotificaciones(Protocol):
-    def guardar(self, notificacion: Notificacion) -> None: ...
+    def guardar(self, notificacion: Notificacion) -> bool: ...   # False si era un duplicado y se descartó
     def por_clave(self, usuario_id: str, clave: str) -> Optional[Notificacion]: ...
     def de_usuario(self, usuario_id: str) -> list: ...
     def obtener(self, usuario_id: str, notificacion_id: str) -> Optional[Notificacion]: ...
@@ -22,7 +22,7 @@ class RepositorioNotificaciones(Protocol):
 
 
 def _texto(valor, maximo, campo):
-    if not isinstance(valor, str) or not valor.strip():
+    if not isinstance(valor, str) or not valor.strip() or '\x00' in valor:
         raise ReglaNotificacion(f'Completa: {campo}.')
     return valor.strip()[:maximo]
 
@@ -39,7 +39,8 @@ class Notificaciones:
             raise ReglaNotificacion('El enlace debe ser una pantalla interna de la app.')
         n = Notificacion(self.nuevo_id(), _texto(usuario_id, 60, 'Usuario'), _texto(tipo, 40, 'Tipo'),
                          _texto(titulo, 120, 'Título'), _texto(texto, 400, 'Texto'), self.reloj(), enlace, False, clave or '')
-        self.repo.guardar(n)
+        if not self.repo.guardar(n):
+            return None          # otro proceso creó el mismo aviso un instante antes
         self.repo.podar(usuario_id, MAX_POR_USUARIO)
         return n
 

@@ -116,7 +116,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validar compose
         run: |
-          printf 'POSTGRES_PASSWORD=ci\nDB_CATALOGO_PASSWORD=ci\nDB_COMUNIDAD_PASSWORD=ci\n' > .env.docker
+          printf 'POSTGRES_PASSWORD=ci\nDB_CATALOGO_PASSWORD=ci\nDB_COMUNIDAD_PASSWORD=ci\nDB_EVENTOS_PASSWORD=ci\nDB_PUBLICIDAD_PASSWORD=ci\nDB_NOTIFICACIONES_PASSWORD=ci\n' > .env.docker
           docker compose --env-file .env.docker config -q
       - name: Construir imagen
         run: docker build -t llegueya:${{ github.sha }} .

@@ -17,6 +17,14 @@
     // Si Render te asigna otra URL (nombre ocupado), cámbiala aquí.
     "ORIGENES": "https://llegueya-api.onrender.com"
   },
+  // Rate Limiting de Workers (wrangler >= 4.36). Los contadores son por ubicación de Cloudflare y eventualmente
+  // consistentes. Si un binding falta, logica.js usa un respaldo en memoria con los mismos límites. namespace_id:
+  // número único dentro de tu cuenta de Cloudflare (si 4101-4103 ya están en uso, cámbialos).
+  "ratelimits": [
+    { "name": "LIMITE_ACCESO",    "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },   // login, registro, recuperar, verificar
+    { "name": "LIMITE_ASISTENTE", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } },   // Willaq Uma
+    { "name": "LIMITE_SUBIDAS",   "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }    // subida de fotos
+  ],
   "observability": { "enabled": true }
   // Por ahora se publica en *.workers.dev (sin dominio propio). Si más adelante compras un dominio
   // y lo añades a Cloudflare, descomenta y ajusta (después actualiza APP_ORIGIN en Render):

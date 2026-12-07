@@ -20,20 +20,22 @@ from services.compartido.seguridad import aplicar_seguridad
 from services.comunidad.composicion import crear_comunidad
 from services.comunidad.presentacion import crear_router as router_comunidad
 from services.eventos.aplicacion import Calendario
-from services.eventos.infraestructura import RepositorioMemoria as EventosMemoria
+from services.eventos.composicion import crear_repositorio_eventos
 from services.eventos.presentacion import crear_router as router_eventos
 from services.identidad.composicion import ROOT, leer_configuracion
 from services.identidad.presentacion import crear_router as router_identidad, verificador_local
 from services.compartido.sesion import lista_admin
 from services.notificaciones.aplicacion import Notificaciones
-from services.notificaciones.infraestructura import RepositorioMemoria as NotificacionesMemoria
+from services.notificaciones.composicion import crear_repositorio_notificaciones
 from services.notificaciones.presentacion import crear_router as router_notificaciones
 from services.publicidad.aplicacion import Publicidad
-from services.publicidad.infraestructura import AlmacenNegocios, RepositorioMemoria as PublicidadMemoria
+from services.publicidad.composicion import crear_repositorio_publicidad
+from services.publicidad.infraestructura import AlmacenNegocios
 from services.publicidad.presentacion import crear_router as router_publicidad
 from services.recomendaciones.aplicacion import Viajes
 from services.recomendaciones.infraestructura import RepositorioMemoria as ViajesMemoria
 from services.recomendaciones.presentacion import crear_router as router_recomendaciones
+from .salud import calcular as calcular_salud, instalar as instalar_salud
 from .administracion import crear_router as router_admin
 from .tareas import crear_router as router_tareas
 
@@ -46,7 +48,7 @@ def crear_app(configuracion=None, reloj=None):
     verificar = verificador_local(acceso, es_admin)
     catalogo = crear_catalogo(os.getenv('DB_CATALOGO_DSN', ''), float(os.getenv('CATALOGO_CACHE_TTL', '60')))
     terminales = crear_terminales(os.getenv('DB_CATALOGO_DSN', ''))
-    calendario = Calendario(EventosMemoria())
+    calendario = Calendario(crear_repositorio_eventos())   # PostgreSQL con DB_EVENTOS_DSN; si no, memoria
     comunidad = crear_comunidad()
     almacen_catalogo = crear_almacen_catalogo()
 
@@ -56,10 +58,11 @@ def crear_app(configuracion=None, reloj=None):
                 for v in comunidad.muro(None, 0, 30) if v.publicacion.estado == 'publicado']
 
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
-    notificaciones = Notificaciones(NotificacionesMemoria())
-    # Publicidad avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
-    publicidad = Publicidad(PublicidadMemoria(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
-                            notificador=notificaciones, **({'reloj': reloj} if reloj else {}))
+    notificaciones = Notificaciones(crear_repositorio_notificaciones())   # PostgreSQL con DB_NOTIFICACIONES_DSN; si no, memoria
+    # Publicidad: PostgreSQL con DB_PUBLICIDAD_DSN; si no, memoria. Avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
+    publicidad = Publicidad(crear_repositorio_publicidad(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
+                            notificador=notificaciones, ttl_planes=float(os.getenv('PUBLICIDAD_PLANES_TTL', '30')),
+                            **({'reloj': reloj} if reloj else {}))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
                           negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
                           # Gemini solo redacta; sin GEMINI_API_KEY(_FILE) no hay redactor y todo sigue con reglas.
@@ -71,6 +74,7 @@ def crear_app(configuracion=None, reloj=None):
     aplicar_seguridad(app, origin)
     viajes = Viajes(ViajesMemoria(), lambda slug: catalogo.repositorio.obtener(slug))
     google_activo = os.getenv('SUPABASE_GOOGLE_ACTIVO', 'false').lower() == 'true'
+    instalar_salud(app, calcular_salud(os.environ, almacen_catalogo, origin))
     app.include_router(router_identidad(acceso, origin, es_admin, google_activo), tags=['Identidad'])
     app.include_router(router_catalogo(catalogo, verificar, terminales, almacen_catalogo), tags=['Catálogo'])
     app.include_router(router_comunidad(comunidad, verificar), tags=['Comunidad'])

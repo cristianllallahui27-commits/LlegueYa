@@ -3,7 +3,7 @@ import { compartir as compartirEnlace } from './compartir.js';
 import { api } from './api.js';
 import { avisar, el, icono } from './dom.js';
 import { conSesion, estado, pedirAcceso } from './estado.js';
-import { dibujoPersona, leerAvatar } from './avatarlocal.js';
+import { dibujoPersona, esFotoSubida, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
 import { TIPOS, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaDia, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
 
@@ -16,15 +16,22 @@ export function etiquetaCategoria(tipo) {
   return el('span', { class: `etiqueta-estado categoria tipo-${tipo}` }, iconoTipo(tipo, 'ico ico-mini'), etiquetaTipo(tipo));
 }
 
+// Foto de perfil: la subida vive en el servidor y la ven todos; la de Google o las iniciales son el respaldo.
+// En la propia cuenta se usa siempre el dato más reciente de la sesión (las publicaciones viejas guardan la foto de entonces).
+// Si la imagen no carga (por ejemplo, ya fue reemplazada), se muestran las iniciales.
 export function avatar(persona, clase = 'avatar') {
-  // Si la persona eligió su propia foto o ícono en este navegador, se usa para su propia cuenta.
-  const propio = persona && estado.usuario && persona.id && persona.id === estado.usuario.id ? leerAvatar(persona.id) : null;
-  if (propio && propio.tipo === 'foto') return el('img', { class: clase, src: propio.data, alt: '', width: 36, height: 36 });
-  if (propio && propio.tipo === 'persona') return el('span', { class: `${clase} avatar-persona`, 'aria-hidden': 'true' }, dibujoPersona(propio.persona));
-  if (persona && persona.avatar) {
-    return el('img', { class: clase, src: persona.avatar, alt: '', referrerpolicy: 'no-referrer', width: 36, height: 36 });
+  const esMio = Boolean(persona && estado.usuario && persona.id && persona.id === estado.usuario.id);
+  const iniciales_ = () => el('span', { class: `${clase} avatar-letra`, 'aria-hidden': 'true' }, iniciales(persona && persona.nombre));
+  const url = esMio ? estado.usuario.avatar : persona && persona.avatar;
+  if (esMio && !esFotoSubida(url)) {
+    // Sin foto subida, un personaje elegido en este navegador tiene prioridad sobre la foto de Google.
+    const personaje = leerAvatar(persona.id);
+    if (personaje) return el('span', { class: `${clase} avatar-persona`, 'aria-hidden': 'true' }, dibujoPersona(personaje.persona));
   }
-  return el('span', { class: `${clase} avatar-letra`, 'aria-hidden': 'true' }, iniciales(persona && persona.nombre));
+  if (!url) return iniciales_();
+  const img = el('img', { class: clase, src: url, alt: '', width: 36, height: 36, ...(esFotoSubida(url) ? {} : { referrerpolicy: 'no-referrer' }) });
+  img.addEventListener('error', () => img.replaceWith(iniciales_()), { once: true });
+  return img;
 }
 
 export function avatarCatalogo() {

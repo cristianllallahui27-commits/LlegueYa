@@ -1,10 +1,13 @@
+import asyncio
 import base64
+import dataclasses
 import hashlib
 import logging
 import secrets
 import time
 from typing import Protocol
-from .dominio import (CLAVE_INCORRECTA, CODIGO_BLOQUEADO, CODIGO_INVALIDO, CODIGO_USADO_MISMA_CLAVE, CUENTA_BLOQUEADA, CUENTA_SUSPENDIDA,
+from .dominio import (FOTO_MAX_BYTES, MIME_FOTO, NOMBRE_FOTO, UUID, DatosInvalidos, url_foto, clave_de_avatar, detectar_formato_foto,
+                      CLAVE_INCORRECTA, CODIGO_BLOQUEADO, CODIGO_INVALIDO, CODIGO_USADO_MISMA_CLAVE, CUENTA_BLOQUEADA, CUENTA_SUSPENDIDA,
                       MENSAJE_GENERICO, AuthError, Credencial, Usuario, validar_clave, validar_codigo, validar_correo, validar_nombre)
 
 log = logging.getLogger('llegueya.identidad')
@@ -35,11 +38,31 @@ def par_pkce():
 DURACION_SESION = 7 * 24 * 3600   # con refresh token la sesión dura una semana; sin él, lo que dure el token (máx. 1 h)
 
 
+class AlmacenFotosMemoria:
+    """Almacén de fotos de perfil por defecto (pruebas y cuentas simuladas); en la composición real se inyecta disco o Supabase Storage."""
+    def __init__(self):
+        self._datos = {}
+
+    def guardar(self, clave, datos, mime=None):
+        self._datos[clave] = (bytes(datos), mime)
+
+    def leer(self, clave):
+        return self._datos.get(clave)
+
+    def eliminar(self, clave):
+        self._datos.pop(clave, None)
+
+
 class Acceso:
     """Casos de uso. Almacenamiento efímero para un único proceso local."""
-    def __init__(self, proveedor: ProveedorIdentidad, reloj=time.time):
+    def __init__(self, proveedor: ProveedorIdentidad, reloj=time.time, almacen=None):
         self.proveedor = proveedor
         self.reloj = reloj
+        self.almacen = almacen if almacen is not None else AlmacenFotosMemoria()   # fotos de perfil
+        self.recientes = {}     # sesión -> (Usuario, vence): validación de sesión reutilizable para servir imágenes
+        self.generacion_fotos = 0   # sube con cada cambio de foto: una lectura iniciada antes no puede cachear lo viejo
+        self.cache_fotos = {}   # usuario_id -> (clave | None, vence): foto vigente de otras personas leída del proveedor
+        self.fotos = {}         # usuario_id -> clave: respaldo en memoria si el proveedor no guarda la foto (cuentas simuladas)
         self.flujos = {}
         self.sesiones = {}
         self.suspendidos = {}   # usuario_id -> motivo (decisión administrativa)
@@ -275,7 +298,101 @@ class Acceso:
         if usuario.id in self.suspendidos:
             self.salir(session)
             raise AuthError()
-        return usuario
+        return self._con_foto(usuario)
+
+    def _con_foto(self, usuario):
+        clave = self.fotos.get(usuario.id)
+        return dataclasses.replace(usuario, avatar=url_foto(usuario.id, clave)) if clave else usuario
+
+    # --- foto de perfil ------------------------------------------------------
+    @property
+    def _foto_en_proveedor(self):
+        return getattr(self.proveedor, 'fotos_persistentes', False)
+
+    TTL_FOTOS = 300         # foto vigente en caché
+    TTL_SIN_FOTO = 60       # «no tiene foto»: se recuerda poco, para no repetir consultas admin por cada imagen del muro
+    TTL_SESION_IMAGEN = 60  # sesión ya validada: cada imagen del muro no consulta a Supabase
+    MAX_CACHE_FOTOS = 2000
+
+    def _invalidar_foto(self, usuario_id):
+        self.generacion_fotos += 1
+        self.cache_fotos.pop(usuario_id, None)
+
+    async def _fijar_foto(self, usuario_id, clave):
+        self._invalidar_foto(usuario_id)
+        try:
+            if self._foto_en_proveedor:
+                await self.proveedor.fijar_foto(usuario_id, clave)
+            elif clave:
+                self.fotos[usuario_id] = clave
+            else:
+                self.fotos.pop(usuario_id, None)
+        finally:
+            self._invalidar_foto(usuario_id)   # otra vez: una lectura concurrente pudo cachear la clave vieja durante el await
+
+    async def _borrar_foto(self, clave):
+        """Mejor esfuerzo: un archivo huérfano no debe romper el cambio de foto."""
+        try:
+            await asyncio.to_thread(self.almacen.eliminar, clave)
+        except Exception as ex:  # noqa: BLE001
+            log.warning('foto de perfil: no se pudo borrar el archivo anterior (%s)', type(ex).__name__)
+
+    async def subir_foto(self, usuario, datos: bytes) -> str:
+        """Guarda la foto nueva, la deja como avatar de la cuenta y borra la anterior. Devuelve la URL."""
+        if len(datos) > FOTO_MAX_BYTES:
+            raise DatosInvalidos('La foto supera los 2 MB.')
+        formato = detectar_formato_foto(datos)
+        if formato is None:
+            raise DatosInvalidos('Solo se aceptan fotos JPG, PNG o WebP.')
+        clave = f'{secrets.token_hex(16)}.{formato[0]}'
+        await asyncio.to_thread(self.almacen.guardar, clave, datos, formato[1])
+        try:
+            await self._fijar_foto(usuario.id, clave)
+        except BaseException:
+            await self._borrar_foto(clave)
+            raise
+        anterior = clave_de_avatar(usuario.avatar)
+        if anterior:
+            await self._borrar_foto(anterior)
+        return url_foto(usuario.id, clave)
+
+    async def quitar_foto(self, usuario) -> None:
+        """Quita la foto subida (si hay); vuelve la de Google o las iniciales."""
+        anterior = clave_de_avatar(usuario.avatar)
+        if anterior is None:
+            return
+        await self._fijar_foto(usuario.id, None)
+        await self._borrar_foto(anterior)
+
+    async def foto_vigente(self, usuario_id):
+        """(bytes, mime) de la foto ACTUAL de una persona, o None. Por eso las publicaciones viejas siempre muestran la foto vigente."""
+        if not UUID.match(usuario_id or ''):
+            return None
+        if not self._foto_en_proveedor:
+            return await self.leer_foto(self.fotos.get(usuario_id))
+        ahora = self.reloj()
+        vigente = self.cache_fotos.get(usuario_id)
+        if vigente is None or vigente[1] <= ahora:
+            generacion = self.generacion_fotos
+            try:
+                clave = await self.proveedor.foto_de(usuario_id)
+            except AuthError:
+                return None   # sin poder confirmarla no se sirve nada, y no se guarda en caché
+            vigente = (clave, ahora + (self.TTL_FOTOS if clave else self.TTL_SIN_FOTO))
+            if generacion == self.generacion_fotos:   # si la foto cambió mientras se leía, se sirve pero no se guarda
+                if len(self.cache_fotos) >= self.MAX_CACHE_FOTOS:
+                    self.cache_fotos = {k: v for k, v in self.cache_fotos.items() if v[1] > ahora}
+                    if len(self.cache_fotos) >= self.MAX_CACHE_FOTOS:
+                        self.cache_fotos.clear()
+                self.cache_fotos[usuario_id] = vigente
+        return await self.leer_foto(vigente[0])
+
+    async def leer_foto(self, clave):
+        """(bytes, mime) o None si la clave no es válida o no existe."""
+        if not NOMBRE_FOTO.match(clave or ''):
+            return None
+        encontrada = await asyncio.to_thread(self.almacen.leer, clave)
+        return None if encontrada is None else (encontrada[0], MIME_FOTO[clave.rsplit('.', 1)[1]])
 
     def suspender(self, usuario_id: str, motivo: str = '') -> None:
         """Bloquea nuevos ingresos; las sesiones abiertas caen en su siguiente consulta."""
@@ -284,5 +401,24 @@ class Acceso:
     def reactivar(self, usuario_id: str) -> None:
         self.suspendidos.pop(usuario_id, None)
 
+    async def actual_reciente(self, session):
+        """Como `actual`, pero reutiliza una validación de hace menos de un minuto (para servir imágenes sin consultar al proveedor cada vez)."""
+        self.limpiar()
+        if session not in self.sesiones:
+            self.recientes.pop(session, None)
+            raise AuthError()
+        guardado = self.recientes.get(session)
+        if guardado and guardado[1] > self.reloj():
+            if guardado[0].id in self.suspendidos:
+                self.salir(session)
+                raise AuthError()
+            return guardado[0]
+        usuario = await self.actual(session)
+        if len(self.recientes) >= 2000:
+            self.recientes.clear()
+        self.recientes[session] = (usuario, self.reloj() + self.TTL_SESION_IMAGEN)
+        return usuario
+
     def salir(self, session):
         self.sesiones.pop(session, None)
+        self.recientes.pop(session, None)

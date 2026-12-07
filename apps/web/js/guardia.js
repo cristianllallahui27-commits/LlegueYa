@@ -17,7 +17,10 @@ export async function revalidarSesion() {
   try {
     const u = await api.yo();
     const eraAdmin = Boolean(estado.usuario.admin);
-    estado.usuario = u;
+    const avatarAntes = estado.usuario.avatar;
+    // Se actualiza el MISMO objeto: las vistas que ya lo tienen (p. ej. Mi cuenta) no deben decidir con datos viejos.
+    estado.usuario = Object.assign(estado.usuario, u);
+    if (avatarAntes !== u.avatar) document.dispatchEvent(new CustomEvent('ly:avatar'));
     if (eraAdmin && !u.admin) sinPermiso();
     document.querySelectorAll('.solo-admin').forEach(n => { n.hidden = !u.admin; });
     return true;

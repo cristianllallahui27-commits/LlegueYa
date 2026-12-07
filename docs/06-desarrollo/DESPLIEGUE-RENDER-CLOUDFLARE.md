@@ -7,8 +7,8 @@ Arquitectura: el navegador entra al Worker `llegueya-borde` (`https://llegueya-b
 ### 1. Supabase (base de datos)
 1. En Supabase, abre el proyecto y pulsa **Connect**. Copia la cadena del **Session pooler** (host `*.pooler.supabase.com`, puerto 5432; es compatible con IPv4, que Render necesita).
 2. Aplica las migraciones pendientes de `supabase/migrations/` en orden (SQL Editor o `supabase db push`) y la semilla de `supabase/seed/` si corresponde.
-3. Crea los logins de conexión: abre `supabase/manual/crear-logins-servicios.sql`, reemplaza las contraseñas por otras largas propias y ejecútalo una vez en el SQL Editor (no lo guardes con contraseñas reales ni lo subas a Git). Crea `llegueya_catalogo` y `llegueya_comunidad`; los roles `svc_*` de las migraciones son NOLOGIN y el backend hace `set local role svc_*` tras conectarse.
-4. Anota: URL del proyecto (Project Settings > API), clave publicable (`sb_publishable_...`) y arma las dos cadenas DSN.
+3. Crea los logins de conexión: abre `supabase/manual/crear-logins-servicios.sql`, reemplaza las contraseñas por otras largas propias y ejecútalo una vez en el SQL Editor (no lo guardes con contraseñas reales ni lo subas a Git). Crea `llegueya_catalogo`, `llegueya_comunidad`, `llegueya_eventos`, `llegueya_publicidad` y `llegueya_notificaciones` (ver la sección «Que nada se pierda al reiniciar» más abajo); los roles `svc_*` de las migraciones son NOLOGIN y el backend hace `set local role svc_*` tras conectarse.
+4. Anota: URL del proyecto (Project Settings > API), clave publicable (`sb_publishable_...`) y deja que el script de la sección «Que nada se pierda al reiniciar» arme las cinco cadenas DSN.
 5. **Fotos (Storage):** en el SQL Editor ejecuta `supabase/migrations/20261201000100_storage_fotos.sql`; crea el bucket privado `llegueya-fotos` (5 MB, JPEG/PNG/WebP, sin políticas para `anon` ni `authenticated`) y se puede repetir sin riesgo.
 6. **Clave secreta nueva:** en Project Settings > API Keys > Secret keys pulsa **New secret key** y cópiala (`sb_secret_...`). Si antes existió otra clave `sb_secret_` (por ejemplo la que estuvo en archivos locales), **revócala** en la misma pantalla. La nueva solo va en Render (paso 3); nunca en Git, en el navegador ni en el chat.
 
@@ -31,6 +31,9 @@ Genera un valor aleatorio largo y guárdalo (lo usarás dos veces: en Render y e
 | `ADMIN_CORREOS` | Correos de administradores, separados por comas. |
 | `DB_CATALOGO_DSN` | `postgresql://llegueya_catalogo.<ref>:<clave>@aws-0-<región>.pooler.supabase.com:5432/postgres?sslmode=require` (host y formato exactos en Connect > Session pooler; usuario con sufijo `.<ref>`). |
 | `DB_COMUNIDAD_DSN` | Igual con el usuario `llegueya_comunidad.<ref>` y su propia clave. |
+| `DB_EVENTOS_DSN` | Igual con `llegueya_eventos.<ref>`. Ver «Que nada se pierda al reiniciar». |
+| `DB_PUBLICIDAD_DSN` | Igual con `llegueya_publicidad.<ref>`. |
+| `DB_NOTIFICACIONES_DSN` | Igual con `llegueya_notificaciones.<ref>`. |
 | `GEMINI_API_KEY` | Google AI Studio > Get API key (opcional: sin ella el asistente no usa Gemini). |
 | `GEMINI_MODEL` | Nombre del modelo vigente en Google AI Studio. |
 
@@ -82,8 +85,45 @@ curl -i https://llegueya-api.onrender.com/api/v1/catalogo/lugares       # 403: e
 ```
 Abre la URL del Worker en el navegador e inicia sesión.
 
+## Que nada se pierda al reiniciar (Catálogo, Comunidad, Eventos, Negocios y Avisos en Supabase)
+
+Render Free se reinicia seguido. Si Render no tiene las claves de conexión a la base (las variables `DB_..._DSN`), los lugares editados, las publicaciones, el calendario, los negocios (con su plan pagado) y los avisos de la campana viven solo en la memoria del servidor y **se borran en cada reinicio**. Las fotos sí se conservan (van a Supabase Storage). Para comprobar cómo está tu servidor, abre `https://llegueya-api.onrender.com/api/v1/health`: el bloque `persistencia` dice `configurado` (hay cadena de conexión a la base) o `memoria` para cada servicio, y `advertencias` explica qué falta.
+
+### Parte 1: preparar la base (se hace una sola vez; lo ejecuta quien administra el proyecto)
+Un script hace todo: aplica las migraciones pendientes, completa el catálogo, crea los cinco logins con contraseñas nuevas y fuertes, y guarda las claves listas para pegar. No muestra ninguna contraseña en pantalla y al servidor las envía ya cifradas (verificador SCRAM), así no quedan en el registro de la base. Primero un simulacro (no toca nada), luego en serio:
+```
+.venv\Scripts\python scripts\preparar-credenciales-supabase.py --sincronizar-catalogo
+.venv\Scripts\python scripts\preparar-credenciales-supabase.py --aplicar --sincronizar-catalogo
+```
+Sin más opciones aplica, en este orden, las migraciones que a la base real le faltan: `20261120000100_categorias_y_baja`, `20261123000100_entrada_lugar`, `20261124000100_terminales`, `20261203000100_eventos_persistencia`, `20261203000200_publicidad_notificaciones` y `20261206000100_avatar_url_propio`. Cada una va en su propia transacción: si una falla, se revierte, se muestra el archivo y el motivo, y el script se detiene. Todas se pueden repetir sin riesgo.
+
+**`--sincronizar-catalogo`**: cuando el catálogo pasa a la base, solo ve lo que hay en ella (hoy 8 lugares, no 11, y sin terminales ni entradas). Esta opción copia desde los datos del proyecto **solo lo que falta**: los lugares nuevos (con sus fotos), las terminales y, donde la entrada (costo y dónde comprarla) esté vacía, la rellena. **Nunca** cambia ni borra nada de lo que ya existe, ni lo que editó el administrador. Va en una sola transacción y se puede repetir.
+
+Usa las variables `PGHOST`, `PGUSER`, `PGPASSWORD`... del `.env` (el usuario de migración de Supabase). Si tu región de Supabase no es `us-east-1`, añade `--host-pooler <host>` con el host que sale en Supabase > Connect > Session pooler. `TAREAS_CLAVE` se genera una vez y se conserva si repites el script (con `--sin-tareas` no se escribe). Si repites el script, las contraseñas de los logins **cambian** y hay que volver a pegar las claves en Render.
+
+### Parte 2: pegar las claves en Render (lo único que haces tú)
+1. Abre el archivo `tmp/dsn-render.txt` de este proyecto (lo creó el script; tiene 6 líneas con `NOMBRE=valor`).
+2. En Render abre `llegueya-api` > **Environment** y pulsa **Add**. Para cada línea del archivo, escribe lo que está **antes** del `=` en *Key* (por ejemplo `DB_CATALOGO_DSN`) y lo que está **después** en *Value*. Son seis: `DB_CATALOGO_DSN`, `DB_COMUNIDAD_DSN`, `DB_EVENTOS_DSN`, `DB_PUBLICIDAD_DSN`, `DB_NOTIFICACIONES_DSN` y `TAREAS_CLAVE`.
+3. Pulsa **Save, rebuild and deploy**. Espera a que termine y abre el enlace de `/api/v1/health`: todo debe decir `configurado` (hay cadena de conexión) y no debe haber `advertencias`.
+4. `TAREAS_CLAVE` también va como secreto `TAREAS_CLAVE` en GitHub (Settings > Environments > produccion), con el mismo valor, para la tarea diaria de vencimientos.
+5. Borra `tmp/dsn-render.txt` cuando termines: contiene claves.
+6. Prueba (sin ensuciar los datos reales): entra como administrador, crea un **evento de prueba** en el calendario, pulsa **Manual Deploy** en Render para reiniciar el servidor y comprueba que el evento sigue ahí; luego bórralo. No crees negocios de prueba en producción.
+
+Notas:
+- Si una variable falta, ese servicio sigue funcionando en memoria (cada una es independiente), pero se pierde al reiniciar.
+- Las contraseñas solo existen en Supabase, en `tmp/dsn-render.txt` y en Render, nunca en el repositorio.
+- Las sesiones de usuario siguen en memoria: tras un reinicio hay que volver a iniciar sesión.
+
+### En Docker local
+`docker compose` ya usa PostgreSQL para Catálogo, Comunidad, Eventos, Publicidad y Notificaciones. En `.env.docker` tiene que estar `DB_EVENTOS_PASSWORD`, `DB_PUBLICIDAD_PASSWORD` y `DB_NOTIFICACIONES_PASSWORD` (ver `env.docker.ejemplo`). Si tu volumen de base de datos ya existía (el script de inicio solo corre con el volumen vacío), aplica lo nuevo sin borrar datos con estos tres comandos (sirven igual en PowerShell, CMD y Git Bash):
+```
+docker compose --env-file .env.docker up -d db
+docker compose --env-file .env.docker exec -T db sh /infra/aplicar-persistencia.sh
+docker compose --env-file .env.docker up -d --build
+```
+
 ## Avisos (plan gratuito)
-- **Render Free se duerme** tras ~15 min sin tráfico; la primera petición tarda ~1 minuto en despertar. Dormirse equivale a un reinicio: se cierran todas las sesiones y se pierden los eventos y los negocios (viven en memoria), y lo mismo ocurre en cada redespliegue. Las **fotos no se pierden** si `SUPABASE_SECRET_KEY` está puesta (van a Supabase Storage); aun así, las fotos de un negocio o evento perdido quedan huérfanas en el bucket. Para la demo es aceptable; para producción real hay que pasar eventos y negocios a PostgreSQL.
+- **Render Free se duerme** tras ~15 min sin tráfico; la primera petición tarda ~1 minuto en despertar. Dormirse equivale a un reinicio: se cierran todas las sesiones (viven en memoria), y lo mismo ocurre en cada redespliegue. Los eventos, los negocios (planes, fotos, pagos) y los avisos de la campana **sí se conservan** si configuraste las cinco DSN de la sección «Que nada se pierda al reiniciar»; sin ellas viven en memoria y se pierden. Las **fotos no se pierden** si `SUPABASE_SECRET_KEY` está puesta (van a Supabase Storage); aun así, las fotos de un negocio o evento perdido quedan huérfanas en el bucket. Con las cinco DSN ya no quedan huérfanas las fotos de los negocios.
 - **Consejo para la demo:** abre la URL 1-2 minutos antes y carga los datos de demo justo antes de presentar.
 - La Cache API del Worker no actúa en `*.workers.dev` (solo en dominios propios), así que la caché del borde no se verá en esta demo.
 - La app OAuth de Google está en modo Prueba: solo entran los usuarios de prueba registrados.

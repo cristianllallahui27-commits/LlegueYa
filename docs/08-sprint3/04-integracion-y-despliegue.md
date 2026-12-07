@@ -68,7 +68,7 @@ sequenceDiagram
 | Salto | Qué viaja o qué se comprueba |
 |---|---|
 | Navegador → Worker | HTTPS. La cookie de sesión `ly_session` es HttpOnly. Toda escritura lleva `Origin` igual a `APP_ORIGIN` |
-| Worker → Render | `X-LlegueYa-Borde` (secreto `BORDE_CLAVE`), `X-LlegueYa-IP` (IP real tomada de `CF-Connecting-IP`; sobrescribe lo que mande el cliente), `X-Forwarded-Host` y `X-Forwarded-Proto`. Los GET/HEAD se reintentan ante 502/503/504 si hay otro origen; las escrituras no se repiten para no duplicarlas |
+| Worker → Render | `X-LlegueYa-Borde` (secreto `BORDE_CLAVE`), `X-LlegueYa-IP` (IP real tomada de `CF-Connecting-IP`; sobrescribe lo que mande el cliente), `X-Forwarded-Host` y `X-Forwarded-Proto`. Los GET/HEAD se reintentan ante 502/503/504 si hay otro origen y una vez más tras 5 s si ninguno responde; las escrituras no se repiten para no duplicarlas. Antes de reenviar, el borde aplica el [API Gateway](#46-cloudflare-como-api-gateway): rutas, límites, tamaño y `X-Request-Id` |
 | Render (gateway) | Compara `X-LlegueYa-Borde` en tiempo constante: sin ella, `/api/*` responde 403 (salvo `/api/v1/health`). Solo con firma válida confía en `X-LlegueYa-IP` para los límites por IP. Rechaza escrituras con `Origin` distinto. Añade CSP (`connect-src 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Permissions-Policy: geolocation=(self)` y HSTS cuando el origen es `https` |
 | Render → Supabase PostgreSQL | TLS por Session pooler; login `llegueya_*` sin privilegios por sí solo; `set local role svc_*` y `app.usuario_id` / `app.es_admin` por transacción |
 | Render → Supabase Auth | HTTPS con la clave publicable; el navegador es redirigido a Supabase/Google solo en el flujo OAuth (`form-action` de la CSP lo permite) |
@@ -110,3 +110,46 @@ curl -i <URL_PUBLICA>/api/v1/catalogo/lugares      # 200 con datos del catálogo
 ```
 
 Después, en el navegador: abrir `<URL_PUBLICA>`, iniciar sesión, ver el muro, preguntar algo a Willaq Uma y revisar en el panel de Render que el despliegue figura como activo y sin errores. La primera petición tras una pausa tarda cerca de 1 minuto (Render free). Lista de capturas a conservar: [`evidencias/`](evidencias/README.md).
+
+## 4.6 Cloudflare como API Gateway
+
+El Worker `llegueya-borde` es la **única puerta de entrada** a la API: el navegador nunca habla con Render. Un API Gateway es justamente eso, un portero que recibe todas las peticiones, decide si pasan y las manda al servicio correcto. El código está en `infra/cloudflare/borde/src/` (`gateway.js` con las reglas, `logica.js` con el flujo) y sus pruebas en `tests/jest/unidad/borde.test.mjs` y `borde-gateway.test.mjs`.
+
+### Qué hace cada función y por qué
+
+| Función | Qué hace | Por qué |
+|---|---|---|
+| **Enrutamiento por servicio** | Una tabla asigna cada prefijo `/api/v1/<servicio>/...` a su servicio (identidad, catálogo, comunidad, eventos, publicidad, recomendaciones, asistente, notificaciones, administración, tareas, sistema). Una ruta `/api` que no está en la tabla recibe un `404` JSON del propio borde, y un método no permitido (p. ej. `PATCH`, o `POST` a `/health`) un `405` con la cabecera `Allow`. Se devuelve `X-LlegueYa-Servicio` | Lo inútil o malicioso se corta en el borde, sin despertar ni cargar el backend; la tabla es la «arquitectura» visible en un solo archivo |
+| **Límite de peticiones (rate limiting)** | Por IP y por minuto: 10 en acceso (entrar, registro, recuperar, verificar, reenviar, Google), 20 en el asistente Willaq Uma y 10 en subidas de fotos. Al pasarse: `429` JSON con `Retry-After` | Frena fuerza bruta de claves, spam de códigos al correo, abuso de la IA (que cuesta) y de las subidas |
+| **Tamaño del cuerpo** | Máximo 64 KB en peticiones JSON y 6 MB en subidas de foto (el backend acepta 5 MB de foto más el sobrecoste del formulario). Si `Content-Length` lo supera: `413` | Evita que se envíen cuerpos enormes al backend gratuito. El backend sigue validando el contenido |
+| **Identificador de petición** | `X-Request-Id`: se conserva el del cliente si es válido o se genera uno; se reenvía al backend y vuelve en la respuesta. Además `Server-Timing: borde;dur=…, origen;dur=…` en milisegundos | El identificador llega al backend, pero hoy el backend no lo registra en sus logs (corre sin registro de accesos); sirve para correlacionar en el Worker y se podría registrar en el futuro. `Server-Timing` permite medir cuánto aporta el borde frente al backend (se ve en la pestaña Red del navegador) |
+| **Caché** | Se mantiene la del catálogo público (`/catalogo/lugares`, `/mapa`, `/destinos`, solo sin sesión). Se añaden las **fotos públicas del catálogo** (`/api/v1/catalogo/fotos/<nombre>`): el backend las sirve con `public, max-age=86400` y nombre aleatorio inmutable, así que se guardan con la Cache API. Nunca se guarda una respuesta con `Set-Cookie`, `private` o `no-store`, ni peticiones parciales (`Range`); la clave de caché es solo la URL. Cabecera `X-Cache-Borde: HIT/MISS` | Las imágenes son lo más pesado; servirlas desde Cloudflare ahorra ancho de banda y evita despertar Render |
+| **Cabeceras de seguridad** | Se añaden solo si el backend no las trae (así no se duplican ni se debilita un valor más estricto, como `Referrer-Policy: no-referrer` en el callback de OAuth o un HSTS con `includeSubDomains`): `X-Content-Type-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy: geolocation=(self)`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`. La CSP de la web sigue en `apps/web/_headers` y la del backend en `seguridad.py`; solo las respuestas propias del borde (404, 429, 503…) llevan una CSP mínima | Mismas protecciones en toda respuesta, venga de donde venga |
+| **Backend dormido** | Render gratuito tarda ~50 s en despertar. Si un `GET`/`HEAD` falla pronto, el borde espera 5 s y reintenta **una vez**; si sigue sin respuesta, `503` JSON «El servidor está despertando, intenta en unos segundos» con `Retry-After: 15` y `mantenimiento: true` (la web lo muestra como aviso). Las escrituras nunca se repiten, para no duplicar publicaciones o pagos, ni tampoco `GET /auth/callback`, que consume el código de OAuth | Mejor experiencia en el arranque en frío sin riesgo de duplicados |
+
+Sin cambios: balanceo con afinidad por sesión, failover entre backends, la firma `X-LlegueYa-Borde` y la IP real en `X-LlegueYa-IP`.
+
+### Limitaciones que conviene conocer (honestidad técnica)
+
+- **Rate Limiting de Workers** (`ratelimits` en `wrangler.jsonc`, requiere wrangler 4.36 o superior; el repositorio usa 4.164): los contadores son **por ubicación** de Cloudflare y eventualmente consistentes, es decir, un atacante repartido en varias regiones puede pasar más peticiones de las indicadas. Es una protección práctica, no un límite exacto. Si el binding no existe o falla, el código usa un respaldo en memoria del aislamiento con los mismos números. La documentación oficial no confirma el plan gratuito de forma explícita: si el despliegue lo rechazara, hay que quitar el bloque `ratelimits` y quedaría solo el respaldo en memoria. Los límites de IP de Render (`X-LlegueYa-IP`) siguen siendo la segunda barrera.
+- **La Cache API no funciona en `*.workers.dev`**: Cloudflare solo la activa en dominios propios. Hoy las llamadas a la caché son inofensivas pero no guardan nada; el ahorro real de fotos y catálogo aparece cuando haya dominio.
+- El tope de tamaño se verifica con `Content-Length`; si la petición viaja sin esa cabecera (*chunked*), el borde cuenta los bytes mientras pasan y corta con `413` al superar el tope. El backend vuelve a validar el contenido.
+- Para decidir ruta, límite y tamaño, el borde usa la ruta **decodificada** (`/auth/%65ntrar` cuenta como `/auth/entrar`), porque el backend también la decodifica; al backend se reenvía la ruta tal como llegó. Una ruta mal codificada recibe `400`.
+- Los números de `namespace_id` (4101 a 4103) deben ser únicos en la cuenta de Cloudflare.
+
+### Pasos manuales en Cloudflare
+
+No hay pasos nuevos para el despliegue: el job `desplegar` de `ci.yml` ya ejecuta `wrangler deploy`, que crea los tres límites a partir de `wrangler.jsonc`. Los límites no aparecen en el panel; para ver los `429` se usa **Workers y Pages → llegueya-borde → Observabilidad (Logs)**. Para ver los tiempos, `Server-Timing` y `X-Request-Id` aparecen en las cabeceras de respuesta.
+
+### DNS: hoy y cuando exista dominio
+
+Hoy **no hay dominio propio**: la aplicación se sirve en `https://llegueya-borde.llegueya-borde.workers.dev`, que Cloudflare gestiona por completo (no hay registros DNS que crear, el HTTPS ya es válido). Cuando se compre un dominio (por ejemplo `llegueya.pe`; es un ejemplo, no está comprado):
+
+1. Añadir el dominio a Cloudflare y cambiar los *nameservers* en el registrador.
+2. Asociar el Worker al dominio: en `wrangler.jsonc` descomentar `routes` con `{ "pattern": "app.llegueya.pe", "custom_domain": true }`. Cloudflare crea el registro DNS solo; queda con **proxy activado (nube naranja)**, imprescindible para que el tráfico pase por el Worker. (Alternativa: una ruta `app.llegueya.pe/*` con un registro `A` ficticio proxied.)
+3. SSL/TLS → modo **Full (strict)** (el origen Render ya tiene certificado válido) y activar «Always Use HTTPS». Ahora la Cache API sí funciona.
+4. Cambiar variables y paneles externos para que apunten al dominio nuevo:
+   - Render: `APP_ORIGIN=https://app.llegueya.pe` (cabecera `Origin`, redirecciones y HSTS).
+   - Supabase → Authentication → URL Configuration: *Site URL* y *Redirect URLs* (`/api/v1/auth/callback` y `/recuperacion`).
+   - Google Cloud → cliente OAuth «LlegueYa web»: orígenes y URI de redirección autorizados, y la página principal y política de privacidad de la pantalla de consentimiento.
+   - Documentación y evidencias que citen `<URL_PUBLICA>`.

@@ -1,6 +1,6 @@
 # Base de datos de LlegueYa
 
-Una base Supabase PostgreSQL con **siete esquemas privados**, uno por servicio (`identidad`, `catalogo`, `comunidad`, `eventos`, `publicidad`, `recomendaciones`, `asistente`): **67 tablas**, todas con RLS habilitado y forzado, y **33 políticas** de acceso. Incluye además objetos, auditoría, inbox y outbox locales. No crea usuarios reales, contraseñas ni planes de pago.
+Una base Supabase PostgreSQL con **ocho esquemas privados**, uno por servicio (`identidad`, `catalogo`, `comunidad`, `eventos`, `publicidad`, `recomendaciones`, `asistente`, `notificaciones`): **75 tablas**, todas con RLS habilitado y forzado, y **42 políticas** de acceso. Incluye además objetos, auditoría, inbox y outbox locales. No crea usuarios reales, contraseñas ni planes de pago.
 
 Proyecto Supabase del equipo: `zbpghcmxsxjngwbdehyh`, con conexión IPv4 por Session Pooler (`aws-0-us-east-1.pooler.supabase.com:5432`).
 
@@ -24,16 +24,18 @@ Proyecto Supabase del equipo: `zbpghcmxsxjngwbdehyh`, con conexión IPv4 por Ses
 | `20261120000100_categorias_y_baja` | Categorías de gastronomía y artesanía, baja definitiva de lugares y fotos subidas por administración. |
 | `20261123000100_entrada_lugar` | Costo de entrada, dónde se compra y enlace de compra (`entrada_*`). |
 | `20261124000100_terminales` | Tabla `catalogo.terminal` (terminales y paraderos) con lectura pública y gestión de administración. |
+| `20261203000100_eventos_persistencia` | Calendario de eventos persistente: `eventos.calendario`, `calendario_suscripcion` y `calendario_siembra` (foto, historia, programa por día), con RLS y permisos para `svc_eventos`. |
+| `20261203000200_publicidad_notificaciones` | Publicidad persistente: `publicidad.plan_negocio`, `solicitud_negocio`, `referencia_pago` (única) y `foto_negocio`; y el esquema `notificaciones` con el rol `svc_notificaciones` y la tabla `aviso` (RLS por `app.usuario_id`, aviso único por usuario y clave). |
 
-Con Docker, `infra/docker/db-init/` aplica todas las migraciones y el seed la primera vez que se crea el volumen, y habilita el login de `svc_catalogo` y `svc_comunidad` con contraseñas del entorno.
+Con Docker, `infra/docker/db-init/` aplica todas las migraciones y el seed la primera vez que se crea el volumen, y habilita el login de los cinco servicios (`svc_catalogo`, `svc_comunidad`, `svc_eventos`, `svc_publicidad` y `svc_notificaciones`) con contraseñas del entorno.
 
 ## Aplicar en Supabase
 
-1. Generar el instalador desde la raíz: `python scripts/preparar-sql-supabase.py` → `reports/instalar-supabase.sql` (ignorado por Git; la fuente sigue siendo `migrations/`).
+1. Proyecto NUEVO y vacío: generar el instalador desde la raíz con `python scripts/preparar-sql-supabase.py` → `reports/instalar-supabase.sql` (ignorado por Git; incluye TODAS las migraciones de `migrations/`, en orden de nombre, que siguen siendo la fuente). Proyecto que ya tiene la base: no uses el instalador; aplica solo las migraciones nuevas, en orden (o deja que lo haga `scripts/preparar-credenciales-supabase.py --aplicar --migraciones ...`).
 2. En Supabase → SQL Editor → nueva consulta, pegar y ejecutar como propietario de migración. La transacción crea todo o revierte todo; no contiene DROP ni altera esquemas gestionados por Supabase. En un proyecto que ya tiene la base, ejecutar solo las migraciones nuevas, en orden.
-3. Ejecutar `seed/catalogo-demostracion.sql` y `manual/crear-logins-servicios.sql`.
-4. En el `.env` local: `DB_CATALOGO_DSN` y `DB_COMUNIDAD_DSN` con esos logins por el Session Pooler (no usar el transaction pooler para migraciones).
-5. Verificar con la consulta siguiente: 67 tablas, todas con RLS habilitado y forzado. En Table Editor, elegir cada esquema privado en el selector (no están en `public`) y no añadirlos a los expuestos por Data API.
+3. Ejecutar `seed/catalogo-demostracion.sql` y crear los logins de los cinco servicios (`llegueya_catalogo`, `_comunidad`, `_eventos`, `_publicidad` y `_notificaciones`): con `manual/crear-logins-servicios.sql` (poniendo tú las contraseñas) o, más simple, con `python scripts/preparar-credenciales-supabase.py --aplicar`, que genera contraseñas fuertes y deja las DSN en `tmp/dsn-render.txt` sin mostrarlas.
+4. En el `.env` local y en Render: `DB_CATALOGO_DSN`, `DB_COMUNIDAD_DSN`, `DB_EVENTOS_DSN`, `DB_PUBLICIDAD_DSN` y `DB_NOTIFICACIONES_DSN` con esos logins por el Session Pooler (no usar el transaction pooler para migraciones). `GET /api/v1/health` muestra en `persistencia` cuáles servicios usan PostgreSQL.
+5. Verificar con la consulta siguiente: 75 tablas, todas con RLS habilitado y forzado. En Table Editor, elegir cada esquema privado en el selector (no están en `public`) y no añadirlos a los expuestos por Data API.
 
 ```sql
 select n.nspname as esquema,
@@ -41,7 +43,7 @@ select n.nspname as esquema,
        bool_and(c.relrowsecurity and c.relforcerowsecurity) as rls_completo
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where c.relkind='r' and n.nspname in
- ('identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente')
+ ('identidad','catalogo','comunidad','eventos','publicidad','recomendaciones','asistente','notificaciones')
 group by n.nspname order by n.nspname;
 ```
 
@@ -54,10 +56,11 @@ Si ya existe un esquema o un rol reservado `svc_*`, el instalador se detiene: re
 | identidad | 6 |
 | catalogo | 17 |
 | comunidad | 13 |
-| eventos | 10 |
-| publicidad | 12 |
+| eventos | 13 |
+| publicidad | 16 |
 | recomendaciones | 4 |
 | asistente | 5 |
+| notificaciones | 1 |
 
 ## Seguridad
 
@@ -70,7 +73,7 @@ Si ya existe un esquema o un rol reservado `svc_*`, el instalador se detiene: re
 
 ## Validación
 
-- `node supabase/tests/validar-base.mjs`: aplica las 16 migraciones en PGlite y comprueba tablas y RLS, aislamiento entre esquemas, roles, contexto transaccional, unicidad, hilos, fechas y gratuidad. Requiere `@electric-sql/pglite` (o `PGLITE_MODULE` apuntando a su `dist/index.js`).
+- `node supabase/tests/validar-base.mjs`: aplica las 19 migraciones en PGlite y comprueba tablas y RLS, aislamiento entre esquemas, roles, contexto transaccional, unicidad, hilos, fechas y gratuidad. Requiere `@electric-sql/pglite` (o `PGLITE_MODULE` apuntando a su `dist/index.js`).
 - `tests/test_postgres.py`: migraciones, seed, RLS por usuario y repositorios reales contra PostgreSQL 16 (en CI con `TEST_DATABASE_URL`).
 - Comportamiento con volumen (20 000 publicaciones, índices y planes de ejecución): [Sprint 2 · Base de datos y caché](../docs/07-sprint2/04-base-de-datos-y-cache.md).
 

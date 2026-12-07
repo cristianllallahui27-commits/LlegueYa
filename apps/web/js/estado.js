@@ -29,6 +29,16 @@ export async function cargarSesion() {
   return estado.usuario;
 }
 
+// Vuelve a pedir mis datos (por ejemplo, tras cambiar la foto) y avisa a quien muestre el avatar.
+// Se actualiza el mismo objeto para que las vistas que ya lo tienen vean el cambio.
+export async function actualizarUsuario() {
+  try {
+    const yo = await api.yo();
+    if (estado.usuario && sesionConfirmada(yo)) Object.assign(estado.usuario, yo);
+  } catch { /* se conserva lo que había */ }
+  document.dispatchEvent(new CustomEvent('ly:avatar'));
+}
+
 // Muestra u oculta el aviso «servidor no disponible» (con «Reintentar») dentro del diálogo de acceso.
 export function pintarAvisoServidor() {
   const caja = document.getElementById('acceso-servidor');
