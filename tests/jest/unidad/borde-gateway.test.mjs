@@ -26,7 +26,7 @@ test('Tabla de rutas: cada prefijo pertenece a un servicio', () => {
   const casos = { '/api/v1/auth/entrar': 'identidad', '/api/v1/perfil/foto': 'identidad', '/api/v1/catalogo/lugares/wari': 'catalogo',
     '/api/v1/comunidad/muro': 'comunidad', '/api/v1/eventos': 'eventos', '/api/v1/publicidad/planes': 'publicidad',
     '/api/v1/recomendaciones/viajes': 'recomendaciones', '/api/v1/asistente/mensajes': 'asistente', '/api/v1/notificaciones': 'notificaciones',
-    '/api/v1/admin/resumen': 'administracion', '/api/v1/tareas/vencimientos': 'tareas', '/api/v1/health': 'sistema', '/api/docs': 'sistema' };
+    '/api/v1/admin/resumen': 'administracion', '/api/v1/pagos/izipay/ipn': 'pagos', '/api/v1/pagos/retorno': 'pagos', '/api/v1/tareas/vencimientos': 'tareas', '/api/v1/health': 'sistema', '/api/docs': 'sistema' };
   for (const [ruta, id] of Object.entries(casos)) assert.equal(resolverServicio(ruta)?.id, id, ruta);
   assert.equal(resolverServicio('/api/v1/catalogox'), null);
   assert.equal(resolverServicio('/api/v1/nada'), null);
@@ -66,6 +66,10 @@ test('Qué rutas están limitadas', () => {
   assert.equal(grupoDeLimite('PUT', '/api/v1/perfil/foto'), 'subidas');
   assert.equal(grupoDeLimite('POST', '/api/v1/publicidad/fotos'), 'subidas');
   assert.equal(grupoDeLimite('POST', '/api/v1/comunidad/publicaciones'), 'subidas');
+  assert.equal(grupoDeLimite('GET', '/api/v1/pagos/retorno'), 'pagos');
+  assert.equal(grupoDeLimite('POST', '/api/v1/pagos/simulador'), 'pagos');
+  assert.equal(grupoDeLimite('POST', '/api/v1/pagos/simulador/decision'), 'pagos');
+  assert.equal(grupoDeLimite('POST', '/api/v1/pagos/izipay/ipn'), null);   // Izipay reintenta: sin límite
   assert.equal(grupoDeLimite('GET', '/api/v1/auth/me'), null);
   assert.equal(grupoDeLimite('GET', '/api/v1/auth/entrar'), null);
   assert.equal(grupoDeLimite('POST', '/api/v1/comunidad/likes'), null);
@@ -86,6 +90,17 @@ test('Respaldo en memoria: 429 con Retry-After al pasar el límite, por IP, y se
   assert.equal((await borde.fetch(pet('/api/v1/auth/me', { headers: { 'cf-connecting-ip': '1.1.1.1' } }), env)).status, 200);   // rutas no sensibles, libres
   reloj = 61_000;
   assert.equal((await borde.fetch(login('1.1.1.1'), env)).status, 200);          // ventana nueva
+});
+
+test('Pagos: la IPN de Izipay pasa sin límite; retorno y simulador sí se limitan; solo GET/POST', async () => {
+  const { borde, llamadas } = nuevo();
+  const ipn = () => pet('/api/v1/pagos/izipay/ipn', { method: 'POST', body: 'vads_order_id=x', headers: { 'content-type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': '5.5.5.5' } });
+  for (let i = 0; i < 60; i++) assert.equal((await borde.fetch(ipn(), env)).status, 200);
+  assert.equal(llamadas.length, 60);
+  const retorno = () => pet('/api/v1/pagos/retorno?vads_order_id=x', { headers: { 'cf-connecting-ip': '6.6.6.6' } });
+  for (let i = 0; i < 30; i++) assert.equal((await borde.fetch(retorno(), env)).status, 200);
+  assert.equal((await borde.fetch(retorno(), env)).status, 429);
+  assert.equal((await borde.fetch(pet('/api/v1/pagos/retorno', { method: 'DELETE' }), env)).status, 405);
 });
 
 test('Con binding Rate Limiting: usa su veredicto, la clave lleva grupo e IP y si falla no bloquea', async () => {

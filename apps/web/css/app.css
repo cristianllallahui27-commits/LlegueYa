@@ -260,7 +260,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .perfil-cabecera { display: flex; gap: 24px; align-items: center; margin-bottom: 22px; }
 .perfil-cabecera .avatar { width: 96px; height: 96px; font-size: 2rem; }
 .perfil-cabecera h1 { font: 700 1.7rem/1.1 var(--display); margin: 0 0 8px; }
-.perfil-numeros { display: flex; gap: 22px; margin: 0; padding: 0; list-style: none; }
+.perfil-numeros { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0; padding: 0; list-style: none; }
 .perfil-numeros b { font: 700 1.1rem/1 var(--display); display: block; }
 .perfil-numeros span { font-size: .85rem; color: var(--texto-2); }
 .pestanas { display: flex; border-top: 1px solid var(--piedra); margin-bottom: 14px; }
@@ -1909,3 +1909,32 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 /* «Sin foto» conserva su diseño (rejilla centrada y apilada) y llena el contenedor */
 .post-media .sin-foto, .ficha-portada .sin-foto, .galeria-negocio .sin-foto { display: grid; place-content: center; justify-items: center; width: 100%; height: 100%; }
 .post-media > .sin-foto, .ficha-portada > .sin-foto { position: absolute; inset: 0; }
+
+/* ---------------------------------------------------------------- Selector de idioma */
+.dialogo-idioma { width: min(420px, calc(100vw - 24px)); }
+.idioma-cuerpo { padding: 26px 22px 22px; text-align: center; }
+.idioma-icono { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--verde-suave); color: var(--verde); margin-bottom: 6px; }
+.idioma-icono .ico { width: 30px; height: 30px; }
+.idioma-cuerpo h2 { margin: 6px 0 4px; font: 700 1.35rem/1.2 var(--display); }
+.idioma-lista { display: grid; gap: 8px; margin-top: 16px; }
+.idioma-opcion { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 16px; border: 2px solid var(--piedra); border-radius: 14px; background: #fffdf8; color: var(--texto); font: 600 1.1rem/1.2 var(--display); cursor: pointer; text-align: left; }
+.idioma-opcion:hover { border-color: var(--verde-2); background: var(--verde-suave); }
+.idioma-opcion .idioma-marca { visibility: hidden; color: var(--verde); }
+.idioma-opcion[aria-pressed="true"] { border-color: var(--verde); background: var(--verde-suave); }
+.idioma-opcion[aria-pressed="true"] .idioma-marca { visibility: visible; }
+/* Botones «Idioma»: puerta, cabecera de escritorio y barra móvil */
+.puerta-idioma { position: absolute; top: 12px; right: 12px; z-index: 5; display: none; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .92); color: var(--texto); font: 600 .95rem/1 var(--display); cursor: pointer; box-shadow: 0 6px 16px rgba(20, 40, 30, .25); }
+body.con-puerta .dialogo-acceso .puerta-idioma { display: inline-flex; }
+body.con-puerta .dialogo-acceso .puerta-idioma { top: 8px; right: 8px; min-height: 36px; padding: 4px 12px; font-size: .85rem; box-shadow: 0 2px 8px rgba(20, 40, 30, .18); }
+.puerta-idioma:hover { background: #fff; }
+.puerta-idioma .ico { width: 20px; height: 20px; }
+.perfil-flotante .perfil-idioma { order: 0; display: inline-flex; align-items: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: #fff; color: var(--cafe, #5A3825); cursor: pointer; box-shadow: 0 6px 16px rgba(60, 35, 20, .22); font: 700 .78rem/1 var(--display); }
+.perfil-flotante .perfil-idioma:hover { background: var(--verde-suave, #DDEBD3); }
+.perfil-flotante .perfil-idioma .ico { width: 20px; height: 20px; }
+.boton-idioma { width: auto; gap: 3px; padding: 0 6px; font: 700 .68rem/1 var(--display); }
+.boton-idioma .ico { width: 20px; height: 20px; }
+.perfil-menu-idioma { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; }
+
+/* Pago en línea: aviso mientras se verifica y botón de pago */
+.aviso-pago { background: var(--verde-suave); color: var(--verde); border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-weight: 600; }
+.boton-pagar { min-width: 170px; }

@@ -59,7 +59,7 @@ La plataforma incluye perfil editable, colecciones privadas, terminales y movili
 
 El repositorio contiene la documentación de análisis y diseño (Sprint 1) y la primera versión funcional de los siete servicios con su panel de administración (Sprint 2), con pruebas unitarias, de integración, End to End, de carga y CI/CD. El Sprint 3 la integra y despliega (Cloudflare Workers, Render y Supabase, con Gemini opcional en Willaq Uma); la evidencia está en [Sprint 3](docs/08-sprint3/README.md). Limitaciones vigentes del despliegue gratuito: eventos, negocios y sesiones viven en la memoria del contenedor y se pierden al reiniciarse (las fotos subidas se guardan en Supabase Storage), el backend se duerme tras unos 15 minutos sin tráfico y el acceso con Google está en modo Prueba. Los lugares cargados son datos de demostración identificados en la interfaz. Las metas de calidad y sus mediciones están en [Sprint 2](docs/07-sprint2/README.md).
 
-LlegueYa no vende ni cobra entradas, no realiza reservas ni emite QR. Orienta hacia enlaces de venta verificados. Los pagos externos de publicidad se registran y revisan administrativamente; no se incorpora pasarela automática. La bandeja de avisos es web y el canal de correo queda por definir. No se incluyen WhatsApp ni Telegram.
+LlegueYa no vende ni cobra entradas, no realiza reservas ni emite QR. Orienta hacia enlaces de venta verificados. Los planes de negocio se cobran en línea con Izipay (con un simulador que no cobra dinero hasta tener credenciales); administración conserva el registro manual de pagos externos. La bandeja de avisos es web y el canal de correo queda por definir. No se incluyen WhatsApp ni Telegram.
 
 ## Equipo y curso
 

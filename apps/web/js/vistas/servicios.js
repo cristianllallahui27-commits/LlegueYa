@@ -6,24 +6,25 @@ import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
 import { enlaceComoLlegar, hrefSeguro, precioSoles } from '../util.js';
 import { crearMapa, marcarNegocio } from './mapa.js';
+import { t } from '../i18n.js';
 import { botonWhatsapp, extrasNegocio, galeria } from './negocio.js';
 
 const ORDEN = ['artesania', 'operador', 'transporte', 'hospedaje', 'restaurante', 'otro'];
 
 function precio(o) {
-  return o.precio_desde === null ? 'Consultar' : `desde ${precioSoles(o.precio_desde)}`;
+  return o.precio_desde === null ? t('negocio.consultar') : t('precio.desde', { monto: precioSoles(o.precio_desde) });
 }
 
 function contacto(n) {
   if (n.requiere_sesion) {
-    return el('button', { class: 'boton boton-texto', type: 'button', onclick: () => pedirAcceso('Inicia sesión para ver el contacto de los negocios.') },
-      icono('candado'), 'Inicia sesión para ver el contacto');
+    return el('button', { class: 'boton boton-texto', type: 'button', onclick: () => pedirAcceso(t('negocio.pedir_contacto')) },
+      icono('candado'), t('negocio.inicia_contacto'));
   }
   // Básico: solo dirección y mapa. Plus: botón de WhatsApp. Premium: además teléfono y página.
   if (!n.whatsapp && !n.contacto) return null;
   return el('p', { class: 'negocio-contacto' }, botonWhatsapp(n.whatsapp, n.negocio),
-    n.contacto ? [el('strong', {}, ' Teléfono: '), n.contacto] : null,
-    hrefSeguro(n.enlace) ? [' · ', el('a', { href: hrefSeguro(n.enlace), target: '_blank', rel: 'noopener noreferrer' }, 'Página del negocio')] : null);
+    n.contacto ? [el('strong', {}, ` ${t('negocio.telefono')} `), n.contacto] : null,
+    hrefSeguro(n.enlace) ? [' · ', el('a', { href: hrefSeguro(n.enlace), target: '_blank', rel: 'noopener noreferrer' }, t('negocio.pagina'))] : null);
 }
 
 export function fichaNegocio(n, alUbicar) {
@@ -35,16 +36,16 @@ export function fichaNegocio(n, alUbicar) {
       el('div', { class: 'crece' }, el('h2', {}, n.negocio),
         el('span', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : '', n.ruc ? ` · RUC: ${n.ruc}` : '')),
       nivel !== 'basico' ? el('span', { class: `etiqueta-estado nivel-plan nivel-${nivel}` }, icono('estrella', 'ico ico-mini'), n.nivel_nombre) : null,
-      el('span', { class: 'etiqueta-estado verificado' }, icono('escudo'), 'Verificado')),
+      el('span', { class: 'etiqueta-estado verificado' }, icono('escudo'), t('negocio.verificado_corto'))),
     el('p', {}, n.descripcion),
     extrasNegocio(n),
     n.ofertas.length ? el('ul', { class: 'ofertas' }, n.ofertas.map(o => el('li', {},
       el('span', {}, el('strong', {}, o.nombre), o.detalle ? el('small', {}, o.detalle) : null),
       el('span', { class: 'oferta-precio' }, precio(o))))) : null,
     el('div', { class: 'negocio-pie' }, contacto(n),
-      n.lat !== null && alUbicar ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => alUbicar(n) }, icono('pin'), 'Ver en el mapa') : null,
-      n.lat !== null ? el('a', { class: 'boton boton-texto', href: enlaceComoLlegar(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, 'Cómo llegar') : null,
-      n.lugar_slug ? el('a', { class: 'boton boton-texto', href: `#/lugar/${n.lugar_slug}` }, 'Lugar cercano') : null));
+      n.lat !== null && alUbicar ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => alUbicar(n) }, icono('pin'), t('transp.ver_mapa')) : null,
+      n.lat !== null ? el('a', { class: 'boton boton-texto', href: enlaceComoLlegar(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, t('lugar.como_llegar')) : null,
+      n.lugar_slug ? el('a', { class: 'boton boton-texto', href: `#/lugar/${n.lugar_slug}` }, t('negocio.lugar_cercano')) : null));
 }
 
 export async function render(vista, ruta) {
@@ -53,20 +54,20 @@ export async function render(vista, ruta) {
   const actual = rubros.some(r => r.id === ruta.filtros.rubro) ? ruta.filtros.rubro : '';
   rubros.sort((a, b) => ORDEN.indexOf(a.id) - ORDEN.indexOf(b.id));
 
-  const nodoMapa = el('div', { class: 'mapa-servicios', role: 'region', 'aria-label': 'Mapa de negocios' });
-  const lista = el('div', { class: 'lista-negocios' }, el('p', { class: 'cargando' }, 'Cargando negocios…'));
+  const nodoMapa = el('div', { class: 'mapa-servicios', role: 'region', 'aria-label': t('serv.mapa') });
+  const lista = el('div', { class: 'lista-negocios' }, el('p', { class: 'cargando' }, t('serv.cargando')));
   vaciar(vista, el('section', { class: 'ancho' },
-    el('h1', { class: 'titulo-vista' }, 'Servicios y artesanía'),
-    el('p', { class: 'bajada' }, 'Talleres de retablos, tejidos y piedra de Huamanga, movilidad, agencias, hospedajes y restaurantes. Solo aparecen negocios que el equipo de LlegueYa verificó.'),
-    el('nav', { class: 'chips', 'aria-label': 'Filtrar por rubro' },
-      el('a', { class: 'chip', href: '#/servicios', 'aria-current': actual ? null : 'page' }, 'Todos'),
+    el('h1', { class: 'titulo-vista' }, t('serv.titulo')),
+    el('p', { class: 'bajada' }, t('serv.bajada')),
+    el('nav', { class: 'chips', 'aria-label': t('serv.filtrar') },
+      el('a', { class: 'chip', href: '#/servicios', 'aria-current': actual ? null : 'page' }, t('serv.todos')),
       rubros.map(r => el('a', { class: 'chip', href: `#/servicios?rubro=${r.id}`, 'aria-current': r.id === actual ? 'page' : null }, r.nombre))),
     el('div', { class: 'servicios-cuerpo' }, nodoMapa, lista),
     el('aside', { class: 'tarjeta invitacion-negocio' },
-      el('div', {}, el('strong', {}, '¿Tienes un taller o un negocio turístico?'),
-        el('p', { class: 'nota' }, 'Regístralo con su ubicación y lo que ofreces. Lo verificamos y aparece aquí.')),
+      el('div', {}, el('strong', {}, t('serv.tienes')),
+        el('p', { class: 'nota' }, t('serv.registralo'))),
       el('a', { class: 'boton boton-secundario', href: '#/mi-espacio?pestana=negocio',
-        onclick: ev => { if (!estado.usuario) { ev.preventDefault(); pedirAcceso('Inicia sesión para registrar tu negocio.'); } } }, 'Registrar mi negocio'))));
+        onclick: ev => { if (!estado.usuario) { ev.preventDefault(); pedirAcceso(t('serv.pedir_registrar')); } } }, t('serv.registrar')))));
 
   let items;
   try { items = (await api.directorio(actual)).items; }
@@ -91,6 +92,6 @@ export async function render(vista, ruta) {
     marcadores.get(n.id).openPopup();
   };
   vaciar(lista, items.length ? items.map(n => fichaNegocio(n, mapa ? ubicar : null))
-    : vacio(actual ? 'Aún no hay negocios en este rubro' : 'Aún no hay negocios verificados',
-      'Cuando el equipo apruebe un negocio, aparecerá aquí con su ubicación.'));
+    : vacio(actual ? t('serv.vacio_rubro') : t('serv.vacio'),
+      t('serv.vacio_texto')));
 }

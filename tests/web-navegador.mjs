@@ -12,6 +12,14 @@ const out = path.join(root, 'reports'); await fs.mkdir(out, { recursive: true })
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8010';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.BROWSER_PATH ? { executablePath: process.env.BROWSER_PATH } : {}) });
+// Primera visita sin idioma guardado: la web pide elegir uno. Salvo en la prueba de ese selector, el E2E corre en español.
+const contextoNuevo = browser.newContext.bind(browser);
+browser.newContext = async opciones => {
+  const c = await contextoNuevo(opciones);
+  await c.addInitScript(() => { try { localStorage.setItem('ly:idioma', 'es'); } catch { /* sin almacenamiento */ } });
+  return c;
+};
+browser.newPage = async opciones => (await browser.newContext(opciones)).newPage();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errores = []; page.on('pageerror', e => errores.push(e.message));
 // Sin red externa en la prueba: fotos y teselas caen al respaldo ilustrado.
@@ -48,13 +56,40 @@ try {
   await paso('Sin sesión solo se ve la puerta de acceso con fotos del catálogo', async () => {
     await page.goto(BASE + '/#/inicio');
     await page.locator('#puerta').waitFor();
-    assert.ok(await page.locator('#dialogo-acceso').evaluate(d => d.open));
+    await page.waitForFunction(() => document.getElementById('dialogo-acceso').open);   // se abre al terminar de confirmar la sesión
     await page.locator('#puerta-fondo img').first().waitFor({ state: 'attached' });
     assert.ok(await page.locator('.puerta-marca img').evaluate(e => e.complete && e.naturalWidth > 0));
     await page.keyboard.press('Escape');                       // la puerta no se puede cerrar
+    await page.waitForTimeout(300);                            // el evento «close» de Chrome llega de forma asíncrona
     assert.ok(await page.locator('#dialogo-acceso').evaluate(d => d.open));
     await page.goto(BASE + '/#/explorar');                     // ninguna sección se ve sin cuenta
     assert.ok(await page.locator('#puerta').isVisible());
+  });
+  await paso('Primera visita: el selector de idioma aparece antes de la puerta y el idioma se recuerda', async () => {
+    const ctxEn = await contextoNuevo({ viewport: { width: 1440, height: 1000 }, locale: 'en-US' });
+    const pe = await ctxEn.newPage();
+    const erroresCsp = []; pe.on('console', m => { if (/Content Security Policy/i.test(m.text())) erroresCsp.push(m.text()); });
+    await pe.route(/wikimedia|openstreetmap|googleusercontent|cartocdn|arcgisonline|opentopomap/, r => r.abort());
+    await pe.goto(BASE + '/#/inicio');
+    const selector = pe.locator('dialog.dialogo-idioma');
+    await selector.waitFor();
+    assert.deepEqual(await selector.locator('.idioma-opcion-nombre').allTextContents(), ['Español', 'English', '中文', 'Português', 'Runasimi']);
+    assert.equal(await selector.locator('[data-idioma="en"]').getAttribute('aria-pressed'), 'true');   // preselección por navigator.language
+    assert.equal(await pe.evaluate(() => localStorage.getItem('ly:idioma')), null);
+    await selector.locator('[data-idioma="zh"]').click();
+    await selector.waitFor({ state: 'detached' });
+    await pe.locator('#puerta').waitFor();
+    assert.equal(await pe.evaluate(() => document.documentElement.lang), 'zh-Hans');
+    assert.equal(await pe.evaluate(() => localStorage.getItem('ly:idioma')), 'zh');
+    await pe.reload();
+    await pe.locator('#puerta').waitFor();
+    assert.equal(await pe.locator('dialog.dialogo-idioma').count(), 0);
+    await pe.locator('.dialogo-acceso .puerta-idioma').click();                // cambiar desde la puerta, sin recargar
+    await pe.locator('dialog.dialogo-idioma [data-idioma="es"]').click();
+    await pe.locator('dialog.dialogo-idioma').waitFor({ state: 'detached' });
+    assert.equal(await pe.evaluate(() => document.documentElement.lang), 'es-PE');
+    assert.deepEqual(erroresCsp, []);
+    await ctxEn.close();
   });
   await paso('Servidor caído: la puerta se muestra con aviso y «Reintentar», nunca la app interna', async () => {
     const caido = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -269,6 +304,41 @@ try {
     await page.locator('.admin-fila', { hasText: 'Cuenta Sospechosa' }).getByRole('button', { name: 'Reactivar' }).waitFor();
     await page.locator('.admin-fila', { hasText: 'Cuenta Sospechosa' }).getByRole('button', { name: 'Reactivar' }).click();
     await page.locator('.admin-fila', { hasText: 'Cuenta Sospechosa' }).getByRole('button', { name: 'Suspender' }).waitFor();
+  });
+  await paso('Pago del plan Plus con el simulador: confirmar, pagar y ver «Pago recibido»', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const neg = await ctx.newPage();
+    await neg.route(/wikimedia|openstreetmap|googleusercontent|cartocdn|arcgisonline|opentopomap/, r => r.abort());
+    await neg.goto(BASE + '/#/inicio');
+    await neg.locator('#acceso-bienvenida .acceso-google-form').click();   // misma cuenta de antes: la guía ya no se repite
+    await neg.locator('#puerta').waitFor({ state: 'hidden' });
+    await cerrarAvisos(neg);
+    await neg.goto(BASE + '/#/mi-espacio?pestana=negocio');
+    await neg.locator('.plan-tarjeta.plan-plus').click();
+    const ventana = neg.locator('dialog.dialogo-negocio');
+    await ventana.waitFor();
+    await neg.fill('#neg-nombre', 'Café Plus del Valle');
+    await neg.selectOption('#neg-rubro', 'restaurante');
+    await neg.fill('#neg-ruc', '20131312955');
+    await neg.fill('#neg-desc', 'Café de especialidad con desayunos andinos.');
+    await neg.locator('.oferta-fila input[name=oferta_nombre]').fill('Desayuno');
+    await neg.locator('.oferta-fila input[name=oferta_precio]').fill('15');
+    await neg.fill('#neg-direccion', 'Jr. Asamblea 200, Huamanga');
+    await neg.locator('.mapa-selector').click({ position: { x: 200, y: 120 } });
+    await neg.getByText('Ubicación marcada').waitFor();
+    await neg.fill('#neg-contacto', '966 000 222');
+    await neg.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await confirmarEn(neg);                                          // enviar la solicitud
+    const pago = neg.locator('dialog.confirmar');
+    await pago.waitFor();                                            // confirmación del pago: plan, monto y moneda
+    const texto = await pago.innerText();
+    assert.match(texto, /Plus/); assert.match(texto, /20.00 PEN/); assert.match(texto, /no se cobra dinero/);
+    await pago.locator('.confirmar-acciones button').last().click();
+    await neg.getByRole('button', { name: 'Pagar (aprobar)' }).click();   // página del simulador
+    await neg.getByText('Pago recibido').waitFor({ timeout: 15000 });
+    assert.equal(new URL(neg.url()).hash, "#/mi-espacio?pestana=negocio");   // el parámetro pago se limpia de la URL
+    await neg.screenshot({ path: path.join(out, 'web-pago-simulador.png') });
+    await ctx.close();
   });
   await paso('Servicios sin sesión: detrás de la puerta y sin contacto en la API', async () => {
     const anon = await browser.newContext({ viewport: { width: 1440, height: 1000 } });

@@ -9,7 +9,7 @@ Registro de decisiones de diseño de LlegueYa. No acredita implementación ni de
 | ADR-003 | Cachés y proyecciones de lectura | Reducen consultas repetidas; se invalidan al retirar contenido o suspender negocios. No autorizan publicidad por sí solas. |
 | ADR-004 | Archivos externos y CDN | Derivados aprobados y portadas públicas separados de originales pendientes, documentos y galerías restringidas. |
 | ADR-005 | Integraciones mediante puertos | Mapas, IA, archivos y correo se reemplazan sin cambiar reglas de dominio. |
-| ADR-006 | Entradas mediante enlaces verificados | La venta permanece externa y el navegador abre el enlace; publicidad usa registro de pago externo, sin pasarela automática. |
+| ADR-006 | Entradas mediante enlaces verificados | La venta de entradas permanece externa y el navegador abre el enlace. Los planes de publicidad se cobran con la pasarela Izipay (formulario de redirección «vads», sin scripts de terceros) detrás de un puerto; mientras no haya credenciales funciona un simulador con el mismo protocolo y firma. La IPN firmada es el único camino que activa un plan; el registro manual del administrador se conserva. |
 | ADR-007 | Elegibilidad por actividad | Catálogo revisa requisitos y evidencia del negocio; solo servicios elegibles aparecen comercialmente. |
 | ADR-008 | Moderación y autoría | Publicaciones, comentarios, fotos y propuestas requieren revisión según su flujo; retirar un padre revoca visibilidad de hijos. |
 | ADR-009 | Autenticación y autorización por recurso | Turista único con modalidades de acceso; API y archivos restringen detalle y datos personales. |

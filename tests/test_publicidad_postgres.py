@@ -310,3 +310,36 @@ def test_requisitos_conservan_el_orden_y_el_nul_se_rechaza(dsn):
         datos[campo] = 'Hola\x00mundo'
         with pytest.raises(ReglaPublicidad, match='no es válido'):
             a.pub.solicitar('o2', 'Dueño', datos['negocio'], 'restaurante', datos['descripcion'], '066 000', a.plan('basico').id, **ub())
+
+
+def test_ordenes_de_pago_izipay_persisten_y_trans_id_es_unico_por_dia(dsn):
+    from dataclasses import replace
+    from services.publicidad.dominio import NotificacionInvalida
+    from services.publicidad.pasarela import PasarelaVads
+    pas = PasarelaVads('T1', 'clave-de-prueba', 'TEST', 'https://pago.test/', 'izipay')
+    a = Servidor(dsn)
+    a.pub.pasarela, a.pub.origen = pas, 'https://llegueya.test'
+    plus = a.plan('plus')
+    s = a.pub.solicitar('p1', 'Dueño', 'Cobro en línea', 'restaurante', 'Comida ayacuchana ' * 3, '066 312 000', plus.id,
+                        whatsapp='987654321', **ub())
+    ini = a.pub.iniciar_pago('p1', s.id)
+    orden = a.repo.orden(ini['orden_id'])
+    assert orden.estado == 'creada' and orden.monto == plus.precio and orden.trans_id == ini['campos']['vads_trans_id']
+    # El mismo trans_id el mismo día (UTC) lo rechaza la base; otro día sí se admite.
+    assert a.repo.crear_orden(replace(orden, id=str(uuid.uuid4()))) is False
+    assert a.repo.crear_orden(replace(orden, id=str(uuid.uuid4()), trans_fecha=orden.trans_fecha + timedelta(days=1))) is True
+
+    b = a.reiniciar(dsn)                                           # «Render se reinició» entre el formulario y la IPN
+    b.pub.pasarela, b.pub.origen = pas, 'https://llegueya.test'
+    assert b.pub.estado_orden('p1', orden.id).estado == 'creada' and len(b.repo.ordenes_de(s.id)) == 2
+    campos = {k: ini['campos'][k] for k in ('vads_order_id', 'vads_amount', 'vads_currency', 'vads_ctx_mode', 'vads_site_id', 'vads_trans_id')}
+    campos.update(vads_trans_status='CAPTURED', vads_trans_uuid='pg-0001')
+    with pytest.raises(NotificacionInvalida):
+        b.pub.confirmar_notificacion({**campos, 'signature': 'mala'})
+    campos['signature'] = pas.firmar(campos)
+    assert b.pub.confirmar_notificacion(campos).estado == 'pagada'
+    assert b.pub.confirmar_notificacion(campos).estado == 'pagada'  # IPN repetida: idempotente
+    s2 = b.repo.solicitud(s.id)
+    assert s2.pago == 'registrado' and s2.referencia_pago == 'IZP-pg-0001'
+    assert b.repo.referencia_pago('IZP-PG-0001') == (s.id, 'inicial')
+    assert b.pub.estado_orden('p1', orden.id).trans_uuid == 'pg-0001'

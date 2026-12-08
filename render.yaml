@@ -21,6 +21,16 @@ services:
       # Clave de la tarea diaria de vencimientos (GitHub Actions). Mismo valor que el secreto TAREAS_CLAVE del entorno produccion.
       - key: TAREAS_CLAVE
         sync: false
+      # Cobro de planes con Izipay. Mientras no haya cuenta: simulador (no se cobra dinero). Con cuenta, cambia a izipay y agrega
+      # (a mano en Render > Environment, como secretos) IZIPAY_SITE_ID e IZIPAY_CLAVE. Ver docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md §9.
+      - key: PAGOS_PROVEEDOR
+        value: simulador
+      # SOLO PARA LA DEMOSTRACIÓN: con https, el simulador (no cobra dinero y activa planes) exige este permiso explícito.
+      # Se pone a mano en Render (true) solo durante la demostración; QUÍTALO al tener Izipay y cambiar PAGOS_PROVEEDOR=izipay.
+      - key: PAGOS_SIMULADOR_PERMITIDO
+        sync: false
+      - key: IZIPAY_MODO
+        value: TEST
       - key: SUPABASE_PROJECT_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY

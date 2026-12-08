@@ -18,16 +18,26 @@ def calcular(entorno, almacen_fotos, origin: str) -> dict:
     # «configurado» = hay una cadena de conexión a PostgreSQL (no se comprueba que la base responda en cada visita al health).
     estado = {s: 'configurado' if (entorno.get(v) or '').strip() else 'memoria' for s, v in SERVICIOS.items()}
     estado['fotos'] = 'supabase' if isinstance(almacen_fotos, AlmacenSupabase) else 'disco'
-    salida = {'persistencia': estado}
+    simulador = (entorno.get('PAGOS_PROVEEDOR') or 'simulador').strip().lower() != 'izipay'
+    salida = {'persistencia': estado, 'pagos': 'simulador' if simulador else 'izipay'}
     if origin.startswith('https://'):
         # La respuesta es pública: dice QUÉ está en memoria, sin nombrar variables de configuración (eso va solo al log).
         avisos = [f'{s.capitalize()} guarda en memoria: se pierde al reiniciar.' for s in SERVICIOS if estado[s] == 'memoria']
         if estado['fotos'] == 'disco':
             avisos.append('Las fotos se guardan en el disco del servidor: se pierden al reiniciar.')
+        permitido = (entorno.get('PAGOS_SIMULADOR_PERMITIDO') or '').strip().lower() == 'true'
+        if simulador and permitido:
+            avisos.append('Pagos en modo simulador: no se cobra dinero.')
+        elif simulador:
+            avisos.append('Pagos no disponibles por ahora.')
+        elif (entorno.get('IZIPAY_MODO') or 'TEST').strip().upper() != 'PRODUCTION':
+            avisos.append('Pagos en modo de prueba de Izipay: no se cobra dinero real.')
         if avisos:
             salida['advertencias'] = avisos
             salida['_log'] = [f'{s}: configura {SERVICIOS[s]}' for s in SERVICIOS if estado[s] == 'memoria'] + (
-                ['fotos: configura SUPABASE_PROJECT_URL y SUPABASE_SECRET_KEY'] if estado['fotos'] == 'disco' else [])
+                ['fotos: configura SUPABASE_PROJECT_URL y SUPABASE_SECRET_KEY'] if estado['fotos'] == 'disco' else []) + (
+                ['pagos: configura PAGOS_PROVEEDOR=izipay, IZIPAY_SITE_ID e IZIPAY_CLAVE (o PAGOS_SIMULADOR_PERMITIDO=true solo para demostrar)'] if simulador else
+                ['pagos: IZIPAY_MODO=TEST (cambia a PRODUCTION con la clave de producción)'] if (entorno.get('IZIPAY_MODO') or 'TEST').strip().upper() != 'PRODUCTION' else [])
     return salida
 
 

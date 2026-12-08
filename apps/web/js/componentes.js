@@ -5,6 +5,7 @@ import { avisar, el, icono } from './dom.js';
 import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, esFotoSubida, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
+import { t } from './i18n.js';
 import { TIPOS, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaDia, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
 
 // Icono simple de la categoría (cerámica, plato, pirámide…). Si el tipo no existe usa el pin genérico.
@@ -40,8 +41,8 @@ export function avatarCatalogo() {
 
 // Foto con respaldo honesto: si no hay foto libre o no carga, se muestra una ilustración.
 export function foto(f, tipo, { alt = '', carga = 'lazy', ancho = 1080 } = {}) {
-  const respaldo = () => el('div', { class: `sin-foto ${tipo || ''}`, role: 'img', 'aria-label': alt || 'Sin foto' },
-    iconoTipo(tipo, 'ico ico-sinfoto'), el('span', {}, 'Aún sin foto con licencia libre.', el('br'), 'Comparte la tuya.'));
+  const respaldo = () => el('div', { class: `sin-foto ${tipo || ''}`, role: 'img', 'aria-label': alt || t('foto.sin_alt') },
+    iconoTipo(tipo, 'ico ico-sinfoto'), el('span', {}, t('foto.sin_1'), el('br'), t('foto.sin_2')));
   if (!f) return respaldo();
   const img = el('img', { src: f.url.replace(/width=\d+/, `width=${ancho}`), alt: alt || f.descripcion || '', loading: carga, decoding: 'async' });
   img.addEventListener('error', () => img.replaceWith(respaldo()), { once: true });
@@ -51,12 +52,12 @@ export function foto(f, tipo, { alt = '', carga = 'lazy', ancho = 1080 } = {}) {
 export function credito(f) {
   if (!f) return null;
   return el('a', { class: 'credito', href: f.fuente_url, target: '_blank', rel: 'noopener', title: `${f.autor} · ${f.licencia}` },
-    `Foto: ${f.autor}`);
+    t('foto.credito', { autor: f.autor }));
 }
 
 function carrusel(fotos, tipo, nombre) {
-  const pista = el('div', { class: 'carrusel', tabindex: fotos.length > 1 ? '0' : null, role: 'group', 'aria-roledescription': 'carrusel',
-    'aria-label': `Fotos de ${nombre}` }, fotos.map((f, i) => foto(f, tipo, { alt: (f && f.descripcion) || nombre, carga: i ? 'lazy' : 'eager' })));
+  const pista = el('div', { class: 'carrusel', tabindex: fotos.length > 1 ? '0' : null, role: 'group', 'aria-roledescription': t('foto.carrusel'),
+    'aria-label': t('foto.fotos_de', { nombre }) }, fotos.map((f, i) => foto(f, tipo, { alt: (f && f.descripcion) || nombre, carga: i ? 'lazy' : 'eager' })));
   if (fotos.length < 2) return [pista];
   const puntos = el('div', { class: 'puntos', 'aria-hidden': 'true' }, fotos.map((_, i) => el('i', { class: i ? '' : 'activo' })));
   const contador = el('span', { class: 'contador-fotos', 'aria-hidden': 'true' }, `1 / ${fotos.length}`);
@@ -80,7 +81,7 @@ function carrusel(fotos, tipo, nombre) {
   }, { passive: true });
   pista.irA = i => pista.scrollTo({ left: i * pista.clientWidth, behavior: 'smooth' });
   autoAvanzar(pista, () => ir(1));
-  return [pista, flecha(-1, 'anterior', 'Foto anterior'), flecha(1, 'siguiente', 'Foto siguiente'), contador, puntos];
+  return [pista, flecha(-1, 'anterior', t('foto.anterior')), flecha(1, 'siguiente', t('foto.siguiente')), contador, puntos];
 }
 
 // Avance automático del carrusel: se mueve solo cada pocos segundos, con un leve acercamiento a la foto
@@ -115,7 +116,7 @@ function autoAvanzar(pista, siguiente, intervalo = 5500) {
 // Carrusel para fotos subidas por un negocio (rutas simples, sin autor ni licencia).
 export function carruselNegocio(rutas, nombre) {
   if (!rutas || !rutas.length) return null;
-  const fotos = rutas.map((url, i) => ({ url, descripcion: `${nombre}, foto ${i + 1}` }));
+  const fotos = rutas.map((url, i) => ({ url, descripcion: t('foto.n_de_nombre', { nombre, n: i + 1 }) }));
   return el('div', { class: 'post-media galeria-negocio' }, carrusel(fotos, 'servicio', nombre));
 }
 
@@ -126,19 +127,19 @@ function abrirVisor(fotos, inicio, nombre) {
   let i = Math.min(inicio, lista.length - 1);
   const img = el('img', { alt: '' });
   const pie = el('p', { class: 'visor-pie', 'aria-live': 'polite' });
-  const dialogo = el('dialog', { class: 'visor', 'aria-label': `Fotos de ${nombre}` });
+  const dialogo = el('dialog', { class: 'visor', 'aria-label': t('foto.fotos_de', { nombre }) });
   const pintar = () => {
     const f = lista[i];
     img.src = f.url.replace(/width=\d+/, 'width=1600');
     img.alt = f.descripcion || nombre;
-    pie.textContent = `${i + 1} de ${lista.length} · Foto: ${f.autor}, ${f.licencia}`;
+    pie.textContent = t('visor.pie', { i: i + 1, n: lista.length, autor: f.autor, licencia: f.licencia });
   };
   const mover = d => { i = (i + d + lista.length) % lista.length; pintar(); };
   dialogo.append(
-    el('button', { class: 'visor-cerrar boton-icono', type: 'button', 'aria-label': 'Cerrar fotos', onclick: () => dialogo.close() }, icono('cerrar')),
-    lista.length > 1 ? el('button', { class: 'flecha-foto ant', type: 'button', 'aria-label': 'Foto anterior', onclick: () => mover(-1) }, icono('anterior')) : null,
+    el('button', { class: 'visor-cerrar boton-icono', type: 'button', 'aria-label': t('visor.cerrar'), onclick: () => dialogo.close() }, icono('cerrar')),
+    lista.length > 1 ? el('button', { class: 'flecha-foto ant', type: 'button', 'aria-label': t('foto.anterior'), onclick: () => mover(-1) }, icono('anterior')) : null,
     img,
-    lista.length > 1 ? el('button', { class: 'flecha-foto sig', type: 'button', 'aria-label': 'Foto siguiente', onclick: () => mover(1) }, icono('siguiente')) : null,
+    lista.length > 1 ? el('button', { class: 'flecha-foto sig', type: 'button', 'aria-label': t('foto.siguiente'), onclick: () => mover(1) }, icono('siguiente')) : null,
     pie);
   dialogo.addEventListener('keydown', ev => { if (ev.key === 'ArrowLeft') mover(-1); if (ev.key === 'ArrowRight') mover(1); });
   dialogo.addEventListener('click', ev => { if (ev.target === dialogo) dialogo.close(); });
@@ -158,7 +159,7 @@ export function galeria(fotos, tipo, nombre, clase = 'post-media') {
     pista.addEventListener('ly:foto', ev => {
       const f = lista[ev.detail];
       const c = contenedor.querySelector('.credito');
-      if (f && c) { c.textContent = `Foto: ${f.autor}`; c.href = f.fuente_url; c.title = `${f.autor} · ${f.licencia}`; }
+      if (f && c) { c.textContent = t('foto.credito', { autor: f.autor }); c.href = f.fuente_url; c.title = `${f.autor} · ${f.licencia}`; }
     });
   }
   if (clase !== 'ficha-portada') return contenedor;
@@ -171,8 +172,8 @@ export function galeria(fotos, tipo, nombre, clase = 'post-media') {
     });
   }
   if (lista.length < 2) return contenedor;
-  const miniaturas = el('div', { class: 'miniaturas', role: 'group', 'aria-label': 'Todas las fotos' }, lista.map((f, i) =>
-    el('button', { class: `miniatura${i ? '' : ' activa'}`, type: 'button', 'aria-label': `Ver foto ${i + 1} de ${lista.length}`, onclick: () => pista.irA(i) },
+  const miniaturas = el('div', { class: 'miniaturas', role: 'group', 'aria-label': t('foto.todas') }, lista.map((f, i) =>
+    el('button', { class: `miniatura${i ? '' : ' activa'}`, type: 'button', 'aria-label': t('foto.ver_n', { i: i + 1, n: lista.length }), onclick: () => pista.irA(i) },
       foto(f, tipo, { alt: '', ancho: 160 }))));
   pista.addEventListener('ly:foto', ev => [...miniaturas.children].forEach((m, j) => m.classList.toggle('activa', j === ev.detail)));
   return el('div', { class: 'galeria-ficha' }, contenedor, miniaturas);
@@ -189,7 +190,7 @@ async function compartir(url, titulo) {
   const enlace = new URL(url, location.origin).href;
   try {
     if (navigator.share) await navigator.share({ title: titulo, url: enlace });
-    else { await navigator.clipboard.writeText(enlace); avisar('Enlace copiado'); }
+    else { await navigator.clipboard.writeText(enlace); avisar(t('compartir.copiado')); }
   } catch { /* el usuario canceló */ }
 }
 
@@ -197,48 +198,56 @@ async function compartir(url, titulo) {
 export function postLugar(l, { favoritos = new Set() } = {}) {
   const guardado = favoritos.has(l.slug);
   const fotos = l.fotos || (l.portada ? [l.portada] : []);
-  const media = el('a', { href: `#/lugar/${l.slug}`, 'aria-label': `Abrir ${l.nombre}` }, galeria(fotos, l.tipo, l.nombre));
+  const media = el('a', { href: `#/lugar/${l.slug}`, 'aria-label': t('lugar.abrir', { nombre: l.nombre }) }, galeria(fotos, l.tipo, l.nombre));
   // Nombre y categoría en una sola fila sobre un degradado suave al pie de la foto (la imagen manda).
   const placa = el('div', { class: 'placa-foto' }, el('strong', {}, l.nombre), etiquetaCategoria(l.tipo));
-  const guardar = botonAccion('guardar', guardado ? 'Quitar de mis lugares' : 'Guardar lugar', guardado,
-    conSesion('Inicia sesión para guardar lugares y armar tu viaje.', async b => {
+  const guardar = botonAccion('guardar', guardado ? t('lugar.quitar_mis') : t('lugar.guardar'), guardado,
+    conSesion(t('lugar.pedir_guardar'), async b => {
       const activo = b.getAttribute('aria-pressed') !== 'true';
       b.setAttribute('aria-pressed', String(activo));
       try {
         await api.favorito(l.slug, activo);
         activo ? favoritos.add(l.slug) : favoritos.delete(l.slug);
-        avisar(activo ? 'Guardado en tus lugares' : 'Quitado de tus lugares');
+        avisar(activo ? t('lugar.guardado_aviso') : t('lugar.quitado_aviso'));
       } catch (e) { b.setAttribute('aria-pressed', String(!activo)); avisar(e.message); }
     }));
   return el('article', { class: 'post lugar' },
     el('header', { class: 'post-cabecera' }, avatarCatalogo(),
       el('div', { class: 'post-autor' },
-        el('strong', {}, 'Catálogo LlegueYa'),
+        el('strong', {}, t('lugar.catalogo')),
         el('span', { class: 'post-meta' }, icono('pin', 'ico ico-mini'), el('a', { href: `#/explorar?destino=${encodeURIComponent(l.destino)}` }, l.zona))),
-      l.demostracion ? el('span', { class: 'etiqueta-estado demo', title: 'Información de prueba revisada en fuentes públicas' }, 'Demostración') : null),
+      l.demostracion ? el('span', { class: 'etiqueta-estado demo', title: t('lugar.demo_titulo') }, t('lugar.demo')) : null),
     el('div', { class: 'post-foto' }, media, placa),
     el('div', { class: 'post-acciones' },
-      el('a', { class: 'accion', href: `#/lugar/${l.slug}`, 'aria-label': 'Ver ficha' }, icono('explorar')),
-      botonAccion('chat', `Preguntar a Willaq Uma por ${l.nombre}`, false, () => {
-        document.dispatchEvent(new CustomEvent('willaq:preguntar', { detail: `Cuéntame sobre ${l.nombre}` }));
+      el('a', { class: 'accion', href: `#/lugar/${l.slug}`, 'aria-label': t('lugar.ver_ficha') }, icono('explorar')),
+      botonAccion('chat', t('lugar.preguntar_willaq', { nombre: l.nombre }), false, () => {
+        document.dispatchEvent(new CustomEvent('willaq:preguntar', { detail: t('willaq.cuentame_sobre', { nombre: l.nombre }) }));
       }),
-      botonAccion('compartir', 'Compartir', false, () => compartirEnlace({ tipo: 'lugar', ref: l.slug, etiqueta: l.nombre })),
+      botonAccion('compartir', t('compartir.titulo'), false, () => compartirEnlace({ tipo: 'lugar', ref: l.slug, etiqueta: l.nombre })),
       el('span', { class: 'derecha' }, guardar)),
     el('div', { class: 'post-cuerpo' },
       el('p', { class: 'post-texto' }, l.resumen),
       el('div', { class: 'post-cta' },
         el('button', { class: 'boton boton-principal boton-ancho', type: 'button',
           onclick: () => document.dispatchEvent(new CustomEvent('ly:crear', { detail: { lugar: l.slug } })) },
-        icono('foto'), `Sube tu foto de ${l.nombre}`),
-        el('a', { class: 'enlace-suave', href: `#/lugar/${l.slug}` }, 'Ver ficha'))));
+        icono('foto'), t('lugar.sube_foto', { nombre: l.nombre })),
+        el('a', { class: 'enlace-suave', href: `#/lugar/${l.slug}` }, t('lugar.ver_ficha')))));
 }
 
 // ---------------------------------------------------------------- Publicación de viajero
+// Nombre del nivel de reputación en el idioma de la interfaz (el servidor manda solo el código y la etiqueta en español).
+export const etiquetaNivel = rep => {
+  const clave = `rep.nivel.${rep.nivel}`;
+  const texto = t(clave);
+  return texto === clave ? rep.etiqueta : texto;
+};
+
 // Insignia de reputación: depende de los me gusta que recibió el autor en sus publicaciones.
 export function insigniaConfianza(rep, clase = 'insignia-confianza') {
   if (!rep || !rep.nivel) return null;
-  return el('span', { class: `${clase} nivel-${rep.nivel}`, title: `${rep.etiqueta}: ${rep.likes} me gusta recibidos` },
-    icono('escudo', 'ico ico-mini'), rep.etiqueta);
+  const etiqueta = etiquetaNivel(rep);
+  return el('span', { class: `${clase} nivel-${rep.nivel}`, title: t('rep.insignia_titulo', { etiqueta, n: rep.likes }) },
+    icono('escudo', 'ico ico-mini'), etiqueta);
 }
 
 export function postViajero(p, { alComentar, alReportar, lugares = new Map() } = {}) {
@@ -246,8 +255,8 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
   const likes = el('p', { class: 'post-likes' }, textoLikes(p.likes));
   let total = p.likes;
 
-  const meGusta = botonAccion('corazon', 'Me gusta', p.me_gusta,
-    conSesion('Inicia sesión para dar me gusta.', async b => {
+  const meGusta = botonAccion('corazon', t('com.me_gusta'), p.me_gusta,
+    conSesion(t('com.pedir_like'), async b => {
       const activo = b.getAttribute('aria-pressed') !== 'true';
       // Respuesta optimista y reversible (SDD 7.5): si falla, se deshace y se avisa.
       b.setAttribute('aria-pressed', String(activo));
@@ -265,11 +274,11 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
       }
     }));
 
-  const guardar = botonAccion('guardar', 'Guardar publicación', p.guardada,
-    conSesion('Inicia sesión para guardar publicaciones.', async b => {
+  const guardar = botonAccion('guardar', t('post.guardar'), p.guardada,
+    conSesion(t('post.pedir_guardar'), async b => {
       const activo = b.getAttribute('aria-pressed') !== 'true';
       b.setAttribute('aria-pressed', String(activo));
-      try { await api.guardar(p.id, activo); avisar(activo ? 'Guardado' : 'Quitado de guardados'); }
+      try { await api.guardar(p.id, activo); avisar(activo ? t('post.guardado') : t('post.quitado')); }
       catch (e) { b.setAttribute('aria-pressed', String(!activo)); avisar(e.message); }
     }));
 
@@ -285,14 +294,14 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
         el('span', { class: 'post-meta' },
           el('time', { datetime: p.creado_en }, tiempoRelativo(p.creado_en)),
           lugar ? [' · ', el('a', { href: `#/lugar/${lugar.slug}` }, lugar.nombre)] : null)),
-      p.estado === 'en_revision' ? el('span', { class: 'etiqueta-estado revision', title: 'Solo tú la ves hasta que se apruebe' }, 'En revisión') : null,
+      p.estado === 'en_revision' ? el('span', { class: 'etiqueta-estado revision', title: t('post.solo_tu') }, t('com.en_revision')) : null,
       alReportar && !(estado.usuario && estado.usuario.id === p.autor.id)
-        ? el('button', { class: 'boton-icono post-reportar', type: 'button', 'aria-label': `Reportar publicación de ${p.autor.nombre}`, title: 'Reportar', onclick: () => alReportar(p) }, icono('bandera'))
+        ? el('button', { class: 'boton-icono post-reportar', type: 'button', 'aria-label': t('post.reportar_de', { nombre: p.autor.nombre }), title: t('post.reportar'), onclick: () => alReportar(p) }, icono('bandera'))
         : null),
-    p.foto_url ? el('div', { class: 'post-media' }, el('img', { src: p.foto_url, alt: `Foto de ${p.autor.nombre}`, loading: 'lazy' })) : null,
+    p.foto_url ? el('div', { class: 'post-media' }, el('img', { src: p.foto_url, alt: t('post.foto_de', { nombre: p.autor.nombre }), loading: 'lazy' })) : null,
     el('div', { class: 'post-acciones' }, meGusta,
-      botonAccion('comentario', 'Comentar', false, abrir),
-      botonAccion('compartir', 'Compartir', false, () => compartirEnlace({ tipo: 'publicacion', ref: p.id, etiqueta: `Publicación de ${p.autor.nombre}` })),
+      botonAccion('comentario', t('comentarios.cero'), false, abrir),
+      botonAccion('compartir', t('compartir.titulo'), false, () => compartirEnlace({ tipo: 'publicacion', ref: p.id, etiqueta: t('post.de', { nombre: p.autor.nombre }) })),
       el('span', { class: 'derecha' }, guardar)),
     el('div', { class: 'post-cuerpo' }, likes,
       p.texto ? el('p', { class: 'post-texto' }, el('strong', {}, p.autor.nombre), p.texto) : null,
@@ -305,43 +314,43 @@ export function vacio(titulo, texto, accion) {
 
 export function error(mensaje, reintentar) {
   return el('div', { class: 'error', role: 'alert' }, mensaje, ' ',
-    reintentar ? el('button', { class: 'boton boton-texto', type: 'button', onclick: reintentar }, 'Reintentar') : null);
+    reintentar ? el('button', { class: 'boton boton-texto', type: 'button', onclick: reintentar }, t('reintentar')) : null);
 }
 
 export { pedirAcceso };
 
 // «Cómo llegar en transporte público»: paraderos de colectivos o terminal, pasaje y tiempo aproximados.
 // «Cómo llegar» en un solo bloque: pasaje, tiempo y terminales; cada terminal abre la ruta en Google Maps.
-export function bloqueTransporte(t, aviso, destino, porTuCuenta = '') {
+export function bloqueTransporte(tr, aviso, destino, porTuCuenta = '') {
   const q = encodeURIComponent;
   const ruta = p => (destino && destino.lat != null
     ? `https://www.google.com/maps/dir/?api=1&origin=${q(p.mapa)}&destination=${destino.nombre ? q(`${destino.nombre}, Ayacucho, Perú`) : `${destino.lat},${destino.lon}`}&travelmode=driving`
     : `https://www.google.com/maps/search/?api=1&query=${q(p.mapa)}`);
   return el('div', { class: 'transporte' },
     el('div', { class: 'transporte-datos' },
-      el('div', {}, el('dt', {}, 'Pasaje aproximado'), el('dd', {}, t.tarifa)),
-      el('div', {}, el('dt', {}, 'Tiempo'), el('dd', {}, t.tiempo))),
+      el('div', {}, el('dt', {}, t('transp.pasaje')), el('dd', {}, tr.tarifa)),
+      el('div', {}, el('dt', {}, t('transp.tiempo')), el('dd', {}, tr.tiempo))),
     porTuCuenta ? el('p', { class: 'aviso-terminales' }, icono('escudo', 'ico ico-mini'), ` ${porTuCuenta}`) : null,
-    el('ul', { class: 'paraderos' }, t.paraderos.map(p => el('li', {},
+    el('ul', { class: 'paraderos' }, tr.paraderos.map(p => el('li', {},
       el('a', { class: 'paradero', href: ruta(p), target: '_blank', rel: 'noopener noreferrer' },
-        icono('bus', 'ico'), el('span', {}, el('strong', {}, p.nombre), el('small', {}, `${p.tipo || 'Paradero'} · ${p.referencia}`)), icono('siguiente', 'ico ico-mini')),
-      p.id ? el('a', { class: 'paradero-mapa', href: `#/mapa?terminal=${p.id}` }, icono('mapa', 'ico ico-mini'), 'Ver en el mapa') : null))),
-    t.nota ? el('p', {}, t.nota) : null,
-    el('p', { class: 'nota' }, aviso, ' Fuentes: ',
-      t.fuentes.map((f, i) => [i ? ', ' : '', el('a', { href: f.url, target: '_blank', rel: 'noopener noreferrer' }, f.nombre)])));
+        icono('bus', 'ico'), el('span', {}, el('strong', {}, p.nombre), el('small', {}, `${p.tipo || t('transp.paradero')} · ${p.referencia}`)), icono('siguiente', 'ico ico-mini')),
+      p.id ? el('a', { class: 'paradero-mapa', href: `#/mapa?terminal=${p.id}` }, icono('mapa', 'ico ico-mini'), t('transp.ver_mapa')) : null))),
+    tr.nota ? el('p', {}, tr.nota) : null,
+    el('p', { class: 'nota' }, aviso, ` ${t('transp.fuentes')} `,
+      tr.fuentes.map((f, i) => [i ? ', ' : '', el('a', { href: f.url, target: '_blank', rel: 'noopener noreferrer' }, f.nombre)])));
 }
 
 // Paquetes y agencias verificadas que llevan a un lugar.
 export function tarjetaPaquete(n) {
-  const soles = v => `desde S/ ${Number(v).toFixed(2).replace(/\.00$/, '')}`;
+  const soles = v => t('precio.desde', { monto: `S/ ${Number(v).toFixed(2).replace(/\.00$/, '')}` });
   return el('article', { class: 'paquete' },
-    el('header', {}, el('strong', {}, n.negocio), n.patrocinado ? el('span', { class: 'etiqueta-estado patrocinio' }, 'Patrocinado') : null),
+    el('header', {}, el('strong', {}, n.negocio), n.patrocinado ? el('span', { class: 'etiqueta-estado patrocinio' }, t('negocio.patrocinado')) : null),
     el('p', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : ''),
     n.descripcion ? el('p', {}, n.descripcion) : null,
     n.ofertas && n.ofertas.length ? el('ul', { class: 'ofertas' }, n.ofertas.slice(0, 4).map(o =>
       el('li', {}, el('span', {}, o.nombre), o.precio_desde ? el('b', {}, soles(o.precio_desde)) : null))) : null,
-    el('p', { class: 'nota' }, icono('escudo', 'ico ico-mini'), ' Verificado por LlegueYa',
-      n.contacto ? ` · Contacto: ${n.contacto}` : ' · Inicia sesión para ver el contacto'));
+    el('p', { class: 'nota' }, icono('escudo', 'ico ico-mini'), ` ${t('negocio.verificado')}`,
+      n.contacto ? ` · ${t('negocio.contacto', { contacto: n.contacto })}` : ` · ${t('negocio.inicia_contacto')}`));
 }
 
 // ---------------------------------------------------------------- Información de eventos
@@ -354,10 +363,10 @@ export function historiaYPrograma(e) {
   const programa = e.programa || [];
   if (!e.historia && !programa.length) return null;
   return el('div', { class: 'evento-extra' },
-    e.historia ? el('section', { class: 'evento-historia' }, el('h4', {}, 'Breve historia'), el('p', {}, e.historia)) : null,
-    programa.length ? el('section', { class: 'evento-programa' }, el('h4', {}, 'Programa por día'),
+    e.historia ? el('section', { class: 'evento-historia' }, el('h4', {}, t('evento.historia')), el('p', {}, e.historia)) : null,
+    programa.length ? el('section', { class: 'evento-programa' }, el('h4', {}, t('evento.programa')),
       el('ol', { class: 'programa-lista' }, programa.map(d => el('li', {},
-        el('span', { class: 'programa-fecha' }, `Día ${entradaDelDia(e, d.dia)?.numero ?? ''} · ${etiquetaDia(d.dia)}`),
+        el('span', { class: 'programa-fecha' }, `${t('dia.n', { n: entradaDelDia(e, d.dia)?.numero ?? '' })} · ${etiquetaDia(d.dia)}`),
         esTituloAutomatico(d.titulo, entradaDelDia(e, d.dia)?.numero) ? null : el('strong', {}, d.titulo),
         d.detalle ? el('p', {}, d.detalle) : null)))) : null);
 }
@@ -371,11 +380,11 @@ function datosEvento(e, { enlace = false, resumido = false, dia = null, completo
     el('span', { class: 'ficha-evento-dato' }, rangoFechas(e.inicio, e.fin)),
     e.inicio !== e.fin ? el('span', { class: 'ficha-evento-dato ficha-evento-duracion' }, duracionEvento(e.inicio, e.fin)) : null,
     e.lugar ? el('span', { class: 'ficha-evento-dato' }, icono('pin', 'ico ico-mini'), e.lugar) : null,
-    delDia ? el('p', { class: 'ficha-evento-texto' }, el('b', {}, esTituloAutomatico(delDia.titulo, delDia.numero) ? `Día ${delDia.numero}` : `Día ${delDia.numero} · ${delDia.titulo}`), delDia.detalle ? ` — ${delDia.detalle}` : '')
+    delDia ? el('p', { class: 'ficha-evento-texto' }, el('b', {}, esTituloAutomatico(delDia.titulo, delDia.numero) ? t('dia.n', { n: delDia.numero }) : `${t('dia.n', { n: delDia.numero })} · ${delDia.titulo}`), delDia.detalle ? ` — ${delDia.detalle}` : '')
       : (e.descripcion ? el('p', { class: `ficha-evento-texto${resumido ? ' resumido' : ''}` }, e.descripcion) : null),
     completo ? historiaYPrograma(e) : null,
-    e.fecha_referencial ? el('span', { class: 'ficha-evento-aviso' }, 'Fecha referencial: confírmala antes de viajar') : null,
-    e.fuente ? el('span', { class: 'ficha-evento-fuente' }, 'Fuente: ', url
+    e.fecha_referencial ? el('span', { class: 'ficha-evento-aviso' }, t('evento.fecha_ref')) : null,
+    e.fuente ? el('span', { class: 'ficha-evento-fuente' }, `${t('evento.fuente')} `, url
       ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, e.fuente) : e.fuente) : null);
 }
 
@@ -439,11 +448,11 @@ function mostrarFicha(origen, eventos, fijar, dia) {
   const items = eventos.map(e => datosEvento(e, { enlace: fijar, resumido: varios && !fijar, dia, completo: fijar }));
   if (fijar) {
     caja.setAttribute('role', 'dialog');
-    caja.setAttribute('aria-label', varios ? 'Fiestas del día' : eventos[0].titulo);
+    caja.setAttribute('aria-label', varios ? t('evento.fiestas_dia') : eventos[0].titulo);
     caja.setAttribute('tabindex', '-1');
     origen.removeAttribute('aria-describedby');
     origen.setAttribute('aria-expanded', 'true');
-    const cerrar = el('button', { class: 'ficha-evento-cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: () => f.cerrarYDevolverFoco() }, icono('cerrar'));
+    const cerrar = el('button', { class: 'ficha-evento-cerrar', type: 'button', 'aria-label': t('btn.cerrar'), onclick: () => f.cerrarYDevolverFoco() }, icono('cerrar'));
     caja.replaceChildren(cerrar, ...items);
   } else {
     caja.setAttribute('role', 'tooltip');

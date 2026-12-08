@@ -1,6 +1,7 @@
 // Estado compartido de la sesión y acciones que exigen cuenta.
 import { api } from './api.js';
-import { MENSAJE_SERVIDOR_NO_DISPONIBLE, mensajeEstadoAcceso, sesionConfirmada } from './util.js';
+import { mensajeServidorNoDisponible, mensajeEstadoAcceso, sesionConfirmada } from './util.js';
+import { t } from './i18n.js';
 
 // `avisoServidor`: texto cuando la sesión no se pudo confirmar por un problema del servidor (no por un 401).
 export const estado = { usuario: null, metodos: { google: false, correo: false }, lugares: [], cargado: false, avisoServidor: null };
@@ -23,7 +24,7 @@ export async function cargarSesion() {
   estado.usuario = yo.status === 'fulfilled' && sesionConfirmada(yo.value) ? yo.value : null;
   if (estado.usuario) estado.avisoServidor = null;
   else if (yo.status === 'rejected') { if (yo.reason && yo.reason.estado !== 401) estado.avisoServidor = yo.reason.message || estado.avisoServidor; }
-  else estado.avisoServidor = estado.avisoServidor || MENSAJE_SERVIDOR_NO_DISPONIBLE;   // 200 que no es un usuario válido
+  else estado.avisoServidor = estado.avisoServidor || mensajeServidorNoDisponible();   // 200 que no es un usuario válido
   estado.cargado = true;
   oyentes.forEach(fn => fn(estado.usuario));
   return estado.usuario;
@@ -60,7 +61,7 @@ export async function reintentarSesion() {
   if (reintentando) return false;
   reintentando = true;
   const boton = document.getElementById('acceso-servidor-reintentar');
-  if (boton) { boton.disabled = true; boton.textContent = 'Reintentando…'; }
+  if (boton) { boton.disabled = true; boton.textContent = t('reintentando'); }
   try {
     await cargarSesion();
     if (estado.usuario) {
@@ -74,22 +75,37 @@ export async function reintentarSesion() {
     return !estado.avisoServidor;
   } finally {
     reintentando = false;
-    if (boton) { boton.disabled = false; boton.textContent = 'Reintentar'; }
+    if (boton) { boton.disabled = false; boton.textContent = t('reintentar'); }
   }
 }
 
+// Último aviso del acceso: se guarda como función para volver a escribirlo al cambiar de idioma.
+let avisoAcceso = null, textoAvisoAcceso = null;
+function textoDelAviso() {
+  const dado = typeof avisoAcceso === 'function' ? avisoAcceso() : avisoAcceso;
+  return dado || (estado.avisoServidor ? '' : mensajeEstadoAcceso(null, cuentasActivas())) || '';
+}
+// Tras cambiar de idioma: traduce el aviso solo si sigue siendo el que puso pedirAcceso (no un mensaje del servidor).
+export function repintarAvisoAcceso() {
+  const nodo = document.getElementById('acceso-estado');
+  if (nodo.textContent !== (textoAvisoAcceso ?? nodo.textContent)) return;
+  nodo.textContent = textoAvisoAcceso = textoDelAviso();
+}
+
 // Abre el diálogo de acceso en la pestaña pedida: 'entrar', 'registro' o 'recuperar'.
+// `aviso` puede ser un texto o una función que lo devuelve (así se traduce al cambiar de idioma).
 export function pedirAcceso(motivo, pestana = 'entrar', aviso = null) {
   const dialogo = document.getElementById('dialogo-acceso');
   const nodoMotivo = document.getElementById('acceso-motivo');
   delete nodoMotivo.dataset.original;
   nodoMotivo.textContent = motivo
-    || 'Con tu cuenta puedes dar me gusta, comentar, conversar con Willaq Uma y compartir tus fotos.';
+    || t('acceso.motivo_defecto');
   // Google solo aparece si está configurado; el correo, si las cuentas con correo están activas.
   aplicarMetodos();
   pintarAvisoServidor();
   // Con el servidor caído no se afirma que «las cuentas no están configuradas»: el aviso de arriba lo explica.
-  document.getElementById('acceso-estado').textContent = aviso || (estado.avisoServidor ? '' : mensajeEstadoAcceso(null, cuentasActivas())) || '';
+  avisoAcceso = aviso;
+  document.getElementById('acceso-estado').textContent = textoAvisoAcceso = textoDelAviso();
   document.dispatchEvent(new CustomEvent('ly:acceso-pestana', { detail: pestana }));
   // Recordamos a dónde volver tras el acceso (solo rutas internas).
   try { sessionStorage.setItem('ly_volver', location.hash.startsWith('#/') ? location.hash : '#/inicio'); } catch { /* sin almacenamiento */ }

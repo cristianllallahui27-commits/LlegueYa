@@ -98,7 +98,7 @@ def test_ref_host_y_dsn():
 def test_las_migraciones_por_defecto_existen_y_estan_en_orden():
     nombres = [p.name for p in cred.migraciones_validas(cred.MIGRACIONES_PENDIENTES)]
     assert nombres == list(cred.MIGRACIONES_PENDIENTES) == sorted(nombres)
-    assert nombres[0] == '20261120000100_categorias_y_baja.sql' and nombres[-1] == '20261206000100_avatar_url_propio.sql'
+    assert nombres[0] == '20261120000100_categorias_y_baja.sql' and nombres[-1] == '20261207000100_orden_pago.sql'
 
 
 def test_simulacro_no_conecta_ni_escribe_ni_muestra_secretos(tmp_path, capsys, monkeypatch):

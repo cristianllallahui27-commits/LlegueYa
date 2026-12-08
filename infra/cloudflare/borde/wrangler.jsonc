@@ -23,7 +23,8 @@
   "ratelimits": [
     { "name": "LIMITE_ACCESO",    "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },   // login, registro, recuperar, verificar
     { "name": "LIMITE_ASISTENTE", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } },   // Willaq Uma
-    { "name": "LIMITE_SUBIDAS",   "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }    // subida de fotos
+    { "name": "LIMITE_SUBIDAS",   "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } },   // subida de fotos
+    { "name": "LIMITE_PAGOS",     "namespace_id": "4104", "simple": { "limit": 30, "period": 60 } }    // retorno y simulador de pagos (la IPN de Izipay no se limita)
   ],
   // Mantiene despierto el backend de Render free (se duerme tras 15 min sin tráfico): ver §4.6 del doc de integración.
   // Para desactivarlo, deja la lista vacía ("crons": []) y vuelve a desplegar.

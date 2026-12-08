@@ -67,4 +67,4 @@ Cuándo subir de plan: si la base pasa de 400 MB, si se necesitan copias diarias
 2. **Sesiones en la base**, para quitar la afinidad y permitir balanceo libre.
 3. **Copias de seguridad**: un `pg_dump` semanal programado desde GitHub Actions a un bucket R2 privado.
 4. **Monitoreo**: Workers Logs (incluido) para el borde y `/api/v1/health` revisado por un *Health Check* de Cloudflare o por UptimeRobot.
-5. **Pasarela de pago** (Culqi o Mercado Pago) en el módulo de Publicidad, reemplazando el registro manual del pago.
+5. **Activar Izipay real** en el módulo de Publicidad (la integración y el simulador ya existen; solo faltan las credenciales de la tienda). El registro manual del pago sigue disponible para administración.

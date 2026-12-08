@@ -3,10 +3,11 @@
 import { api } from './api.js';
 import { confirmar } from './confirmar.js';
 import { avisar, conOjito, el, vaciar } from './dom.js';
-import { cargarSesion, estado, pedirAcceso } from './estado.js';
+import { cargarSesion, estado, pedirAcceso, repintarAvisoAcceso } from './estado.js';
 import { identidad } from './guardia.js';
 import { puertaActiva } from './puerta.js';
 import { esCorreoInstitucional, problemaClave } from './util.js';
+import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 
@@ -16,14 +17,26 @@ function volver() {
   return destino.startsWith('#/') ? destino : '#/inicio';
 }
 
-const TITULOS = { bienvenida: '¡Bienvenido a LlegueYa!', entrar: 'Inicia sesión', registro: 'Crea tu cuenta',
-  recuperar: 'Recupera tu clave', 'recuperar-codigo': 'Crea tu nueva clave', verificar: 'Verifica tu correo' };
-const BAJADAS = { entrar: 'Qué bueno verte de nuevo por aquí.', registro: 'Es gratis y te toma un minuto.',
-  'recuperar-codigo': 'Escribe el código que te llegó y elige una clave nueva.' };
+const TITULOS = ['bienvenida', 'entrar', 'registro', 'recuperar', 'recuperar-codigo', 'verificar'];
+const BAJADAS = ['entrar', 'registro', 'recuperar-codigo'];
+
+let pestanaActual = 'bienvenida';
+export const pestanaDelAcceso = () => pestanaActual;
+
+// Vuelve a escribir título y bajada del acceso (p. ej. tras cambiar de idioma con el diálogo abierto).
+export function repintarAcceso() {
+  if (!$('dialogo-acceso').open) return;
+  const motivo = $('acceso-motivo');
+  delete motivo.dataset.original;
+  motivo.textContent = pestanaActual === 'bienvenida' ? t('puerta.motivo_largo') : '';
+  mostrar(pestanaActual);
+  repintarAvisoAcceso();
+}
 
 // Primero la bienvenida (Google, crear cuenta o iniciar sesión); luego cada formulario por separado.
 function mostrar(pestana) {
-  if (!TITULOS[pestana]) pestana = 'entrar';
+  if (!TITULOS.includes(pestana)) pestana = 'entrar';
+  pestanaActual = pestana;
   const formularios = { entrar: $('form-entrar'), registro: $('form-registro'), recuperar: $('form-recuperar'),
     'recuperar-codigo': $('form-recuperar-codigo'), verificar: $('form-verificar') };
   const bienvenida = pestana === 'bienvenida';
@@ -36,10 +49,10 @@ function mostrar(pestana) {
   document.querySelector('.acceso-volver').hidden = bienvenida;
   $('dialogo-acceso').classList.toggle('en-bienvenida', bienvenida);
   const motivo = $('acceso-motivo');
-  if (!bienvenida) { motivo.dataset.original = motivo.dataset.original || motivo.textContent; motivo.textContent = BAJADAS[pestana] || ''; }
+  if (!bienvenida) { motivo.dataset.original = motivo.dataset.original || motivo.textContent; motivo.textContent = BAJADAS.includes(pestana) ? t(`acc.b.${pestana.replace('-', '_')}`) : ''; }
   else if (motivo.dataset.original) { motivo.textContent = motivo.dataset.original; delete motivo.dataset.original; }
   motivo.hidden = !motivo.textContent;
-  $('acceso-titulo').textContent = TITULOS[pestana];
+  $('acceso-titulo').textContent = t(`acc.t.${pestana.replace('-', '_')}`);
   if (pestana === 'entrar' || pestana === 'registro') setTimeout(() => formularios[pestana].querySelector('input:not([type=hidden])')?.focus(), 60);
   if (pestana === 'verificar') setTimeout(() => $('verificar-codigo').focus(), 50);
   if (pestana === 'recuperar-codigo') setTimeout(() => $('recuperar-codigo').focus(), 50);
@@ -48,7 +61,7 @@ function mostrar(pestana) {
 async function enviar(form, accion) {
   const boton = form.querySelector('button[type="submit"]');
   const nota = $('acceso-estado');
-  boton.disabled = true; nota.textContent = 'Un momento…';
+  boton.disabled = true; nota.textContent = t('acc.un_momento');
   try { await accion(Object.fromEntries(new FormData(form)), nota); }
   catch (e) { nota.textContent = e.message; }
   finally { boton.disabled = false; }
@@ -57,20 +70,20 @@ async function enviar(form, accion) {
 async function entrarConSesion(nombre) {
   // Desde la puerta de entrada: se recarga para montar la aplicación completa con la sesión nueva.
   if (puertaActiva()) {
-    try { sessionStorage.setItem('ly_saludo', nombre || '¡Hola de nuevo!'); } catch { /* */ }
+    try { sessionStorage.setItem('ly_saludo', nombre || 'hola_de_nuevo'); } catch { /* */ }
     location.hash = volver();
     location.reload();
     return;
   }
   $('dialogo-acceso').close();
   await cargarSesion();
-  avisar(nombre || (estado.usuario ? `¡Hola, ${estado.usuario.nombre.split(' ')[0]}!` : 'Sesión iniciada'));
+  avisar(nombre || (estado.usuario ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : t('acc.sesion_iniciada')));
   // Si la sesión se perdió a medias, la misma persona sigue exactamente donde estaba (sin recargar la vista).
   let reanudar = null;
   try { reanudar = JSON.parse(sessionStorage.getItem('ly_reanudar')); sessionStorage.removeItem('ly_reanudar'); } catch { /* */ }
   if (reanudar && estado.usuario) {
-    if (identidad(estado.usuario) === reanudar.id) { avisar('Listo, seguimos donde estabas. Revisa que todo siga como lo dejaste.'); return; }
-    avisar('Entraste con otra cuenta. Te llevo al inicio para no mezclar acciones.');
+    if (identidad(estado.usuario) === reanudar.id) { avisar(t('acc.seguimos')); return; }
+    avisar(t('acc.otra_cuenta'));
     location.hash = '#/inicio'; return;
   }
   const destino = volver();
@@ -108,14 +121,14 @@ let esperaReenvio = 0;
 let temporizador = null;
 let botonEspera = null;
 function cuentaRegresiva(boton, segundos = 60) {
-  if (temporizador) { clearInterval(temporizador); botonEspera.disabled = false; botonEspera.textContent = 'Reenviar código'; }
+  if (temporizador) { clearInterval(temporizador); botonEspera.disabled = false; botonEspera.textContent = t('acc.reenviar'); }
   esperaReenvio = segundos;
   botonEspera = boton;
   boton.disabled = true;
-  boton.textContent = `Reenviar código (${esperaReenvio} s)`;
+  boton.textContent = t('acc.reenviar_seg', { s: esperaReenvio });
   temporizador = setInterval(() => {
     esperaReenvio -= 1;
-    boton.textContent = esperaReenvio > 0 ? `Reenviar código (${esperaReenvio} s)` : 'Reenviar código';
+    boton.textContent = esperaReenvio > 0 ? t('acc.reenviar_seg', { s: esperaReenvio }) : t('acc.reenviar');
     if (esperaReenvio <= 0) { clearInterval(temporizador); temporizador = null; boton.disabled = false; }
   }, 1000);
 }
@@ -134,16 +147,16 @@ export function prepararAcceso() {
   const correoRegistro = $('registro-correo');
   correoRegistro.addEventListener('input', () => {
     $('registro-correo-nota').textContent = esCorreoInstitucional(correoRegistro.value)
-      ? 'Correo institucional: perfecto para estudiantes y docentes.' : '';
+      ? t('acc.correo_institucional') : '';
   });
 
   $('form-entrar').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async d => {
-      if (!d.correo || !d.clave) throw new Error('Escribe tu correo y tu clave.');
+      if (!d.correo || !d.clave) throw new Error(t('acc.escribe_correo_clave'));
       try { await api.entrar(d.correo.trim(), d.clave); }
       catch (e) {
-        if (e.message.startsWith('Primero confirma tu correo')) { pedirCodigo(d.correo.trim(), 'Tu cuenta aún no está verificada. Escribe el código que te enviamos o pide uno nuevo.'); return; }
+        if (e.message.startsWith('Primero confirma tu correo')) { pedirCodigo(d.correo.trim(), t('acc.pend_nuevo')); return; }
         throw e;
       }
       ev.target.reset();
@@ -154,13 +167,13 @@ export function prepararAcceso() {
   $('form-registro').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async (d, nota) => {
-      if (!d.nombre.trim() || !d.correo.trim()) throw new Error('Completa tu nombre y tu correo.');
+      if (!d.nombre.trim() || !d.correo.trim()) throw new Error(t('acc.completa_nombre'));
       const problema = problemaClave(d.clave);
       if (problema) throw new Error(problema);
       const correo = d.correo.trim();
       const r = await api.registrar({ nombre: d.nombre.trim(), correo, clave: d.clave });
       ev.target.reset();
-      if (r.estado === 'sesion') { await entrarConSesion('¡Bienvenido a LlegueYa!'); return; }
+      if (r.estado === 'sesion') { await entrarConSesion(t('acc.bienvenido_aviso')); return; }
       pedirCodigo(correo, r.detail);
       cuentaRegresiva($('verificar-reenviar'));
       nota.textContent = r.detail;
@@ -172,9 +185,9 @@ export function prepararAcceso() {
   $('form-verificar').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async d => {
-      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error('Escribe el código de 6 dígitos que te llegó al correo.');
+      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error(t('acc.escribe_codigo'));
       await api.verificarCodigo(d.correo, d.codigo);
-      await entrarConSesion('¡Cuenta verificada! Bienvenido a LlegueYa.');
+      await entrarConSesion(t('acc.verificada'));
     });
   });
   $('verificar-reenviar').addEventListener('click', async ev => {
@@ -187,7 +200,7 @@ export function prepararAcceso() {
   $('form-recuperar').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async (d, nota) => {
-      if (!d.correo.trim()) throw new Error('Escribe el correo de tu cuenta.');
+      if (!d.correo.trim()) throw new Error(t('acc.escribe_correo'));
       const correo = d.correo.trim();
       const r = await api.recuperar(correo);
       pedirCodigoRecuperacion(correo, r.detail);
@@ -199,22 +212,22 @@ export function prepararAcceso() {
   $('form-recuperar-codigo').addEventListener('submit', ev => {
     ev.preventDefault();
     enviar(ev.target, async (d, nota) => {
-      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error('Escribe el código de 6 dígitos que te llegó al correo.');
-      const problema = problemaClave(d.clave) || (d.clave !== d.repetida ? 'Las dos claves no coinciden.' : null);
+      if (!/^\d{6}$/.test(d.codigo || '')) throw new Error(t('acc.escribe_codigo'));
+      const problema = problemaClave(d.clave) || (d.clave !== d.repetida ? t('acc.no_coinciden') : null);
       if (problema) throw new Error(problema);
       nota.textContent = '';
-      if (!(await confirmar({ titulo: 'Cambiar tu clave', mensaje: 'Tu clave anterior dejará de funcionar y entrarás con la nueva.', aceptar: 'Cambiar clave' }))) return;
-      nota.textContent = 'Un momento…';
+      if (!(await confirmar({ titulo: t('acc.cambiar_titulo'), mensaje: t('acc.cambiar_msg'), aceptar: t('acc.cambiar_clave') }))) return;
+      nota.textContent = t('acc.un_momento');
       try { await api.confirmarRecuperacion(d.correo, d.codigo, d.clave); }
       catch (e) {
         // Con el código ya gastado (p. ej. clave igual a la anterior) hay que pedir otro, pero el servidor y Supabase
         // siguen en enfriamiento: la cuenta atrás de «Reenviar código» sigue su curso y solo se avisa si aún corre.
         codigoRecuperacion.value = '';
         codigoRecuperacion.focus();
-        throw (/ya se usó/.test(e.message) && esperaReenvio > 0) ? new Error(e.message + ' Pide uno nuevo cuando se active el botón «Reenviar código».') : e;
+        throw (/ya se usó/.test(e.message) && esperaReenvio > 0) ? new Error(`${e.message} ${t('acc.pide_nuevo')}`) : e;
       }
       ev.target.reset();
-      await entrarConSesion('Listo, tu clave se cambió');
+      await entrarConSesion(t('acc.clave_cambiada'));
     });
   });
   $('recuperar-reenviar').addEventListener('click', async ev => {
@@ -230,7 +243,7 @@ let motivos = null;
 let reportando = null;
 
 export async function abrirReporte(publicacion) {
-  if (!estado.usuario) { pedirAcceso('Inicia sesión para reportar una publicación.'); return; }
+  if (!estado.usuario) { pedirAcceso(t('acc.reportar_pedir')); return; }
   reportando = publicacion;
   const caja = $('reporte-motivos');
   $('reporte-estado').textContent = '';
@@ -248,7 +261,7 @@ export function prepararReporte() {
     try {
       await api.reportar(reportando.id, d.motivo, d.detalle || '');
       $('dialogo-reporte').close();
-      avisar('Gracias. El equipo revisará tu reporte.');
+      avisar(t('acc.reporte_gracias'));
     } catch (e) { $('reporte-estado').textContent = e.message; }
   });
 }

@@ -6,24 +6,24 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { compartir } from '../compartir.js';
 import { conSesion } from '../estado.js';
 import { duracionEvento, partesFecha, rangoFechas } from '../util.js';
+import { nombreMes, t, tp } from '../i18n.js';
 
-const DIAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const mayus = s => s.charAt(0).toUpperCase() + s.slice(1);
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const corto = e => { const p = partesFecha(e.inicio); return `${String(p.dia).padStart(2, '0')} ${p.mesCorto.toUpperCase()}`; };
 
 // Botón «Guardar fecha»: suscribe al aviso del evento (aparece en la campanita).
 function guardarFecha(e, clase = 'boton-fecha') {
   const b = el('button', { class: `boton ${clase}`, type: 'button', 'aria-pressed': String(e.suscrito) },
-    icono('guardar'), e.suscrito ? 'Fecha guardada' : 'Guardar fecha');
-  b.addEventListener('click', conSesion('Inicia sesión para guardar fechas.', async () => {
+    icono('guardar'), e.suscrito ? t('cal.fecha_guardada') : t('cal.guardar_fecha'));
+  b.addEventListener('click', conSesion(t('cal.pedir_guardar'), async () => {
     const activa = b.getAttribute('aria-pressed') !== 'true';
     try {
       await api.suscribir(e.id, activa);
       e.suscrito = activa;
       b.setAttribute('aria-pressed', String(activa));
-      b.lastChild.textContent = activa ? 'Fecha guardada' : 'Guardar fecha';
-      avisar(activa ? 'Fecha guardada: te avisaremos en la campanita' : 'Quitaste la fecha guardada');
+      b.lastChild.textContent = activa ? t('cal.fecha_guardada') : t('cal.guardar_fecha');
+      avisar(activa ? t('cal.aviso_guardada') : t('cal.aviso_quitada'));
       document.dispatchEvent(new CustomEvent('ly:avisos'));
     } catch (err) { avisar(err.message); }
   }));
@@ -50,21 +50,21 @@ function fotoEvento(e, portadas, ancho) {
 // Historia y programa del destacado: desplegable nativo; no aparece si el evento no los tiene.
 function desplegableExtra(e) {
   const extra = historiaYPrograma(e);
-  return extra ? el('details', { class: 'evento-desplegable' }, el('summary', {}, 'Ver historia y programa'), extra) : null;
+  return extra ? el('details', { class: 'evento-desplegable' }, el('summary', {}, t('cal.ver_historia')), extra) : null;
 }
 
 function destacado(e, portadas) {
   const p = partesFecha(e.inicio);
   return el('article', { class: 'evento-destacado', id: `evento-${e.id}` },
-    el('div', { class: 'evento-destacado-foto' }, fotoEvento(e, portadas, 1000), el('span', { class: 'evento-insignia' }, `Destacado · ${corto(e)}`)),
+    el('div', { class: 'evento-destacado-foto' }, fotoEvento(e, portadas, 1000), el('span', { class: 'evento-insignia' }, t('cal.destacado', { fecha: corto(e) }))),
     el('div', { class: 'evento-destacado-datos' },
-      el('p', { class: 'evento-meta' }, `${String(p.dia).padStart(2, '0')} de ${p.mesLargo} · ${e.lugar.split(',').pop().trim()}`.toUpperCase()),
+      el('p', { class: 'evento-meta' }, `${t('cal.dia_mes', { dia: String(p.dia).padStart(2, '0'), mes: p.mesLargo })} · ${e.lugar.split(',').pop().trim()}`.toUpperCase()),
       el('h2', {}, e.titulo),
       el('p', {}, e.descripcion),
       desplegableExtra(e),
-      el('p', { class: 'nota' }, e.inicio === e.fin ? '' : `${duracionEvento(e.inicio, e.fin)} · `, rangoFechas(e.inicio, e.fin), ' · ', lugarTexto(e), e.fecha_referencial ? ' · fecha referencial: confírmala antes de viajar' : ''),
+      el('p', { class: 'nota' }, e.inicio === e.fin ? '' : `${duracionEvento(e.inicio, e.fin)} · `, rangoFechas(e.inicio, e.fin), ' · ', lugarTexto(e), e.fecha_referencial ? ` · ${t('cal.fecha_ref')}` : ''),
       el('div', { class: 'evento-botones' }, guardarFecha(e, 'boton-fecha-principal'),
-        el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Compartir', onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
+        el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('compartir.titulo'), onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
 }
 
 // Último tipo de puntero usado: en táctil no existe «hover», así que tocar abre la ficha en vez de saltar.
@@ -75,11 +75,11 @@ function tarjeta(e, portadas) {
   const panel = detalleEvento(e);
   panel.id = `detalle-${e.id}`;
   panel.hidden = true;
-  const verMas = el('button', { class: 'boton evento-ver-mas', type: 'button', 'aria-expanded': 'false', 'aria-controls': panel.id }, icono('mas'), 'Ver detalles');
+  const verMas = el('button', { class: 'boton evento-ver-mas', type: 'button', 'aria-expanded': 'false', 'aria-controls': panel.id }, icono('mas'), t('cal.ver_detalles'));
   const alternar = abrir => {
     panel.hidden = !abrir;
     verMas.setAttribute('aria-expanded', String(abrir));
-    verMas.lastChild.textContent = abrir ? 'Ocultar detalles' : 'Ver detalles';
+    verMas.lastChild.textContent = abrir ? t('cal.ocultar_detalles') : t('cal.ver_detalles');
   };
   verMas.addEventListener('click', () => alternar(panel.hidden));
   const alEscape = ev => { if (ev.key === 'Escape' && !panel.hidden) { alternar(false); verMas.focus(); } };
@@ -91,9 +91,9 @@ function tarjeta(e, portadas) {
       e.descripcion ? el('p', { class: 'evento-resumen' }, e.descripcion) : null,
       verMas,
       panel,
-      e.estado === 'cancelado' ? el('span', { class: 'etiqueta-estado demo' }, 'Cancelado') : null,
+      e.estado === 'cancelado' ? el('span', { class: 'etiqueta-estado demo' }, t('cal.cancelado')) : null,
       el('div', { class: 'evento-botones' }, guardarFecha(e),
-        el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Compartir', onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
+        el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('compartir.titulo'), onclick: () => compartir({ tipo: 'evento', ref: e.id, etiqueta: e.titulo }) }, icono('compartir')))));
   tarjetaEl.addEventListener('keydown', alEscape);
   return tarjetaEl;
 }
@@ -107,7 +107,7 @@ function hojaCalendario(eventos, portadas) {
   const titulo = el('h2', { class: 'hoja-mes' });
   const pintar = () => {
     const anio = ver.getFullYear(), mes = ver.getMonth();
-    titulo.textContent = `${MESES[mes]} ${anio}`;
+    titulo.textContent = t('cal.mes_anio', { mes: mayus(nombreMes(mes, true)), anio });
     const desfase = (new Date(anio, mes, 1).getDay() + 6) % 7;   // la semana empieza el lunes
     const total = new Date(anio, mes + 1, 0).getDate();
     const celdas = [];
@@ -133,39 +133,39 @@ function hojaCalendario(eventos, portadas) {
       celdas.push(boton);
     }
     const delMes = eventos.filter(e => e.inicio.slice(0, 7) <= iso(new Date(anio, mes, 1)).slice(0, 7) && e.fin.slice(0, 7) >= iso(new Date(anio, mes, 1)).slice(0, 7));
-    vaciar(cuerpo, el('div', { class: 'hoja-semana' }, DIAS.map(d => el('span', {}, d))), el('div', { class: 'hoja-dias' }, celdas),
-      el('p', { class: 'hoja-pie' }, delMes.length ? `${delMes.length} ${delMes.length === 1 ? 'fiesta' : 'fiestas'} y ${diasConActividad} ${diasConActividad === 1 ? 'día' : 'días'} con actividad este mes. Toca un día marcado para verla.` : 'Sin fiestas registradas este mes.'));
+    vaciar(cuerpo, el('div', { class: 'hoja-semana' }, t('cal.dias_semana').split(',').map(d => el('span', {}, d))), el('div', { class: 'hoja-dias' }, celdas),
+      el('p', { class: 'hoja-pie' }, delMes.length ? t('cal.pie', { fiestas: tp('cal.fiestas', delMes.length), dias: tp('cal.dias_act', diasConActividad) }) : t('cal.sin_mes')));
   };
   const mover = n => { ver = new Date(ver.getFullYear(), ver.getMonth() + n, 1); pintar(); };
   pintar();
-  return el('section', { class: 'hoja-calendario', 'aria-label': 'Calendario del mes' },
+  return el('section', { class: 'hoja-calendario', 'aria-label': t('cal.del_mes') },
     el('div', { class: 'hoja-anillos', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => el('i'))),
     el('header', { class: 'hoja-cabecera' },
-      el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Mes anterior', onclick: () => mover(-1) }, icono('anterior')),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('cal.mes_anterior'), onclick: () => mover(-1) }, icono('anterior')),
       titulo,
-      el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Mes siguiente', onclick: () => mover(1) }, icono('siguiente'))),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('cal.mes_siguiente'), onclick: () => mover(1) }, icono('siguiente'))),
     cuerpo);
 }
 
 export async function render(vista) {
-  vaciar(vista, el('p', { class: 'cargando' }, 'Cargando calendario…'));
+  vaciar(vista, el('p', { class: 'cargando' }, t('cal.cargando')));
   try {
     const [{ items }, lug] = await Promise.all([api.eventos(), api.lugares({ limite: 48 }).catch(() => ({ items: [] }))]);
     const portadas = Object.fromEntries(lug.items.filter(l => l.portada && l.portada.url).map(l => [l.slug, l.portada.url]));
     const eventos = [...items].sort((a, b) => a.inicio.localeCompare(b.inicio));
     if (!eventos.length) {
-      vaciar(vista, el('section', { class: 'ancho' }, el('h1', { class: 'titulo-vista' }, 'Calendario de fiestas'),
-        vacio('No hay eventos próximos', 'Cuando se publiquen fiestas y actividades, aparecerán aquí.')));
+      vaciar(vista, el('section', { class: 'ancho' }, el('h1', { class: 'titulo-vista' }, t('cal.titulo')),
+        vacio(t('cal.vacio'), t('cal.vacio_texto'))));
       return;
     }
     const hoy = iso(new Date());
     const proximo = eventos.find(e => e.fin >= hoy && e.estado !== 'cancelado') || eventos[0];
     const resto = eventos.filter(e => e !== proximo);
     vaciar(vista, el('section', { class: 'ancho calendario-vista' },
-      el('h1', { class: 'titulo-vista' }, 'Calendario de fiestas'),
-      el('p', { class: 'bajada' }, 'Fiestas y fechas importantes de Ayacucho. Guarda una fecha y te avisaremos en la campanita. LlegueYa no vende entradas.'),
+      el('h1', { class: 'titulo-vista' }, t('cal.titulo')),
+      el('p', { class: 'bajada' }, t('cal.bajada')),
       el('div', { class: 'calendario-arriba' }, hojaCalendario(eventos, portadas), destacado(proximo, portadas)),
-      resto.length ? el('h2', { class: 'titulo-seccion' }, 'Más ', el('span', {}, 'fiestas y actividades')) : null,
+      resto.length ? el('h2', { class: 'titulo-seccion' }, `${t('cal.mas')} `, el('span', {}, t('cal.fiestas_act'))) : null,
       el('div', { class: 'eventos-rejilla' }, resto.map(e => tarjeta(e, portadas)))));
   } catch (e) { vaciar(vista, error(e.message, () => render(vista))); }
 }

@@ -12,6 +12,7 @@ export const SERVICIOS = [
   { id: 'publicidad',      prefijos: ['/api/v1/publicidad'],             metodos: TODOS },
   { id: 'recomendaciones', prefijos: ['/api/v1/recomendaciones'],        metodos: TODOS },
   { id: 'asistente',       prefijos: ['/api/v1/asistente'],              metodos: TODOS },
+  { id: 'pagos',           prefijos: ['/api/v1/pagos'],                  metodos: ['GET', 'HEAD', 'POST'] },   // IPN de Izipay, retorno y simulador
   { id: 'notificaciones',  prefijos: ['/api/v1/notificaciones'],         metodos: TODOS },
   { id: 'administracion',  prefijos: ['/api/v1/admin'],                  metodos: TODOS },
   { id: 'tareas',          prefijos: ['/api/v1/tareas'],                 metodos: ['POST'] },
@@ -31,6 +32,9 @@ export const GRUPOS_LIMITE = {
   acceso:    { binding: 'LIMITE_ACCESO',    limite: 10, ventanaS: 60 },
   asistente: { binding: 'LIMITE_ASISTENTE', limite: 20, ventanaS: 60 },
   subidas:   { binding: 'LIMITE_SUBIDAS',   limite: 10, ventanaS: 60 },
+  // Retorno del navegador y simulador. La IPN de Izipay (/api/v1/pagos/izipay/ipn) NO se limita: es servidor a servidor, se reintenta
+  // y su firma ya la protege; bloquearla podría dejar un cobro sin aplicar.
+  pagos:     { binding: 'LIMITE_PAGOS',     limite: 30, ventanaS: 60 },
 };
 const RUTAS_ACCESO = new Set(['entrar', 'registro', 'recuperar', 'recuperar/confirmar', 'verificar', 'reenviar', 'google']);
 
@@ -47,6 +51,7 @@ export function grupoDeLimite(metodo, ruta) {
   if (metodo === 'POST' && ruta.startsWith('/api/v1/auth/') && RUTAS_ACCESO.has(ruta.slice('/api/v1/auth/'.length))) return 'acceso';
   if (metodo === 'POST' && ruta === '/api/v1/asistente/mensajes') return 'asistente';
   if (esSubida(metodo, ruta)) return 'subidas';
+  if (ruta === '/api/v1/pagos/retorno' || ruta === '/api/v1/pagos/simulador' || ruta.startsWith('/api/v1/pagos/simulador/')) return 'pagos';
   return null;
 }
 

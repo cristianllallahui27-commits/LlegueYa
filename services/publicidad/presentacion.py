@@ -1,12 +1,19 @@
-"""API de Publicidad: planes públicos, solicitudes del negocio y panel administrativo."""
+"""API de Publicidad: planes públicos, solicitudes del negocio, cobro en línea (Izipay) y panel administrativo."""
+import logging
 from typing import Optional
+from urllib.parse import parse_qsl, quote
 from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, File, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
+from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
-from .aplicacion import FOTO_MAX_BYTES, Publicidad
-from .dominio import NIVELES, REQUISITOS, RUBROS, NoEncontrada, ReglaPublicidad, ruc_publico
+from .aplicacion import FOTO_MAX_BYTES, UUID_ORDEN, Publicidad
+from .dominio import NIVELES, REQUISITOS, RUBROS, ConflictoVersion, NoEncontrada, NotificacionInvalida, ReglaPublicidad, ruc_publico
+from .pagina_simulador import pagina_error, pagina_pago
+
+registro = logging.getLogger('llegueya.pagos')
+FORM_MAX_BYTES = 32 * 1024
 
 SESION = {'detail': 'Inicia sesión para continuar.', 'requiere_sesion': True}
 SOLO_ADMIN = {'detail': 'Solo administración puede hacer esto.'}
@@ -169,8 +176,14 @@ class DecisionEntrada(BaseModel):
     motivo: str = Field(default='', max_length=320)
 
 
-def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
+def orden_json(o):
+    return {'orden_id': o.id, 'estado': o.estado, 'tipo': o.tipo, 'monto': str(o.monto), 'moneda': o.moneda,
+            'solicitud_id': o.solicitud_id, 'plan_id': o.plan_id, 'simulado': o.proveedor == 'simulador'}
+
+
+def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Optional[LimiteSimple] = None) -> APIRouter:
     router = APIRouter(prefix='/api/v1/publicidad')
+    limite_pago = limite_pago or LimiteSimple(maximo=10, ventana=60.0)   # por usuario, no por IP
 
     def error(e):
         if isinstance(e, NoEncontrada):
@@ -255,6 +268,28 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
+    @router.post('/mis-solicitudes/{sid}/pago')
+    async def iniciar_pago(sid: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        if not limite_pago.permitir(u.id):
+            return JSONResponse({'detail': 'Vas muy rápido. Espera un minuto y vuelve a intentar el pago.'}, status_code=429)
+        try:
+            return await run_in_threadpool(lambda: pub.iniciar_pago(u.id, sid[:40]))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.get('/pagos/{orden_id}')
+    async def estado_pago(orden_id: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return orden_json(await run_in_threadpool(lambda: pub.estado_orden(u.id, orden_id[:40])))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
     # --- administración --------------------------------------------------
     @router.get('/admin/solicitudes')
     async def todas(request: Request, estado: Optional[str] = None):
@@ -321,5 +356,90 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
             return await run_in_threadpool(lambda: solicitud_json(pub.decidir(sid[:40], e.aprobar, e.motivo), pub, admin=True))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
+
+    return router
+
+
+async def _formulario(request: Request):
+    """Campos de un cuerpo application/x-www-form-urlencoded (IPN de Izipay, formulario del simulador); None si no es válido.
+    Una clave repetida se rechaza: no debe haber dos valores posibles para un campo firmado."""
+    if not request.headers.get('content-type', '').lower().startswith('application/x-www-form-urlencoded'):
+        return None
+    if int(request.headers.get('content-length') or 0) > FORM_MAX_BYTES:
+        return None
+    cuerpo = await request.body()
+    if len(cuerpo) > FORM_MAX_BYTES:
+        return None
+    try:
+        pares = parse_qsl(cuerpo.decode('utf-8'), keep_blank_values=True, max_num_fields=500)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    campos = dict(pares)
+    return campos if len(campos) == len(pares) else None
+
+
+def crear_router_pagos(pub: Publicidad, verificar: VerificadorSesion) -> APIRouter:
+    """Rutas públicas del cobro en línea. La autenticidad de la IPN la da la FIRMA, no la sesión ni el origen (CSRF exento solo ahí)."""
+    router = APIRouter(prefix='/api/v1/pagos')
+    pagina = {'Cache-Control': 'no-store'}
+
+    @router.post('/izipay/ipn')
+    async def ipn(request: Request):
+        campos = await _formulario(request)
+        try:
+            if campos is None:
+                raise NotificacionInvalida('cuerpo no válido')
+            await run_in_threadpool(pub.confirmar_notificacion, campos)
+        except NotificacionInvalida as ex:
+            registro.warning('IPN rechazada: %s', ex)
+            return JSONResponse({'detail': 'Notificación no válida.'}, status_code=400)
+        except ConflictoVersion:
+            return JSONResponse({'detail': 'Intenta de nuevo.'}, status_code=503)   # la pasarela reintenta
+        return PlainTextResponse('OK')
+
+    @router.get('/retorno')
+    def retorno(vads_order_id: str = ''):
+        """La persona vuelve de la pasarela. NO activa nada (eso solo lo hace la IPN firmada): la lleva a ver el resultado."""
+        destino = f'{pub.origen}/#/mi-espacio?pestana=negocio'          # ruta ya válida en la web (ENLACE_NEGOCIO)
+        if UUID_ORDEN.match(vads_order_id):
+            destino += '&pago=' + quote(vads_order_id)
+        return RedirectResponse(destino, status_code=303)
+
+    def simulador_activo():
+        return pub.pasarela is not None and pub.pasarela.simulada
+
+    @router.post('/simulador', include_in_schema=False)
+    async def simulador(request: Request):
+        if not simulador_activo():
+            return JSONResponse({'detail': 'No encontramos esa página.'}, status_code=404)
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        campos = await _formulario(request)
+        try:
+            if campos is None:
+                raise NotificacionInvalida('cuerpo no válido')
+            orden, plan = await run_in_threadpool(pub.datos_simulador, u.id, campos)
+        except NotificacionInvalida:
+            return HTMLResponse(pagina_error('El formulario de pago no es válido. Vuelve a LlegueYa e inténtalo de nuevo.'), status_code=400, headers=pagina)
+        return HTMLResponse(pagina_pago(orden, plan.nombre), headers=pagina)
+
+    @router.post('/simulador/decision', include_in_schema=False)
+    async def decision(request: Request):
+        if not simulador_activo():
+            return JSONResponse({'detail': 'No encontramos esa página.'}, status_code=404)
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        campos = await _formulario(request)
+        try:
+            if campos is None or campos.get('decision') not in ('aprobar', 'rechazar'):
+                raise NotificacionInvalida('decisión no válida')
+            orden = await run_in_threadpool(pub.decidir_simulador, u.id, campos.get('orden', ''), campos['decision'] == 'aprobar')
+        except NotificacionInvalida:
+            return HTMLResponse(pagina_error('No pudimos registrar tu decisión. Vuelve a LlegueYa e inténtalo de nuevo.'), status_code=400, headers=pagina)
+        except ConflictoVersion:
+            return HTMLResponse(pagina_error('Otro cambio se aplicó al mismo tiempo. Vuelve a intentarlo.'), status_code=503, headers=pagina)
+        return RedirectResponse('/api/v1/pagos/retorno?vads_order_id=' + quote(orden.id), status_code=303)
 
     return router

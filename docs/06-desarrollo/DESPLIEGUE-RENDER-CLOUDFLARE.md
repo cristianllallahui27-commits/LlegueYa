@@ -76,6 +76,32 @@ Cada día a las 6:00 (hora de Lima) el workflow **Tareas diarias** (`.github/wor
 4. **Probar:** GitHub > Actions > «Tareas diarias» > **Run workflow**. Debe terminar en verde con `HTTP 200` y los conteos (`revisados`, `vencidos`, `cambiados`, `avisos`). Si Render estaba dormido, el workflow espera y reintenta una vez. Un `401` o `403` indica que las claves no coinciden; un `503` que falta `TAREAS_CLAVE` en Render.
 5. Nunca pegues la clave en el chat ni en Git. Para probar a mano en local: `TAREAS_CLAVE=prueba` y `curl -X POST -H "X-LlegueYa-Tareas: prueba" http://127.0.0.1:8000/api/v1/tareas/vencimientos`.
 
+### 9. Cobro con Izipay (pasarela de pago de los planes)
+Los planes Plus y Premium se cobran en línea. Mientras no haya cuenta de Izipay, la app usa el **simulador** (`PAGOS_PROVEEDOR=simulador`, el valor por defecto): imita a Izipay con el mismo protocolo y la misma firma, pero no cobra dinero y muestra la página «Izipay — modo simulador». En el `/api/v1/health` aparece `pagos: simulador` y, con APP_ORIGIN https, una advertencia.
+
+**Simulador en https:** como activa planes sin cobrar, con APP_ORIGIN https solo funciona si `PAGOS_SIMULADOR_PERMITIDO=true` (explícito, pensado solo para la demostración; en `render.yaml` va con `sync: false`, así que se pone a mano en Render > Environment). Sin él, los pagos quedan «no disponibles por ahora» (422) y el servidor arranca igual. Además, el simulador exige sesión y solo el dueño de la orden puede aprobar o rechazar. Al tener Izipay, **quita esa variable** y pasa a `PAGOS_PROVEEDOR=izipay`. La clave del simulador es `PAGOS_SIMULADOR_CLAVE` o, si falta, se deriva de `BORDE_CLAVE`/`SUPABASE_SECRET_KEY` (estable entre reinicios). Con izipay en https e `IZIPAY_MODO=TEST`, `/health` avisa que el cobro es de prueba.
+
+Pasar a Izipay real es solo configuración (Render > `llegueya-api` > Environment):
+
+| Variable | Valor |
+|---|---|
+| `PAGOS_PROVEEDOR` | `izipay` |
+| `IZIPAY_SITE_ID` | número de tienda (Shop ID) del back office de Izipay |
+| `IZIPAY_CLAVE` | clave de **TEST** o de **PRODUCCION** (secreta; solo en Render) |
+| `IZIPAY_MODO` | `TEST` o `PRODUCTION`, igual que la clave |
+| `IZIPAY_URL_PAGO` | opcional; por defecto `https://secure.micuentaweb.pe/vads-payment/` |
+
+Con `PAGOS_PROVEEDOR=izipay` y sin `IZIPAY_SITE_ID` o `IZIPAY_CLAVE`, el servidor **no arranca** (error claro en el log): no cae en silencio al simulador.
+
+1. **Migración:** aplica `20261207000100_orden_pago` (tabla `publicidad.orden_pago`; ver el paso de migraciones más abajo). Sin ella, el cobro falla con PostgreSQL.
+2. **URL de notificación (IPN)** en el back office de Izipay: Configuración > Reglas de notificaciones > «URL de notificación al final del pago» (y la de rechazo) = `https://<tu-worker>/api/v1/pagos/izipay/ipn`. Izipay la llama de servidor a servidor con los datos firmados; solo esa ruta queda sin comprobación de origen, porque la acepta la **firma** (HMAC-SHA256 con tu clave). El Worker no limita esa ruta (Izipay reintenta).
+3. **Retorno del navegador:** `https://<tu-worker>/api/v1/pagos/retorno` (la app la envía en cada pago). No activa nada: solo lleva a la persona a `#/mi-espacio?pestana=negocio&pago=<orden>` para ver el estado.
+4. **Probar** primero con la clave de TEST y las tarjetas de prueba de Izipay; pasa a `PRODUCTION` con la clave de producción solo después.
+5. Un cobro que Izipay confirma pero que ya no corresponde al negocio (cambió de plan, ya estaba pagado a mano) queda con la orden en estado `revisar` y un error en el log: administración debe resolverlo o reembolsar.
+6. El Worker tiene un límite para el retorno y el simulador (`LIMITE_PAGOS`, binding nuevo en `wrangler.jsonc`): vuelve a desplegar el Worker.
+
+> Los detalles del protocolo (campos `vads_*`, firma, estados, trans_id de 6 dígitos) se tomaron de la documentación de Lyra y de los repositorios oficiales de Izipay (izipay-pe). **Confírmalos con tu asesor de Izipay** al recibir la cuenta, en especial si exigen otra versión de la API o campos adicionales.
+
 ## Verificación
 ```
 curl -i https://llegueya-api.onrender.com/api/v1/health          # 200
@@ -95,7 +121,7 @@ Un script hace todo: aplica las migraciones pendientes, completa el catálogo, c
 .venv\Scripts\python scripts\preparar-credenciales-supabase.py --sincronizar-catalogo
 .venv\Scripts\python scripts\preparar-credenciales-supabase.py --aplicar --sincronizar-catalogo
 ```
-Sin más opciones aplica, en este orden, las migraciones que a la base real le faltan: `20261120000100_categorias_y_baja`, `20261123000100_entrada_lugar`, `20261124000100_terminales`, `20261203000100_eventos_persistencia`, `20261203000200_publicidad_notificaciones` y `20261206000100_avatar_url_propio`. Cada una va en su propia transacción: si una falla, se revierte, se muestra el archivo y el motivo, y el script se detiene. Todas se pueden repetir sin riesgo.
+Sin más opciones aplica, en este orden, las migraciones que a la base real le faltan: `20261120000100_categorias_y_baja`, `20261123000100_entrada_lugar`, `20261124000100_terminales`, `20261203000100_eventos_persistencia`, `20261203000200_publicidad_notificaciones`, `20261206000100_avatar_url_propio` y `20261207000100_orden_pago`. Cada una va en su propia transacción: si una falla, se revierte, se muestra el archivo y el motivo, y el script se detiene. Todas se pueden repetir sin riesgo.
 
 **`--sincronizar-catalogo`**: cuando el catálogo pasa a la base, solo ve lo que hay en ella (hoy 8 lugares, no 11, y sin terminales ni entradas). Esta opción copia desde los datos del proyecto **solo lo que falta**: los lugares nuevos (con sus fotos), las terminales y, donde la entrada (costo y dónde comprarla) esté vacía, la rellena. **Nunca** cambia ni borra nada de lo que ya existe, ni lo que editó el administrador. Va en una sola transacción y se puede repetir.
 

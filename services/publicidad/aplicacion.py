@@ -1,5 +1,7 @@
-"""Casos de uso de Publicidad: planes, solicitudes, verificación, pago manual y anuncios."""
+"""Casos de uso de Publicidad: planes, solicitudes, verificación, pago (en línea con Izipay o manual) y anuncios."""
+import logging
 import re
+import secrets
 import uuid
 from dataclasses import replace
 from typing import Protocol
@@ -7,11 +9,15 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import time
 from .dominio import (LIMITES_AYACUCHO, MAX_OFERTAS, NIVELES, PLANES_INICIALES, REQUISITOS, RUBROS, ConflictoVersion,
-                      NoEncontrada, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
+                      NoEncontrada, NotificacionInvalida, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
                       ruc_valido)
 
 PRECIO_PREMIUM = Decimal('100')   # planes creados sin nivel: desde este monto (S/) cuentan como premium
 RUTA_FOTOS = '/api/v1/publicidad/fotos/'
+registro = logging.getLogger('llegueya.pagos')
+REUTILIZAR_ORDEN_S = 120           # un segundo clic reutiliza la orden recién creada en vez de abrir otra
+MAX_ORDENES_ABIERTAS = 20          # órdenes «creada» (sin resultado) por negocio en 24 h
+UUID_ORDEN = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 FOTO_MAX_BYTES = 5 * 1024 * 1024
 FOTOS_POR_USUARIO = 40             # evita que una cuenta llene el disco
 NOMBRE_FOTO = re.compile(r'^[0-9a-f]{32}\.(jpg|png|webp)$')
@@ -126,6 +132,23 @@ class RepositorioPublicidad(Protocol):
     def guardar_foto(self, nombre, usuario_id) -> None: ...
     def dueno_foto(self, nombre): ...
     def fotos_de(self, usuario_id) -> int: ...
+    def crear_orden(self, orden) -> bool: ...             # False si (día UTC, trans_id) ya existe
+    def orden(self, orden_id): ...
+    def guardar_orden(self, orden, estado_previo) -> bool: ...   # condicional: False si otro cambió la orden antes
+    def ordenes_de(self, solicitud_id) -> list: ...
+
+
+class Pasarela(Protocol):
+    """Puerto de cobro en línea (Izipay o su simulador; ver pasarela.py). Las notificaciones solo valen con firma válida."""
+    proveedor: str                 # izipay | simulador
+    site_id: str
+    url_pago: str                  # a dónde el navegador envía el formulario
+    simulada: bool
+    def campos_pago(self, orden, url_retorno: str, url_ipn: str) -> dict: ...   # campos del formulario, con `signature`
+    def firmar(self, campos: dict) -> str: ...
+    def firma_valida(self, campos: dict) -> bool: ...
+    def coincide(self, orden, campos: dict) -> bool: ...                       # tienda, modo, monto y moneda de la orden
+    def resultado(self, campos: dict): ...                                      # pagada | en_proceso | rechazada | None
 
 
 class AlmacenFotos(Protocol):
@@ -144,11 +167,12 @@ ENLACE_NEGOCIO = '#/mi-espacio?pestana=negocio'
 
 class Publicidad:
     def __init__(self, repo: RepositorioPublicidad, reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), almacen: AlmacenFotos = None,
-                 notificador: Notificador = None, ttl_planes: float = 0):
+                 notificador: Notificador = None, ttl_planes: float = 0, pasarela: Pasarela = None, origen: str = ''):
         """`ttl_planes`: segundos que se recuerdan los planes (0 = siempre leerlos del repositorio). Evita abrir una conexión
         por cada plan al armar el directorio; se descarta al crear o editar un plan desde esta misma aplicación."""
         self.repo, self.reloj, self.nuevo_id, self.almacen, self.notificador = repo, reloj, nuevo_id, almacen, notificador
         self.ttl_planes, self._planes_cache, self._sembrado = ttl_planes, None, False
+        self.pasarela, self.origen = pasarela, origen.rstrip('/')
 
     def _sembrar(self):
         """Planes iniciales con los que arranca LlegueYa (ids fijos: dos procesos a la vez no los duplican). Es perezoso:
@@ -512,8 +536,8 @@ class Publicidad:
         return s
 
     def activar_pago(self, solicitud_id, referencia, monto=None, moneda=None) -> Solicitud:
-        """Punto único para confirmar un pago: hoy lo llama administración a mano; mañana lo llamará el webhook de
-        Mercado Pago con la referencia del cobro y el monto. Es idempotente (la misma referencia no se aplica dos veces).
+        """Punto único para confirmar un pago: lo llama administración a mano y la notificación (IPN) de
+        Izipay con la referencia del cobro y el monto. Es idempotente (la misma referencia no se aplica dos veces).
         Negocio por aprobar: registra su pago. Negocio aprobado: activa o extiende el plan solicitado."""
         s = self.repo.solicitud(solicitud_id)
         if s is None:
@@ -527,7 +551,7 @@ class Publicidad:
         ref = texto(referencia, 80, 'Referencia del pago')
         self._vencer(s)
         if self._referencia_repetida(s, ref, s.cambio_id if s.cambio_tipo else None):
-            return s                                                  # reintento del mismo pago (webhook)
+            return s                                                  # reintento del mismo pago (IPN repetida)
         if s.cambio_pago != 'pendiente':
             raise ReglaPublicidad('Este negocio no tiene un pago pendiente.')
         plan = self._plan(s.plan_siguiente_id)
@@ -544,6 +568,148 @@ class Publicidad:
                          f'«{s.negocio}» tiene el plan {plan.nombre}' + (f' hasta el {fecha_es(s.fin)}.' if s.fin else ', sin vencimiento.'),
                          clave=f'plan:{s.id}:activo:{ref}')
         return s
+
+    # --- cobro en línea (Izipay o simulador) ---------------------------------------------------------------
+    def _url(self, ruta):
+        return self.origen + ruta
+
+    def iniciar_pago(self, usuario_id, solicitud_id) -> dict:
+        """Orden de cobro del pago pendiente del negocio (el inicial o el de un cambio de plan) y los campos firmados
+        que el navegador envía a la pasarela. Monto y moneda salen SIEMPRE del plan guardado, nunca de la petición."""
+        if self.pasarela is None:
+            raise ReglaPublicidad('Pagos no disponibles por ahora.')
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.usuario_id != usuario_id:
+            raise NoEncontrada(solicitud_id)
+        if s.estado == 'aprobada':
+            self._vencer(s)
+        if s.estado == 'pendiente' and s.pago == 'pendiente':
+            tipo, cambio, plan = 'inicial', None, self._plan(s.plan_id)
+        elif s.estado == 'aprobada' and s.cambio_pago == 'pendiente':
+            tipo, cambio, plan = 'cambio', s.cambio_id, self._plan(s.plan_siguiente_id)
+        else:
+            raise ReglaPublicidad('Este negocio no tiene un pago pendiente.')
+        ahora_utc = self.reloj().astimezone(timezone.utc).replace(microsecond=0)
+        previas = self.repo.ordenes_de(s.id)
+        orden = next((o for o in previas if o.estado == 'creada' and (o.tipo, o.cambio_id, o.plan_id, o.proveedor) == (tipo, cambio, plan.id, self.pasarela.proveedor)
+                      and (o.monto, o.moneda) == (plan.precio, plan.moneda) and 0 <= (ahora_utc - o.trans_fecha).total_seconds() < REUTILIZAR_ORDEN_S), None)
+        if orden is None:
+            if sum(1 for o in previas if o.estado == 'creada' and ahora_utc - o.creada_en < timedelta(hours=24)) >= MAX_ORDENES_ABIERTAS:
+                raise ReglaPublicidad('Hay demasiados intentos de pago sin terminar. Espera un rato y vuelve a intentarlo.')
+            for _ in range(8):                  # trans_id de 6 dígitos (000000-899999) único por día: si choca, se sortea otro
+                orden = OrdenPago(str(uuid.uuid4()), s.id, usuario_id, tipo, cambio, plan.id, plan.precio, plan.moneda,
+                                  self.pasarela.proveedor, f'{secrets.randbelow(900000):06d}', ahora_utc, ahora_utc, ahora_utc)
+                if self.repo.crear_orden(orden):
+                    break
+                orden = None
+            if orden is None:
+                raise ReglaPublicidad('No pudimos preparar el pago. Intenta de nuevo en un momento.')
+        campos = self.pasarela.campos_pago(orden, self._url('/api/v1/pagos/retorno'), self._url('/api/v1/pagos/izipay/ipn'))
+        return {'orden_id': orden.id, 'accion': self.pasarela.url_pago, 'campos': campos, 'simulado': self.pasarela.simulada,
+                'monto': str(orden.monto), 'moneda': orden.moneda}
+
+    def estado_orden(self, usuario_id, orden_id) -> OrdenPago:
+        orden = self.repo.orden(orden_id) if UUID_ORDEN.match(orden_id or '') else None
+        if orden is None or orden.usuario_id != usuario_id:
+            raise NoEncontrada(orden_id)
+        return orden
+
+    def confirmar_notificacion(self, campos: dict) -> OrdenPago:
+        """IPN de la pasarela (servidor a servidor). Solo la FIRMA prueba que viene de Izipay: sin ella no se toca nada.
+        Idempotente: una IPN repetida no cobra ni activa dos veces; una orden pagada no vuelve atrás."""
+        if self.pasarela is None or not self.pasarela.firma_valida(campos):
+            raise NotificacionInvalida('firma no válida')
+        oid = campos.get('vads_order_id', '')
+        orden = self.repo.orden(oid) if UUID_ORDEN.match(oid) else None
+        if orden is None:
+            raise NotificacionInvalida('orden desconocida')
+        if orden.proveedor != self.pasarela.proveedor or not self.pasarela.coincide(orden, campos):
+            registro.warning('Notificación de pago que no coincide con la orden %s (tienda, modo, monto o moneda).', orden.id)
+            raise NotificacionInvalida('no coincide con la orden')
+        resultado = self.pasarela.resultado(campos)
+        trans_uuid = (campos.get('vads_trans_uuid') or '').strip()[:64]
+        if resultado is None or orden.estado == 'pagada':
+            return orden                                   # estado desconocido, o ya pagada: no hay nada que cambiar
+        if resultado == 'pagada':
+            if not re.fullmatch(r'[0-9A-Za-z_-]{1,64}', trans_uuid):
+                raise NotificacionInvalida('falta vads_trans_uuid')
+            return self._aplicar_orden(orden, trans_uuid)
+        previo = orden.estado
+        if resultado == 'rechazada' and previo in ('creada', 'en_proceso'):
+            orden.estado = 'rechazada'
+        elif resultado == 'en_proceso' and previo in ('creada', 'rechazada'):
+            orden.estado = 'en_proceso'
+        else:
+            return orden
+        orden.actualizada_en = self.reloj()
+        if not self.repo.guardar_orden(orden, previo):      # otra IPN cambió la orden a la vez (p. ej. ya quedó pagada): gana lo guardado
+            return self.repo.orden(orden.id) or orden
+        return orden
+
+    def _aplicar_orden(self, orden: OrdenPago, trans_uuid: str) -> OrdenPago:
+        """Cobro confirmado: activa el plan por el mismo camino del pago manual (`activar_pago`). Si el negocio ya no
+        espera ESE pago (cambió de plan, ya está pagado por otra vía...) la orden queda en «revisar» y se avisa en el log:
+        el dinero ya se cobró y administración debe resolverlo (o reembolsar); nunca se activa un plan equivocado."""
+        ref = ('SIM-' if orden.proveedor == 'simulador' else 'IZP-') + trans_uuid
+        previo = self.repo.referencia_pago(self._clave_ref(ref))
+        if previo is not None and previo[0] == orden.solicitud_id:
+            nuevo = 'pagada'                               # ya se aplicó (IPN repetida o caída entre el plan y la orden)
+        else:
+            nuevo = 'revisar'
+            for _ in range(3):
+                s = self.repo.solicitud(orden.solicitud_id)
+                if s is not None and s.estado == 'aprobada':
+                    self._vencer(s)
+                esperado = s is not None and ((orden.tipo == 'inicial' and s.estado == 'pendiente' and s.pago == 'pendiente' and s.plan_id == orden.plan_id)
+                                              or (orden.tipo == 'cambio' and s.estado == 'aprobada' and s.cambio_pago == 'pendiente'
+                                                  and s.cambio_id == orden.cambio_id and s.plan_siguiente_id == orden.plan_id))
+                if not esperado:
+                    previo2 = self.repo.referencia_pago(self._clave_ref(ref))
+                    if previo2 is not None and previo2[0] == orden.solicitud_id:
+                        nuevo = 'pagada'                   # otra IPN del mismo cobro lo aplicó mientras tanto
+                    break
+                try:
+                    self.activar_pago(orden.solicitud_id, ref, orden.monto, orden.moneda)
+                    nuevo = 'pagada'
+                    break
+                except ConflictoVersion:
+                    continue                               # otro proceso cambió el negocio a la vez: se relee y se reintenta
+                except ReglaPublicidad as ex:
+                    registro.error('Pago cobrado y NO aplicado (orden %s): %s', orden.id, ex)
+                    break
+            else:
+                raise ConflictoVersion()                   # la IPN responde con error y la pasarela reintenta
+            if nuevo == 'revisar':
+                registro.error('Pago cobrado que no corresponde al estado del negocio (orden %s, negocio %s): revisar a mano.', orden.id, orden.solicitud_id)
+        previo = orden.estado
+        orden.estado, orden.trans_uuid, orden.actualizada_en = nuevo, trans_uuid, self.reloj()
+        if not self.repo.guardar_orden(orden, previo):
+            return self.repo.orden(orden.id) or orden
+        return orden
+
+    # Simulador (solo con PAGOS_PROVEEDOR=simulador): mismo protocolo que Izipay, sin cobrar dinero.
+    def datos_simulador(self, usuario_id, campos: dict):
+        """Orden y plan de un formulario firmado enviado a la página del simulador (solo el dueño de la orden)."""
+        if self.pasarela is None or not self.pasarela.simulada or not self.pasarela.firma_valida(campos):
+            raise NotificacionInvalida('formulario no válido')
+        oid = campos.get('vads_order_id', '')
+        orden = self.repo.orden(oid) if UUID_ORDEN.match(oid) else None
+        if orden is None or orden.proveedor != 'simulador' or orden.usuario_id != usuario_id or not self.pasarela.coincide(orden, campos):
+            raise NotificacionInvalida('orden no válida')
+        return orden, self._pl(orden.plan_id)
+
+    def decidir_simulador(self, usuario_id, orden_id: str, aprobar: bool) -> OrdenPago:
+        """La persona «aprobó» o «rechazó» en el simulador: se arma la IPN firmada y se procesa como si llegara de Izipay.
+        Solo el dueño de la orden (con sesión) puede decidir; el plan se activa por `activar_pago`, como cualquier cobro."""
+        orden = self.repo.orden(orden_id) if UUID_ORDEN.match(orden_id or '') else None
+        if self.pasarela is None or not self.pasarela.simulada or orden is None or orden.proveedor != 'simulador' or orden.usuario_id != usuario_id:
+            raise NotificacionInvalida('orden no válida')
+        campos = self.pasarela.campos_pago(orden, '', '')
+        ipn = {k: campos[k] for k in ('vads_order_id', 'vads_amount', 'vads_currency', 'vads_ctx_mode', 'vads_site_id', 'vads_trans_id')}
+        ipn.update({'vads_trans_status': 'AUTHORISED' if aprobar else 'REFUSED', 'vads_trans_uuid': uuid.UUID(orden.id).hex})
+        # trans_uuid fijo por orden: un doble clic cae en el atajo idempotente de la misma referencia.
+        ipn['signature'] = self.pasarela.firmar(ipn)
+        return self.confirmar_notificacion(ipn)
 
     def procesar_vencimientos(self, ahora=None) -> dict:
         """Tarea diaria (idempotente): pasa a Básico (o al plan programado) los negocios cuyo periodo terminó y avisa

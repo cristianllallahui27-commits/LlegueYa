@@ -1,15 +1,14 @@
-// Lógica pura de la interfaz (sin DOM): se prueba con node --test.
+// Lógica pura de la interfaz (sin DOM): se prueba con Jest. Los textos salen de i18n.js (español por defecto).
+import { diaMesCorto, etiquetaDiaSemana, fechaLarga, fechaLimaLarga, nombreMes, rangoCorto, rangoLargo, t, tp } from './i18n.js';
 
-export const TIPOS = {
-  arqueologico: 'Arqueología', natural: 'Naturaleza', cultural: 'Historia y cultura',
-  gastronomia: 'Dónde comer', artesania: 'Artesanía',
-  camping: 'Camping', aventura: 'Aventura', otro: 'Otros',
-};
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+// Las etiquetas cambian con el idioma: cada lectura de TIPOS[tipo] devuelve el nombre en el idioma actual.
+export const TIPOS = {};
+for (const k of ['arqueologico', 'natural', 'cultural', 'gastronomia', 'artesania', 'camping', 'aventura', 'otro']) {
+  Object.defineProperty(TIPOS, k, { enumerable: true, get: () => t(`tipo.${k}`) });
+}
 
 export function etiquetaTipo(tipo) {
-  return TIPOS[tipo] || 'Otros';
+  return Object.hasOwn(TIPOS, tipo) ? TIPOS[tipo] : TIPOS.otro;
 }
 
 export function iniciales(nombre) {
@@ -20,35 +19,33 @@ export function iniciales(nombre) {
 
 export function tiempoRelativo(iso, ahora = new Date()) {
   const segundos = Math.max(0, Math.round((ahora - new Date(iso)) / 1000));
-  if (segundos < 60) return 'ahora';
+  if (segundos < 60) return t('tiempo.ahora');
   const minutos = Math.floor(segundos / 60);
-  if (minutos < 60) return `hace ${minutos} min`;
+  if (minutos < 60) return t('tiempo.min', { n: minutos });
   const horas = Math.floor(minutos / 60);
-  if (horas < 24) return `hace ${horas} h`;
+  if (horas < 24) return t('tiempo.h', { n: horas });
   const dias = Math.floor(horas / 24);
-  if (dias < 7) return dias === 1 ? 'ayer' : `hace ${dias} días`;
+  if (dias < 7) return dias === 1 ? t('tiempo.ayer') : t('tiempo.dias', { n: dias });
   const f = new Date(iso);
-  return `${f.getUTCDate()} ${MESES_CORTOS[f.getUTCMonth()]}`;
+  return diaMesCorto(f.getUTCMonth(), f.getUTCDate());
 }
 
 // Fechas de eventos llegan como AAAA-MM-DD (sin hora): se leen sin zona horaria.
 export function partesFecha(iso) {
   const [a, m, d] = iso.split('-').map(Number);
-  return { anio: a, mes: m - 1, dia: d, mesCorto: MESES_CORTOS[m - 1], mesLargo: MESES[m - 1] };
+  return { anio: a, mes: m - 1, dia: d, mesCorto: nombreMes(m - 1, false), mesLargo: nombreMes(m - 1, true) };
 }
 
 export function rangoFechas(inicio, fin) {
   const a = partesFecha(inicio), b = partesFecha(fin);
-  if (inicio === fin) return `${a.dia} de ${a.mesLargo} de ${a.anio}`;
-  if (a.mes === b.mes && a.anio === b.anio) return `${a.dia} al ${b.dia} de ${a.mesLargo} de ${a.anio}`;
-  return `${a.dia} de ${a.mesLargo} al ${b.dia} de ${b.mesLargo} de ${b.anio}`;
+  return inicio === fin ? fechaLarga(a.anio, a.mes, a.dia) : rangoLargo(a, b);
 }
 
 export function agruparPorMes(eventos) {
   const grupos = [];
   for (const e of eventos) {
     const p = partesFecha(e.inicio);
-    const clave = `${p.mesLargo} ${p.anio}`;
+    const clave = t('fecha.mes_anio', { mes: p.mesLargo, anio: p.anio });
     const ultimo = grupos[grupos.length - 1];
     if (ultimo && ultimo.mes === clave) ultimo.eventos.push(e);
     else grupos.push({ mes: clave, eventos: [e] });
@@ -79,6 +76,7 @@ export function leerRuta(hash) {
   if (!validas.includes(vista)) return { vista: 'inicio', parametro: null, filtros: {} };
   const parametro = resto.join('/') || null;
   if (vista === 'lugar' && !/^[a-z0-9-]{1,80}$/.test(parametro || '')) return { vista: 'inicio', parametro: null, filtros: {} };
+  if (filtros.pago !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(filtros.pago)) delete filtros.pago;   // orden de pago: solo UUID
   return { vista, parametro, filtros };
 }
 
@@ -94,31 +92,32 @@ export function validarFotoEntrada(archivo) {
   // type vacío u octet-stream (algunas galerías de Android): se acepta salvo que la extensión diga otra cosa; imagen.js mira los bytes.
   const ambiguo = !archivo.type || archivo.type === 'application/octet-stream';
   const ext = ((archivo.name || '').match(/\.([a-z0-9]+)$/i) || [])[1];
-  if (ambiguo ? ext && !/^(jpe?g|png|webp|hei[cf])$/i.test(ext) : (!TIPOS_FOTO.includes(archivo.type) && !heic)) return 'Solo se aceptan fotos JPG, PNG, WebP o HEIC.';
-  if (archivo.size > FOTO_ENTRADA_MAXIMA) return 'La foto es demasiado grande (más de 40 MB).';
+  if (ambiguo ? ext && !/^(jpe?g|png|webp|hei[cf])$/i.test(ext) : (!TIPOS_FOTO.includes(archivo.type) && !heic)) return t('foto.solo_tipos_heic');
+  if (archivo.size > FOTO_ENTRADA_MAXIMA) return t('foto.demasiado_grande');
   return null;
 }
 
 // Después de preparar: lo que se envía al servidor.
 export function validarFoto(archivo) {
   if (!archivo) return null;
-  if (!TIPOS_FOTO.includes(archivo.type)) return 'Solo se aceptan fotos JPG, PNG o WebP.';
-  if (archivo.size > FOTO_MAXIMA) return 'La foto supera los 5 MB.';
+  if (!TIPOS_FOTO.includes(archivo.type)) return t('foto.solo_tipos');
+  if (archivo.size > FOTO_MAXIMA) return t('foto.supera_5mb');
   return null;
 }
 
 export function textoLikes(n) {
-  if (!n) return 'Sé el primero en darle me gusta';
-  return n === 1 ? '1 me gusta' : `${n.toLocaleString('es-PE')} me gusta`;
+  if (!n) return t('likes.cero');
+  return tp('likes', n);
 }
 
 export function textoComentarios(n) {
-  if (!n) return 'Comentar';
-  return n === 1 ? 'Ver 1 comentario' : `Ver los ${n} comentarios`;
+  if (!n) return t('comentarios.cero');
+  return tp('comentarios.ver', n);
 }
 
-export const MENSAJE_SERVIDOR_NO_DISPONIBLE = 'El servidor se está iniciando o no está disponible. Espera un minuto y vuelve a intentarlo.';
-export const MENSAJE_SERVIDOR_FALLO = 'Algo falló en el servidor. Vuelve a intentarlo.';
+// Texto del aviso de servidor caído en el idioma elegido.
+export const mensajeServidorNoDisponible = () => t('servidor.no_disponible');
+export const mensajeServidorFallo = () => t('servidor.fallo');
 
 // ¿La respuesta de una ruta /api indica que el servidor no está disponible (arrancando, caído o sin desplegar)?
 // `estado` 0 = error de red o timeout. Los errores normales del backend traen JSON con `detail` y NO cuentan.
@@ -140,19 +139,19 @@ export function sesionConfirmada(datos) {
 }
 
 export function mensajeEstadoAcceso(estado, configurado) {
-  if (estado === 'suspendida') return 'Esta cuenta está suspendida por incumplir las normas de la comunidad. Si crees que es un error, escribe al equipo de LlegueYa.';
-  if (!configurado) return 'Las cuentas se activan cuando el proyecto Supabase está configurado.';
-  if (estado === 'error') return 'No pudimos completar el acceso. Vuelve a intentarlo.';
-  if (estado === 'configuracion') return 'Falta configurar Google en Supabase. Mientras tanto, entra con tu correo.';
+  if (estado === 'suspendida') return t('acceso.suspendida');
+  if (!configurado) return t('acceso.sin_configurar');
+  if (estado === 'error') return t('acceso.error');
+  if (estado === 'configuracion') return t('acceso.google_sin_configurar');
   return null;
 }
 
 // Misma regla que el servidor (identidad/dominio.py): 8 a 72 caracteres, con letras y números.
 export function problemaClave(clave) {
   const c = String(clave || '');
-  if (c.length < 8) return 'La clave necesita al menos 8 caracteres.';
-  if (c.length > 72) return 'La clave admite como máximo 72 caracteres.';
-  if (!/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(c) || !/\d/.test(c)) return 'Combina letras y números en tu clave.';
+  if (c.length < 8) return t('clave.corta');
+  if (c.length > 72) return t('clave.larga');
+  if (!/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(c) || !/\d/.test(c)) return t('clave.combinar');
   return null;
 }
 
@@ -197,9 +196,9 @@ export const PAUSA_PARA_SALUDAR_MS = 3 * 60 * 60 * 1000;
 
 export function saludoPorHora(fecha) {
   const h = fecha.getHours();
-  if (h >= 5 && h < 12) return 'Buenos días';
-  if (h >= 12 && h < 19) return 'Buenas tardes';
-  return 'Buenas noches';
+  if (h >= 5 && h < 12) return t('saludo.dias');
+  if (h >= 12 && h < 19) return t('saludo.tardes');
+  return t('saludo.noches');
 }
 
 export function tipoDeSaludo(registro, ahora) {
@@ -209,7 +208,7 @@ export function tipoDeSaludo(registro, ahora) {
 
 export function precioSoles(monto) {
   const n = Number(monto);
-  return n === 0 ? 'Gratis' : `S/ ${n.toFixed(2)}`;
+  return n === 0 ? t('precio.gratis') : `S/ ${n.toFixed(2)}`;
 }
 
 // Ruta en Google Maps hasta un punto (la abre el visitante; LlegueYa no conoce su ubicación).
@@ -236,9 +235,9 @@ export function sinRepetir(texto, resumen) {
 // Precio de un plan en soles o dólares, con su periodo ("/ mes", "/ año").
 export function precioPlan(plan) {
   const n = Number(plan.precio);
-  if (n === 0) return 'Gratis';
+  if (n === 0) return t('precio.gratis');
   const simbolo = plan.moneda === 'USD' ? 'US$' : 'S/';
-  const periodo = { 30: 'mes', 31: 'mes', 365: 'año', 366: 'año' }[plan.duracion_dias] || `${plan.duracion_dias} días`;
+  const periodo = { 30: t('periodo.mes'), 31: t('periodo.mes'), 365: t('periodo.anio'), 366: t('periodo.anio') }[plan.duracion_dias] || tp('periodo.dias', plan.duracion_dias);
   return `${simbolo} ${n.toFixed(2).replace(/\.00$/, '')} / ${periodo}`;
 }
 
@@ -259,7 +258,6 @@ export function rucValido(ruc) {
 
 // ---- Programa por día de las fiestas de varios días (lógica pura, sin DOM) ----
 export const MAX_DIAS_PROGRAMA = 31;
-const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const aIso = f => `${f.getUTCFullYear()}-${String(f.getUTCMonth() + 1).padStart(2, '0')}-${String(f.getUTCDate()).padStart(2, '0')}`;
 
 // Todos los días entre dos fechas AAAA-MM-DD (incluidas), sin zona horaria. Vacío si faltan o están al revés.
@@ -278,7 +276,7 @@ export function diasEntre(inicio, fin) {
 // «sáb 14 mar»
 export function etiquetaDia(iso) {
   const [a, m, d] = iso.split('-').map(Number);
-  return `${DIAS_SEMANA[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]} ${d} ${MESES_CORTOS[m - 1]}`;
+  return etiquetaDiaSemana(a, m - 1, d);
 }
 
 // Una fila por día del rango, conservando lo escrito en los días que siguen dentro. Máximo MAX_DIAS_PROGRAMA.
@@ -295,7 +293,10 @@ export function diasConTextoFuera(escritos, inicio, fin) {
 }
 
 // El título «Día N» lo pone la web cuando solo hay detalle: no debe repetirse al mostrarlo.
-export const esTituloAutomatico = (titulo, numero) => titulo === `Día ${numero}`;
+export const esTituloAutomatico = (titulo, numero) => titulo === `Día ${numero}`;   // es lo que guarda la base de datos, en español
+
+// «Día 3» en el idioma de la interfaz (para mostrar).
+export const rotuloDia = numero => t('dia.n', { n: numero });
 
 // Solo las filas con algo escrito se envían; el título es obligatorio si hay detalle (se completa con «Día N»).
 export function programaParaEnviar(filas, inicio) {
@@ -308,9 +309,8 @@ export function programaParaEnviar(filas, inicio) {
 export function duracionEvento(inicio, fin) {
   const n = diasEntre(inicio, fin).length || 1;
   const a = partesFecha(inicio), b = partesFecha(fin);
-  if (inicio === fin) return `Un día · ${a.dia} ${a.mesCorto}`;
-  const rango = a.mes === b.mes && a.anio === b.anio ? `${a.dia}–${b.dia} ${a.mesCorto}` : `${a.dia} ${a.mesCorto}–${b.dia} ${b.mesCorto}`;
-  return `${n} días · ${rango}`;
+  if (inicio === fin) return `${t('dur.un_dia')} · ${diaMesCorto(a.mes, a.dia)}`;
+  return `${tp('dur.dias', n)} · ${rangoCorto(a, b)}`;
 }
 
 // Entrada del programa de un día concreto, con su número de día («Día 2»); null si ese día no tiene entrada.
@@ -321,5 +321,5 @@ export function entradaDelDia(evento, iso) {
 
 // Fecha larga en hora de Lima («3 de diciembre de 2027»), la misma que usa el servidor para los vencimientos.
 export function fechaLima(iso) {
-  return new Date(iso).toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'long', year: 'numeric' });
+  return fechaLimaLarga(iso);
 }

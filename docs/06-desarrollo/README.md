@@ -82,4 +82,4 @@ Paso a paso: [Publicar en Render y Cloudflare](DESPLIEGUE-RENDER-CLOUDFLARE.md).
 
 - Adaptadores PostgreSQL para Eventos, Publicidad y Recomendaciones (los puertos ya los aíslan; solo cambia la infraestructura).
 - Sesiones compartidas entre réplicas (las fotos ya van a Supabase Storage); a futuro, originales/derivados con retiro de EXIF o CDN.
-- Pasarela de pago para los planes de Publicidad y mayor variedad de redacción en Willaq Uma.
+- Activar Izipay real en producción (la integración y el simulador ya están hechos: solo faltan las credenciales) y mayor variedad de redacción en Willaq Uma.

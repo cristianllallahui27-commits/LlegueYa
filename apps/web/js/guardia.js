@@ -3,6 +3,7 @@
 // La seguridad real la impone el servidor (401/403); esto solo refleja ese resultado en pantalla.
 import { api, ErrorApi } from './api.js';
 import { avisar } from './dom.js';
+import { t } from './i18n.js';
 import { cargarSesion, estado, pedirAcceso } from './estado.js';
 
 export const identidad = u => String(u.id ?? u.correo ?? u.nombre);
@@ -39,13 +40,13 @@ async function sesionVencida() {
   try { sessionStorage.setItem('ly_volver', location.hash.startsWith('#/') ? location.hash : '#/inicio'); } catch { /* */ }
   ocultarAdmin();
   await cargarSesion(); // el servidor ya no te reconoce: la cuenta lateral vuelve a «Entrar»
-  pedirAcceso('Tu sesión terminó o se perdió la conexión con tu cuenta. Entra de nuevo para confirmar que eres tú; lo que estabas haciendo sigue en pantalla.');
+  pedirAcceso(t('guardia.sesion_vencida'));
   document.getElementById('dialogo-acceso').addEventListener('close', () => { pidiendo = false; }, { once: true });
 }
 
 function sinPermiso() {
   ocultarAdmin();
-  avisar('Tu cuenta ya no tiene permisos de administración.');
+  avisar(t('guardia.sin_admin'));
   if (location.hash.startsWith('#/admin')) location.hash = '#/inicio';
 }
 
@@ -54,13 +55,13 @@ export function montarGuardia() {
   const mostrar = texto => { if (banner) { banner.textContent = texto; banner.hidden = !texto; } };
   document.addEventListener('ly:sesion-vencida', sesionVencida);
   document.addEventListener('ly:sin-permiso', () => { revalidarSesion(); });
-  window.addEventListener('offline', () => mostrar('Sin conexión a internet. Lo que escribiste sigue aquí; no se perderá. Volveremos a conectar solos.'));
+  window.addEventListener('offline', () => mostrar(t('guardia.sin_red_auto')));
   window.addEventListener('online', async () => {
     mostrar('');
-    avisar('Conexión recuperada.');
+    avisar(t('guardia.recuperada'));
     await revalidarSesion(); // confirma que sigues siendo tú antes de continuar
   });
-  if (navigator.onLine === false) mostrar('Sin conexión a internet. Lo que escribiste sigue aquí; no se perderá.');
+  if (navigator.onLine === false) mostrar(t('guardia.sin_red'));
   // Revisión periódica y al volver a la pestaña: la sesión puede vencer sin que nadie toque nada.
   setInterval(() => { if (!document.hidden && navigator.onLine !== false) revalidarSesion(); }, 120000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) revalidarSesion(); });

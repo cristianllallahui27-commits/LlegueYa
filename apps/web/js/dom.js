@@ -17,6 +17,8 @@ export function el(etiqueta, atributos = {}, ...hijos) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+import { t } from './i18n.js';
+
 export function icono(nombre, clase = 'ico') {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', clase);
@@ -59,12 +61,12 @@ export function avisar(texto) {
 // Envuelve un campo de clave con un botón «ojo» para mostrar u ocultar lo escrito.
 export function conOjito(input) {
   if (!input || input.closest('.clave-campo')) return input;
-  const boton = el('button', { class: 'clave-ojo', type: 'button', 'aria-label': 'Mostrar clave', 'aria-pressed': 'false', title: 'Mostrar clave' }, icono('ojo'));
+  const boton = el('button', { class: 'clave-ojo', type: 'button', 'aria-label': t('clave.mostrar'), 'aria-pressed': 'false', title: t('clave.mostrar') }, icono('ojo'));
   boton.addEventListener('click', () => {
     const visible = input.type === 'password';
     input.type = visible ? 'text' : 'password';
     boton.setAttribute('aria-pressed', String(visible));
-    const texto = visible ? 'Ocultar clave' : 'Mostrar clave';
+    const texto = visible ? t('clave.ocultar') : t('clave.mostrar');
     boton.setAttribute('aria-label', texto);
     boton.title = texto;
     boton.replaceChildren(icono(visible ? 'ojo-tachado' : 'ojo'));

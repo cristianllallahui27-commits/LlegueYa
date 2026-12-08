@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { estado, pedirAcceso } from './estado.js';
 import { partesFecha, rangoFechas } from './util.js';
+import { t, tp } from './i18n.js';
 
 const LLAVE = 'ly:notif-leidas';
 const leidas = () => { try { return new Set(JSON.parse(localStorage.getItem(LLAVE) || '[]')); } catch { return new Set(); } };
@@ -19,7 +20,7 @@ function diasHasta(iso) {
 
 function aviso(e) {
   const d = diasHasta(e.inicio);
-  const cuando = d < 0 ? 'En curso o ya pasó' : d === 0 ? '¡Es hoy!' : d === 1 ? 'Es mañana' : d <= 7 ? `Faltan ${d} días` : `En ${d} días`;
+  const cuando = d < 0 ? t('notif.en_curso') : d === 0 ? t('notif.hoy') : d === 1 ? t('notif.manana') : d <= 7 ? tp('notif.faltan', d) : tp('notif.en_dias', d);
   return { id: `ev:${e.id}:${e.inicio}`, titulo: e.titulo, detalle: `${cuando} · ${rangoFechas(e.inicio, e.fin)}`, urgente: d >= 0 && d <= 7, d, href: '#/calendario' };
 }
 
@@ -43,10 +44,11 @@ export function montarCampanita() {
   const botones = [...document.querySelectorAll('[data-campana]')];
   if (!botones.length) return;
   const lista = el('ul', { class: 'notif-lista' });
-  const marcar = el('button', { class: 'boton boton-texto', type: 'button' }, 'Marcar todo como leído');
-  const cerrar = el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Cerrar notificaciones' }, icono('cerrar'));
-  const panel = el('section', { class: 'notif-panel', id: 'notif-panel', role: 'dialog', 'aria-label': 'Notificaciones', 'aria-modal': 'false', hidden: true },
-    el('header', { class: 'notif-cab' }, el('h2', {}, 'Notificaciones'), cerrar), lista, el('footer', { class: 'notif-pie' }, marcar));
+  const marcar = el('button', { class: 'boton boton-texto', type: 'button' }, t('notif.marcar_todo'));
+  const cerrar = el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('notif.cerrar') }, icono('cerrar'));
+  const titulo = el('h2', {}, t('notif.titulo'));
+  const panel = el('section', { class: 'notif-panel', id: 'notif-panel', role: 'dialog', 'aria-label': t('notif.titulo'), 'aria-modal': 'false', hidden: true },
+    el('header', { class: 'notif-cab' }, titulo, cerrar), lista, el('footer', { class: 'notif-pie' }, marcar));
   const velo = el('div', { class: 'notif-velo', hidden: true });
   document.body.append(velo, panel);
   let avisos = [], abierto = false, origen = null;
@@ -60,21 +62,21 @@ export function montarCampanita() {
         if (!i) { i = el('span', { class: 'insignia', 'aria-hidden': 'true' }); b.append(i); }
         i.textContent = n > 9 ? '9+' : String(n);
       }
-      b.setAttribute('aria-label', n ? `Notificaciones, ${n} sin leer` : 'Notificaciones');
+      b.setAttribute('aria-label', n ? t('notif.sin_leer', { n }) : t('notif.titulo'));
     });
   };
   const pintarLista = () => {
     const l = leidas();
     marcar.hidden = !pendientes();
     if (!estado.usuario) {
-      vaciar(lista, el('li', { class: 'notif-vacio' }, el('p', {}, 'Inicia sesión para recibir avisos de las fiestas que te interesan.'),
-        el('button', { class: 'boton boton-principal', type: 'button', onclick: () => { cerrarPanel(); pedirAcceso('Inicia sesión para recibir avisos.'); } }, 'Iniciar sesión')));
+      vaciar(lista, el('li', { class: 'notif-vacio' }, el('p', {}, t('notif.inicia')),
+        el('button', { class: 'boton boton-principal', type: 'button', onclick: () => { cerrarPanel(); pedirAcceso(t('notif.pedir_acceso')); } }, t('btn.iniciar_sesion'))));
       return;
     }
     if (!avisos.length) {
-      vaciar(lista, el('li', { class: 'notif-vacio' }, icono('campana', 'ico ico-grande'), el('p', {}, 'Sin avisos por ahora.'),
-        el('p', { class: 'nota' }, 'En el calendario toca «Avísame» en una fiesta y te lo recordaremos aquí.'),
-        el('a', { class: 'boton boton-borde', href: '#/calendario', onclick: cerrarPanel }, 'Ver calendario')));
+      vaciar(lista, el('li', { class: 'notif-vacio' }, icono('campana', 'ico ico-grande'), el('p', {}, t('notif.vacio')),
+        el('p', { class: 'nota' }, t('notif.vacio_nota')),
+        el('a', { class: 'boton boton-borde', href: '#/calendario', onclick: cerrarPanel }, t('notif.ver_calendario'))));
       return;
     }
     vaciar(lista, avisos.map(a => el('li', {},
@@ -119,9 +121,17 @@ export function montarCampanita() {
     if (avisos.some(a => a.servidor && !a.leida)) {
       try { await api.marcarAvisosLeidos(); avisos.filter(a => a.servidor).forEach(a => { a.leida = true; }); } catch (e) { avisar(e.message); }
     }
-    pintarInsignia(); pintarLista(); avisar('Todo marcado como leído');
+    pintarInsignia(); pintarLista(); avisar(t('notif.marcado'));
   });
   window.addEventListener('hashchange', cerrarPanel);
   document.addEventListener('ly:avisos', refrescar);
+  // Al cambiar de idioma se vuelven a escribir los textos fijos del panel y se recalculan los avisos.
+  document.addEventListener('ly:idioma', () => {
+    marcar.textContent = t('notif.marcar_todo');
+    cerrar.setAttribute('aria-label', t('notif.cerrar'));
+    panel.setAttribute('aria-label', t('notif.titulo'));
+    titulo.textContent = t('notif.titulo');
+    refrescar();
+  });
   return refrescar;
 }

@@ -5,7 +5,9 @@ import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, cargarSesion, cuentasActivas, estado, pedirAcceso } from './estado.js';
 import * as acceso from './acceso.js';
 import { leerRuta, mensajeEstadoAcceso, partesFecha, tiempoRelativo } from './util.js';
-import { MENSAJE_PREPARANDO, prepararParaSubir } from './imagen.js';
+import { prepararParaSubir } from './imagen.js';
+import { elegirIdioma, iniciarSelectorIdioma } from './idioma-ui.js';
+import { iniciarIdioma, t } from './i18n.js';
 import { abrir as abrirWillaq, iniciarWillaq } from './willaq.js';
 import * as inicio from './vistas/inicio.js';
 import * as explorar from './vistas/explorar.js';
@@ -40,7 +42,7 @@ async function navegar() {
   if (puertaActiva()) {
     if (ruta.vista === 'legal' && document.body.classList.contains('puerta-legal')) {
       await legal.render(vista, ruta, ctx);
-      vista.prepend(el('button', { class: 'boton boton-principal', type: 'button', onclick: () => { volverDeLegal(); abrirPuerta(); } }, 'Volver a entrar'));
+      vista.prepend(el('button', { class: 'boton boton-principal', type: 'button', onclick: () => { volverDeLegal(); abrirPuerta(); } }, t('app.volver_entrar')));
       return;
     }
     document.body.classList.remove('puerta-legal');
@@ -49,10 +51,10 @@ async function navegar() {
   }
   if (ruta.vista === 'willaq-uma') {
     vaciar(vista, el('section', {}, el('h1', { class: 'titulo-vista' }, 'Willaq Uma'),
-      el('p', { class: 'bajada' }, 'Tu sabio guía. Su nombre recuerda al Willaq Umu, el consejero sabio del mundo inca. No organiza tu viaje por ti: te recomienda según lo que te gusta, con los lugares, fiestas y experiencias publicados en LlegueYa, y te avisa cuando algo no está publicado.'),
-      el('p', { class: 'nota' }, 'Lo encuentras siempre como burbuja flotante: tócala para conversar y arrástrala a donde te acomode.'),
-      el('img', { src: 'img/asistente-inca.png', alt: 'Ilustración de Willaq Uma', width: 180, height: 180 }),
-      el('p', {}, el('button', { class: 'boton boton-secundario', type: 'button', onclick: abrirWillaq }, icono('chat'), 'Conversar con Willaq Uma'))));
+      el('p', { class: 'bajada' }, t('willaq.vista_bajada')),
+      el('p', { class: 'nota' }, t('willaq.vista_nota')),
+      el('img', { src: 'img/asistente-inca.png', alt: t('willaq.vista_alt'), width: 180, height: 180 }),
+      el('p', {}, el('button', { class: 'boton boton-secundario', type: 'button', onclick: abrirWillaq }, icono('chat'), t('willaq.conversar')))));
     abrirWillaq();
     return;
   }
@@ -61,7 +63,7 @@ async function navegar() {
     if (ruta.vista === 'admin') await revalidarSesion();
     await VISTAS[ruta.vista].render(vista, ruta, ctx);
   } catch (e) {
-    vaciar(vista, error('No pudimos mostrar esta sección. Recarga la página.'));
+    vaciar(vista, error(t('app.error_seccion')));
     console.error(e);
   }
 }
@@ -88,8 +90,8 @@ function prepararCrear() {
   let url = null;
 
   const abrir = (detalle = {}) => {
-    if (!estado.usuario) { pedirAcceso('Inicia sesión para compartir tu experiencia.'); return; }
-    vaciar(selector, el('option', { value: '' }, 'Sin lugar'), [...ctx.lugares.values()].map(l => el('option', { value: l.slug }, l.nombre)));
+    if (!estado.usuario) { pedirAcceso(t('app.pedir_compartir')); return; }
+    vaciar(selector, el('option', { value: '' }, t('crear.sin_lugar')), [...ctx.lugares.values()].map(l => el('option', { value: l.slug }, l.nombre)));
     selector.value = detalle.lugar || '';
     estadoForm.textContent = '';
     dialogo.showModal();
@@ -105,7 +107,7 @@ function prepararCrear() {
     if (url) { URL.revokeObjectURL(url); url = null; }
     fotoLista = null;
     if (!f) { quitarFoto(); estadoForm.textContent = ''; return; }
-    estadoForm.textContent = MENSAJE_PREPARANDO;
+    estadoForm.textContent = t('foto.preparando');
     try {
       const lista = await prepararParaSubir(f);
       if (mio !== turno) return;
@@ -120,17 +122,17 @@ function prepararCrear() {
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     const datos = new FormData(form);
-    if (archivo.files[0] && !fotoLista) { estadoForm.textContent = estadoForm.textContent || MENSAJE_PREPARANDO; return; }
+    if (archivo.files[0] && !fotoLista) { estadoForm.textContent = estadoForm.textContent || t('foto.preparando'); return; }
     if (fotoLista) datos.set('foto', fotoLista, fotoLista.name); else datos.delete('foto');
-    if (!String(datos.get('texto') || '').trim() && !fotoLista) { estadoForm.textContent = 'Escribe algo o agrega una foto.'; return; }
-    if (!(await confirmar({ titulo: 'Publicar', mensaje: 'Tu publicación se enviará para revisión y la verán los viajeros cuando se apruebe.', aceptar: 'Publicar' }))) return;
+    if (!String(datos.get('texto') || '').trim() && !fotoLista) { estadoForm.textContent = t('crear.escribe_algo'); return; }
+    if (!(await confirmar({ titulo: t('crear.conf_titulo'), mensaje: t('crear.conf_msg'), aceptar: t('btn.publicar') }))) return;
     const enviar = form.querySelector('button[type="submit"]');
-    enviar.disabled = true; estadoForm.textContent = 'Publicando…';
+    enviar.disabled = true; estadoForm.textContent = t('crear.publicando');
     try {
       const p = await api.publicar(datos);
       form.reset(); fotoLista = null; vistaPrevia.hidden = true; textoFoto.hidden = false;
       dialogo.close();
-      avisar(p.estado === 'en_revision' ? 'Publicado. Lo verás marcado «En revisión» hasta que se apruebe.' : 'Publicado');
+      avisar(p.estado === 'en_revision' ? t('crear.publicado_revision') : t('crear.publicado'));
       if (location.hash === '#/inicio' || !location.hash) navegar(); else location.hash = '#/inicio';
     } catch (e) {
       estadoForm.textContent = e.message;
@@ -151,8 +153,8 @@ async function abrirComentarios(publicacion, alActualizar) {
   let invitacion = $('comentario-invitacion');
   if (!estado.usuario && !invitacion) {
     invitacion = el('div', { id: 'comentario-invitacion', class: 'form-comentario' },
-      el('p', { class: 'nota' }, 'Inicia sesión para comentar o responder.'),
-      el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => { dialogo.close(); pedirAcceso('Inicia sesión para comentar.'); } }, 'Iniciar sesión'));
+      el('p', { class: 'nota' }, t('com.inicia')),
+      el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => { dialogo.close(); pedirAcceso(t('com.pedir')); } }, t('btn.iniciar_sesion')));
     form.after(invitacion);
   }
   if (invitacion) invitacion.hidden = Boolean(estado.usuario);
@@ -162,33 +164,33 @@ async function abrirComentarios(publicacion, alActualizar) {
 
 async function pintarComentarios() {
   const lista = $('comentarios-lista');
-  vaciar(lista, el('p', { class: 'cargando' }, 'Cargando…'));
+  vaciar(lista, el('p', { class: 'cargando' }, t('com.cargando')));
   try {
     const { items } = await api.comentarios(comentarioActual.publicacion.id);
     comentarioActual.alActualizar && comentarioActual.alActualizar(items.length);
-    if (!items.length) { vaciar(lista, vacio('Sin comentarios', 'Escribe el primero.')); return; }
+    if (!items.length) { vaciar(lista, vacio(t('com.sin'), t('com.sin_texto'))); return; }
     vaciar(lista, items.map(c => {
       let total = c.likes;
-      const meGusta = el('button', { type: 'button', 'aria-pressed': String(c.me_gusta) }, total ? `${total} me gusta` : 'Me gusta');
+      const meGusta = el('button', { type: 'button', 'aria-pressed': String(c.me_gusta) }, total ? t('com.me_gusta_n', { n: total }) : t('com.me_gusta'));
       meGusta.addEventListener('click', async () => {
-        if (!estado.usuario) { pedirAcceso('Inicia sesión para dar me gusta.'); return; }
+        if (!estado.usuario) { pedirAcceso(t('com.pedir_like')); return; }
         const activo = meGusta.getAttribute('aria-pressed') !== 'true';
         try {
           const r = await api.like('comentario', c.id, activo);
           total = r.likes; meGusta.setAttribute('aria-pressed', String(activo));
-          meGusta.textContent = total ? `${total} me gusta` : 'Me gusta';
+          meGusta.textContent = total ? t('com.me_gusta_n', { n: total }) : t('com.me_gusta');
         } catch (e) { avisar(e.message); }
       });
       const responder = c.profundidad < 3 ? el('button', { type: 'button', onclick: () => {
         comentarioActual.padre = c.id;
         const aviso = $('comentario-respondiendo');
-        aviso.textContent = `Respondiendo a ${c.autor.nombre}`; aviso.hidden = false;
+        aviso.textContent = t('com.respondiendo', { nombre: c.autor.nombre }); aviso.hidden = false;
         $('comentario-texto').focus();
-      } }, 'Responder') : null;
+      } }, t('com.responder')) : null;
       return el('div', { class: `comentario${c.profundidad ? ' respuesta' : ''}` }, avatar(c.autor),
         el('div', {}, el('p', {}, el('strong', {}, c.autor.nombre), ' ', c.texto),
           el('div', { class: 'comentario-meta' }, el('time', { datetime: c.creado_en }, tiempoRelativo(c.creado_en)),
-            c.estado === 'en_revision' ? el('span', {}, 'En revisión') : null, meGusta, responder)));
+            c.estado === 'en_revision' ? el('span', {}, t('com.en_revision')) : null, meGusta, responder)));
     }));
   } catch (e) { vaciar(lista, error(e.message, pintarComentarios)); }
 }
@@ -196,7 +198,7 @@ async function pintarComentarios() {
 function prepararComentarios() {
   $('form-comentario').addEventListener('submit', async ev => {
     ev.preventDefault();
-    if (!estado.usuario) { pedirAcceso('Inicia sesión para comentar.'); return; }
+    if (!estado.usuario) { pedirAcceso(t('com.pedir')); return; }
     const input = $('comentario-texto');
     try {
       await api.comentar(comentarioActual.publicacion.id, input.value, comentarioActual.padre);
@@ -214,7 +216,25 @@ function prepararDialogos() {
   });
 }
 
+// Cambiar de idioma: se repinta lo que ya está en pantalla sin recargar ni tocar la sesión.
+function alCambiarIdioma() {
+  pintarCuenta();
+  if (puertaActiva()) {
+    // La puerta no tiene vista: se vuelven a escribir los textos del acceso.
+    acceso.repintarAcceso();
+    return;
+  }
+  document.querySelector('#crear-lugar option[value=""]')?.replaceChildren(t('crear.sin_lugar'));
+  navegar();
+  if ($('dialogo-comentarios').open && comentarioActual) pintarComentarios();
+}
+
 export async function iniciar() {
+  // Idioma: el guardado o el del navegador. La primera vez se pide elegir uno antes de mostrar la puerta.
+  const idiomaInicial = iniciarIdioma();
+  iniciarSelectorIdioma();
+  if (!idiomaInicial.guardado) await elegirIdioma({ primera: true });
+  document.addEventListener('ly:idioma', alCambiarIdioma);
   const estadoUrl = new URLSearchParams(location.search).get('estado');
   if (estadoUrl) history.replaceState(null, '', '/' + location.hash);
   prepararDialogos();
@@ -228,7 +248,7 @@ export async function iniciar() {
   alCambiarSesion(u => { if (u) cerrarPuerta(); });
   await cargarSesion();
   if (debeMostrarse()) {
-    const avisos = ['error', 'configuracion', 'suspendida'].includes(estadoUrl) ? mensajeEstadoAcceso(estadoUrl, true) : null;
+    const avisos = ['error', 'configuracion', 'suspendida'].includes(estadoUrl) ? () => mensajeEstadoAcceso(estadoUrl, true) : null;
     await abrirPuerta(avisos, 'bienvenida');
     window.addEventListener('hashchange', navegar);
     return;
@@ -245,14 +265,14 @@ export async function iniciar() {
 
   let saludo = null;
   try { saludo = sessionStorage.getItem('ly_saludo'); sessionStorage.removeItem('ly_saludo'); } catch { /* */ }
-  if (saludo && estado.usuario) avisar(saludo === '¡Hola de nuevo!' ? `¡Hola, ${estado.usuario.nombre.split(' ')[0]}!` : saludo);
+  if (saludo && estado.usuario) avisar(saludo === 'hola_de_nuevo' ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : saludo);
   if (estadoUrl === 'bienvenido' && estado.usuario) {
-    avisar(`¡Hola, ${estado.usuario.nombre.split(' ')[0]}!`);
+    avisar(t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }));
     let volver = null;
     try { volver = sessionStorage.getItem('ly_volver'); sessionStorage.removeItem('ly_volver'); } catch { /* */ }
     if (volver && volver.startsWith('#/')) location.hash = volver;
   } else if (['error', 'configuracion', 'suspendida'].includes(estadoUrl)) {
-    pedirAcceso('', 'entrar', mensajeEstadoAcceso(estadoUrl, cuentasActivas()));
+    pedirAcceso('', 'entrar', () => mensajeEstadoAcceso(estadoUrl, cuentasActivas()));
   }
   window.addEventListener('hashchange', navegar);
   await navegar();

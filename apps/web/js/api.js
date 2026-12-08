@@ -1,6 +1,7 @@
 // Acceso a la API. Mismo origen: el navegador envía la cookie HttpOnly y el
 // encabezado Origin que el backend exige en cada escritura.
-import { MENSAJE_SERVIDOR_FALLO, MENSAJE_SERVIDOR_NO_DISPONIBLE, servidorNoDisponible } from './util.js';
+import { idioma, t } from './i18n.js';
+import { mensajeServidorFallo, mensajeServidorNoDisponible, servidorNoDisponible } from './util.js';
 
 export class ErrorApi extends Error {
   constructor(estado, mensaje, requiereSesion = false, noDisponible = false) {
@@ -20,22 +21,22 @@ async function pedir(ruta, { timeoutMs = 0, ...opciones } = {}) {
     respuesta = await fetch(ruta, { credentials: 'same-origin', ...opciones, ...(control ? { signal: control.signal } : {}) });
   } catch {
     // Sin red del dispositivo se pide revisar la conexión; si hay red, es el servidor (o el tiempo se agotó).
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ErrorApi(0, 'No pudimos conectar. Revisa tu conexión y vuelve a intentarlo.');
-    throw new ErrorApi(0, MENSAJE_SERVIDOR_NO_DISPONIBLE, false, true);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ErrorApi(0, t('red.sin_conexion'));
+    throw new ErrorApi(0, mensajeServidorNoDisponible(), false, true);
   } finally { if (reloj) clearTimeout(reloj); }
   if (respuesta.status === 204) return null;
   const tipoContenido = respuesta.headers.get('content-type') || '';
   let datos = null;
   try { datos = await respuesta.json(); } catch { /* respuesta sin cuerpo JSON */ }
   if (servidorNoDisponible({ estado: respuesta.status, tipoContenido, datos })) {
-    throw new ErrorApi(respuesta.status, MENSAJE_SERVIDOR_NO_DISPONIBLE, false, true);
+    throw new ErrorApi(respuesta.status, mensajeServidorNoDisponible(), false, true);
   }
   if (!respuesta.ok) {
     // Sesión perdida o rol retirado: avisamos a la guardia (js/guardia.js) sin tocar el flujo de quien llamó.
     if (respuesta.status === 401 && !ruta.startsWith('/api/v1/auth/')) document.dispatchEvent(new CustomEvent('ly:sesion-vencida'));
     if (respuesta.status === 403 && ruta.includes('/admin')) document.dispatchEvent(new CustomEvent('ly:sin-permiso'));
     throw new ErrorApi(respuesta.status, (datos && datos.detail && typeof datos.detail === 'string')
-      ? datos.detail : MENSAJE_SERVIDOR_FALLO, Boolean(datos && datos.requiere_sesion) || respuesta.status === 401);
+      ? datos.detail : mensajeServidorFallo(), Boolean(datos && datos.requiere_sesion) || respuesta.status === 401);
   }
   return datos;
 }
@@ -79,8 +80,9 @@ export const api = {
   miComunidad: () => pedir('/api/v1/comunidad/yo'),
   eventos: () => pedir('/api/v1/eventos'),
   suscribir: (id, activa) => pedir(`/api/v1/eventos/${encodeURIComponent(id)}/suscripcion`, json('PUT', { activa })),
-  preguntar: texto => pedir('/api/v1/asistente/mensajes', json('POST', { texto })),
-  presentacionWillaq: () => pedir('/api/v1/asistente/presentacion'),
+  // `idioma` (es, en, zh, pt, qu): el asistente responde en el idioma de la interfaz.
+  preguntar: texto => pedir('/api/v1/asistente/mensajes', json('POST', { texto, idioma: idioma() })),
+  presentacionWillaq: () => pedir(`/api/v1/asistente/presentacion?idioma=${encodeURIComponent(idioma())}`),
   aceptarViaje: plan => pedir('/api/v1/recomendaciones/viajes', json('POST', { plan })),
   misViajes: () => pedir('/api/v1/recomendaciones/viajes'),
   eliminarViaje: id => pedir(`/api/v1/recomendaciones/viajes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -92,6 +94,8 @@ export const api = {
   directorio: rubro => pedir('/api/v1/publicidad/directorio' + (rubro ? `?rubro=${encodeURIComponent(rubro)}` : '')),
   misSolicitudes: () => pedir('/api/v1/publicidad/mis-solicitudes'),
   cambioPlan: (id, plan_id) => pedir(`/api/v1/publicidad/mis-solicitudes/${encodeURIComponent(id)}/cambio-plan`, json('POST', { plan_id })),
+  pagarSolicitud: id => pedir(`/api/v1/publicidad/mis-solicitudes/${encodeURIComponent(id)}/pago`, json('POST', {})),
+  estadoPago: id => pedir(`/api/v1/publicidad/pagos/${encodeURIComponent(id)}`),
   notificaciones: () => pedir('/api/v1/notificaciones'),
   marcarAvisoLeido: id => pedir(`/api/v1/notificaciones/${encodeURIComponent(id)}/leida`, { method: 'PUT' }),
   marcarAvisosLeidos: () => pedir('/api/v1/notificaciones/leidas', { method: 'PUT' }),

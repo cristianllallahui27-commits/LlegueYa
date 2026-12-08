@@ -14,7 +14,8 @@ from typing import Optional
 
 import httpx
 
-from .dominio import INSTRUCCIONES_SISTEMA
+from .dominio import instrucciones_sistema
+from .textos import IDIOMA_POR_DEFECTO
 
 registro = logging.getLogger('llegueya.asistente')
 
@@ -31,14 +32,14 @@ class RedactorGemini:
         self._timeout = timeout
         self._http = http or httpx.Client(timeout=timeout)
 
-    def redactar(self, pregunta: str, hechos: dict) -> Optional[str]:
+    def redactar(self, pregunta: str, hechos: dict, idioma: str = IDIOMA_POR_DEFECTO) -> Optional[str]:
         # La pregunta es un dato delimitado; se quitan los signos < > para que no pueda cerrar el bloque.
         dato = re.sub(r'[<>]', ' ', pregunta or '')
         # Los hechos incluyen textos escritos por dueños de negocios: se escapan < y > para que no rompan los delimitadores.
         datos = json.dumps(hechos, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
         contenido = f'<pregunta>\n{dato}\n</pregunta>\n<hechos>\n{datos}\n</hechos>'
         cuerpo = {
-            'system_instruction': {'parts': [{'text': INSTRUCCIONES_SISTEMA}]},
+            'system_instruction': {'parts': [{'text': instrucciones_sistema(idioma)}]},
             'contents': [{'role': 'user', 'parts': [{'text': contenido}]}],
             # Gemini 3.x ignora temperature; maxOutputTokens incluye el razonamiento, por eso se deja margen.
             'generationConfig': {'maxOutputTokens': 2048, 'thinkingConfig': {'thinkingLevel': 'low'}},

@@ -1,11 +1,12 @@
 // Información legal: privacidad, cookies y términos. Describe lo que LlegueYa hace hoy; si cambia, se actualiza aquí.
 import { el, vaciar } from '../dom.js';
+import { idioma, t } from '../i18n.js';
 
 // Correo de contacto para derechos sobre datos personales. Cámbialo por el del responsable del proyecto.
 export const CONTACTO_LEGAL = 'cristian.llallahui.27@unsch.edu.pe';
 const ACTUALIZADO = '20 de noviembre de 2026';
 
-const lista = items => el('ul', {}, items.map(t => el('li', {}, t)));
+const lista = items => el('ul', {}, items.map(texto => el('li', {}, texto)));
 
 function privacidad() {
   return [
@@ -60,10 +61,11 @@ function terminos() {
 
 export async function render(vista) {
   vaciar(vista, el('article', { class: 'legal' },
-    el('h1', { class: 'titulo-vista' }, 'Privacidad, cookies y términos'),
-    el('p', { class: 'nota' }, `Última actualización: ${ACTUALIZADO}. Texto informativo del proyecto; no sustituye asesoría legal.`),
-    el('nav', { class: 'legal-indice', 'aria-label': 'Secciones' },
-      el('a', { href: '#privacidad', onclick: ir }, 'Privacidad'), el('a', { href: '#cookies', onclick: ir }, 'Cookies'), el('a', { href: '#terminos', onclick: ir }, 'Términos')),
+    el('h1', { class: 'titulo-vista' }, t('legal.titulo')),
+    el('p', { class: 'nota' }, t('legal.actualizado', { fecha: ACTUALIZADO })),
+    idioma() === 'es' ? null : el('p', { class: 'nota', lang: 'es' }, t('legal.solo_es')),
+    el('nav', { class: 'legal-indice', 'aria-label': t('legal.secciones') },
+      el('a', { href: '#privacidad', onclick: ir }, t('legal.privacidad')), el('a', { href: '#cookies', onclick: ir }, t('legal.cookies')), el('a', { href: '#terminos', onclick: ir }, t('legal.terminos'))),
     privacidad(), cookies(), terminos()));
 }
 

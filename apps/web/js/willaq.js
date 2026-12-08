@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, estado, pedirAcceso } from './estado.js';
 import { colocarPanel, hrefSeguro, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
+import { t } from './i18n.js';
 
 const CLAVE_POSICION = 'ly_willaq_posicion';
 const CLAVE_REGISTRO = 'ly_willaq_registro';
@@ -31,38 +32,38 @@ function citas(experiencias) {
   if (!experiencias || !experiencias.length) return null;
   return el('div', { class: 'citas' }, experiencias.map(e => el('figure', { class: 'cita' },
     el('blockquote', {}, `«${e.texto}»`),
-    el('figcaption', {}, `— ${e.autor}, viajero de la comunidad`, e.lugar_slug ? [' · ', el('a', { href: `#/lugar/${e.lugar_slug}` }, 'ver lugar')] : null))));
+    el('figcaption', {}, t('willaq.viajero_comunidad', { autor: e.autor }), e.lugar_slug ? [' · ', el('a', { href: `#/lugar/${e.lugar_slug}` }, t('willaq.ver_lugar'))] : null))));
 }
 
 function tarjetaPlan(plan) {
   if (!plan) return null;
-  const aceptar = el('button', { class: 'boton boton-principal', type: 'button' }, 'Aceptar este plan');
+  const aceptar = el('button', { class: 'boton boton-principal', type: 'button' }, t('willaq.aceptar_plan'));
   aceptar.addEventListener('click', async () => {
-    if (!estado.usuario) { pedirAcceso('Inicia sesión para guardar el plan que te armó Willaq Uma.'); return; }
+    if (!estado.usuario) { pedirAcceso(t('willaq.pedir_guardar_plan')); return; }
     aceptar.disabled = true;
     try {
       await api.aceptarViaje(plan);
-      aceptar.textContent = 'Plan aceptado';
-      avisar('Tu viaje quedó guardado en Mi espacio');
-      mensaje('bot', el('p', {}, '¡Listo! Guardé tu plan en Mi espacio. Cuando quieras lo cambiamos.'),
-        el('div', { class: 'enlaces' }, el('a', { href: '#/mi-espacio?pestana=viaje' }, 'Ver mi viaje')));
+      aceptar.textContent = t('willaq.plan_aceptado');
+      avisar(t('willaq.viaje_guardado'));
+      mensaje('bot', el('p', {}, t('willaq.listo_plan')),
+        el('div', { class: 'enlaces' }, el('a', { href: '#/mi-espacio?pestana=viaje' }, t('willaq.ver_viaje'))));
     } catch (e) { aceptar.disabled = false; avisar(e.message); }
   });
   return el('div', { class: 'plan-viaje' },
     el('h4', {}, plan.titulo),
     el('ol', {}, plan.dias.map(d => el('li', {},
-      el('strong', {}, `Día ${d.numero} · ${d.titulo}`),
+      el('strong', {}, `${t('dia.n', { n: d.numero })} · ${d.titulo}`),
       d.lugares.length
         ? el('ul', {}, d.lugares.map(l => el('li', {}, el('a', { href: `#/lugar/${l.slug}` }, l.nombre))))
-        : el('p', {}, d.nota || 'Día libre')))),
+        : el('p', {}, d.nota || t('willaq.dia_libre'))))),
     el('div', { class: 'plan-acciones' }, aceptar,
-      el('button', { class: 'boton boton-borde', type: 'button', onclick: () => preguntar('Arma otro plan con más naturaleza') }, 'Pedir otro')));
+      el('button', { class: 'boton boton-borde', type: 'button', onclick: () => preguntar(t('willaq.otro_plan_pregunta')) }, t('willaq.pedir_otro'))));
 }
 
 // Las fuentes vienen de datos: solo se enlazan si el esquema es seguro; si no, se muestra el nombre sin enlace.
 function fuentes(lista) {
   if (!lista || !lista.length) return null;
-  return el('p', { class: 'fuente' }, 'Fuente: ', lista.map(f => {
+  return el('p', { class: 'fuente' }, `${t('evento.fuente')} `, lista.map(f => {
     const href = hrefSeguro(f.url);
     if (!href) return el('span', {}, f.nombre);
     return el('a', { href, ...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, f.nombre);
@@ -75,11 +76,11 @@ function respuesta(r) {
     tarjetaPlan(r.plan),
     citas(r.experiencias),
     r.lugares.length ? el('div', { class: 'enlaces' }, r.lugares.map(l => el('a', { href: `#/lugar/${l.slug}` }, l.nombre))) : null,
-    r.eventos.length ? el('div', { class: 'enlaces' }, el('a', { href: '#/calendario' }, 'Ver calendario')) : null,
-    r.requiere_sesion ? el('p', {}, el('button', { class: 'boton boton-texto', type: 'button', onclick: () => pedirAcceso('Inicia sesión para que Willaq Uma te dé la ficha completa.') }, 'Iniciar sesión')) : null,
-    r.dato_general ? el('p', { class: 'dato-general' }, 'Dato general: todavía no está publicado en LlegueYa.') : null,
+    r.eventos.length ? el('div', { class: 'enlaces' }, el('a', { href: '#/calendario' }, t('notif.ver_calendario'))) : null,
+    r.requiere_sesion ? el('p', {}, el('button', { class: 'boton boton-texto', type: 'button', onclick: () => pedirAcceso(t('willaq.pedir_ficha')) }, t('btn.iniciar_sesion'))) : null,
+    r.dato_general ? el('p', { class: 'dato-general' }, t('willaq.dato_general')) : null,
     fuentes(r.fuentes),
-    r.redactado_con_ia ? el('p', { class: 'marca-ia' }, 'Redactado con IA') : null);
+    r.redactado_con_ia ? el('p', { class: 'marca-ia' }, t('willaq.ia')) : null);
   sugerencias(r.sugerencias);
 }
 
@@ -103,28 +104,29 @@ async function saludar() {
   if (tipo === 'presentacion') return presentarse();
   if (tipo === 'regreso') {
     const nombre = estado.usuario ? `, ${estado.usuario.nombre.split(' ')[0]}` : '';
-    mensaje('bot saludo', el('p', {}, `${saludoPorHora(ahora)}${nombre}. Qué gusto verte de nuevo.`),
-      el('p', {}, '¿Seguimos con tu viaje o te recomiendo algo nuevo?'));
+    mensaje('bot saludo', el('p', {}, t('willaq.regreso', { saludo: saludoPorHora(ahora), nombre })),
+      el('p', {}, t('willaq.seguimos')));
   }
-  sugerencias(['Arma mi viaje de 2 días', 'Recomiéndame según lo que me gusta', '¿Qué fiestas se vienen?']);
+  sugerencias([t('willaq.sug1'), t('willaq.sug2'), t('willaq.sug4')]);
 }
 
 async function presentarse() {
-  let p;
+  // El servidor devuelve la presentación en el idioma pedido; sin respuesta, un texto breve de la interfaz.
+  let p = null;
   try { p = await api.presentacionWillaq(); } catch { p = null; }
-  const parrafos = p ? p.parrafos : ['¡Bienvenido! Soy Willaq Uma, el sabio guía de LlegueYa.'];
-  const saludo = `${saludoPorHora(new Date())}${estado.usuario ? `, ${estado.usuario.nombre.split(' ')[0]}` : ''}. Bienvenido.`;
+  const parrafos = p ? p.parrafos : [t('willaq.pres.p0')];
+  const saludo = t('willaq.pres.saludo', { saludo: saludoPorHora(new Date()), nombre: estado.usuario ? `, ${estado.usuario.nombre.split(' ')[0]}` : '' });
   lista().append(el('article', { class: 'presentacion' },
-    el('img', { src: 'img/asistente-inca.png', alt: 'Retrato de Willaq Uma', width: 96, height: 96 }),
+    el('img', { src: 'img/asistente-inca.png', alt: t('willaq.retrato'), width: 96, height: 96 }),
     el('p', { class: 'presentacion-saludo' }, saludo),
-    el('h3', {}, 'Soy Willaq Uma'),
-    el('p', { class: 'presentacion-rol' }, 'Sabio guía de LlegueYa'),
-    parrafos.slice(1).map(t => el('p', {}, t)),
-    el('ul', { class: 'presentacion-bases', 'aria-label': 'En qué se basa' },
-      el('li', {}, icono('pin', 'ico ico-mini'), 'Lugares del catálogo'),
-      el('li', {}, icono('calendario', 'ico ico-mini'), 'Fiestas del calendario'),
-      el('li', {}, icono('comentario', 'ico ico-mini'), 'Experiencias de viajeros'))));
-  sugerencias(p ? p.sugerencias : ['Recomiéndame según lo que me gusta']);
+    el('h3', {}, t('willaq.soy')),
+    el('p', { class: 'presentacion-rol' }, t('willaq.rol')),
+    parrafos.slice(1).map(texto => el('p', {}, texto)),
+    el('ul', { class: 'presentacion-bases', 'aria-label': t('willaq.se_basa') },
+      el('li', {}, icono('pin', 'ico ico-mini'), t('willaq.base1')),
+      el('li', {}, icono('calendario', 'ico ico-mini'), t('willaq.base2')),
+      el('li', {}, icono('comentario', 'ico ico-mini'), t('willaq.base3')))));
+  sugerencias(p ? p.sugerencias : [t('willaq.sug2')]);
 }
 
 // Conversar con Willaq Uma requiere cuenta, igual que comentar o publicar.
@@ -134,13 +136,13 @@ function actualizarAcceso() {
   const conCuenta = Boolean(estado.usuario);
   input.disabled = !conCuenta;
   form.querySelector('button[type="submit"]').disabled = !conCuenta;
-  input.placeholder = conCuenta ? 'Cuéntame qué te gusta o qué buscas' : 'Inicia sesión para conversar';
+  input.placeholder = conCuenta ? t('willaq.placeholder') : t('willaq.placeholder_sin');
   let aviso = panel().querySelector('[data-willaq-acceso]');
   if (conCuenta) { if (aviso) aviso.remove(); return; }
   if (!aviso) {
     aviso = el('div', { class: 'willaq-acceso', 'data-willaq-acceso': '' },
-      el('p', {}, 'Para conversar conmigo y armar tu viaje, entra con tu cuenta. Así guardo tus planes y recomendaciones.'),
-      el('button', { class: 'boton boton-principal', type: 'button', onclick: () => pedirAcceso('Inicia sesión para conversar con Willaq Uma.') }, 'Iniciar sesión'));
+      el('p', {}, t('willaq.acceso_texto')),
+      el('button', { class: 'boton boton-principal', type: 'button', onclick: () => pedirAcceso(t('willaq.pedir_conversar')) }, t('btn.iniciar_sesion')));
     form.before(aviso);
   }
 }
@@ -149,10 +151,10 @@ export async function preguntar(texto) {
   abrir();
   texto = String(texto || '').trim().slice(0, 500);
   if (!texto) return;
-  if (!estado.usuario) { pedirAcceso('Inicia sesión para conversar con Willaq Uma.'); return; }
+  if (!estado.usuario) { pedirAcceso(t('willaq.pedir_conversar')); return; }
   mensaje('yo', el('p', {}, texto));
   anotarConversacion();
-  const pensando = mensaje('bot pensando', el('p', {}, 'Willaq Uma está pensando…'));
+  const pensando = mensaje('bot pensando', el('p', {}, t('willaq.pensando')));
   try {
     const r = await api.preguntar(texto);
     pensando.remove();
@@ -281,5 +283,13 @@ export function iniciarWillaq() {
   });
   document.addEventListener('willaq:preguntar', ev => preguntar(ev.detail));
   alCambiarSesion(() => { if (!panel().hidden) actualizarAcceso(); });
+  // Al cambiar de idioma se renueva lo fijo del panel, se borran los mensajes (replaceChildren) y se vuelve a pedir la presentación en el idioma nuevo.
+  document.addEventListener('ly:idioma', () => {
+    actualizarAcceso();
+    lista().replaceChildren();
+    vaciar(panel().querySelector('[data-willaq-sugerencias]'));
+    presentado = false;
+    if (!panel().hidden) { presentado = true; presentarse(); }
+  });
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !panel().hidden) cerrar(); });
 }

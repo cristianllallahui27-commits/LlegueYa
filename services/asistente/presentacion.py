@@ -1,16 +1,23 @@
 from dataclasses import asdict
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
 from services.compartido.seguridad import ip_cliente
 from .aplicacion import WillaqUma
+from .textos import normalizar_idioma
 
 
 class Mensaje(BaseModel):
     texto: str = Field(min_length=1, max_length=500)
+    idioma: str = Field(default='es', max_length=16, description='Idioma de la respuesta: es (por defecto), en, zh, pt o qu. Otro valor se trata como es.')
+
+    @field_validator('idioma', mode='before')
+    @classmethod
+    def _idioma_valido(cls, valor):
+        return normalizar_idioma(valor)
 
 
 def crear_router(asistente: WillaqUma, verificar: VerificadorSesion, limite=None) -> APIRouter:
@@ -18,8 +25,8 @@ def crear_router(asistente: WillaqUma, verificar: VerificadorSesion, limite=None
     limite = limite or LimiteSimple()
 
     @router.get('/presentacion')
-    def presentacion():
-        return {'asistente': 'Willaq Uma', **asdict(asistente.presentacion())}
+    def presentacion(idioma: str = 'es'):
+        return {'asistente': 'Willaq Uma', **asdict(asistente.presentacion(normalizar_idioma(idioma)))}
 
     @router.post('/mensajes')
     async def mensaje(request: Request, entrada: Mensaje):
@@ -31,7 +38,8 @@ def crear_router(asistente: WillaqUma, verificar: VerificadorSesion, limite=None
             # Conversar con Willaq Uma es una función de la cuenta, como comentar o publicar.
             return JSONResponse({'detail': 'Inicia sesión para conversar con Willaq Uma.', 'requiere_sesion': True}, status_code=401)
         # Puede llamar a Gemini (red, hasta 8 s): fuera del bucle de eventos para no congelar el servidor.
-        r = await run_in_threadpool(asistente.responder, entrada.texto, autenticado=True, nombre=u.nombre, usuario_id=u.id)
+        r = await run_in_threadpool(asistente.responder, entrada.texto, autenticado=True, nombre=u.nombre,
+                                  usuario_id=u.id, idioma=entrada.idioma)
         return {'asistente': 'Willaq Uma', **asdict(r)}
 
     return router

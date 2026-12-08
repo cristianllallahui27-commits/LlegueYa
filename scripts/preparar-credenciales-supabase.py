@@ -36,6 +36,7 @@ MIGRACIONES_PENDIENTES = (
     '20261203000100_eventos_persistencia.sql',
     '20261203000200_publicidad_notificaciones.sql',
     '20261206000100_avatar_url_propio.sql',
+    '20261207000100_orden_pago.sql',
 )
 VERIFICADOR = re.compile(r'^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$')
 

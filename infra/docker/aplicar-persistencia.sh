@@ -9,7 +9,7 @@ set -eu
 : "${DB_EVENTOS_PASSWORD:?Falta DB_EVENTOS_PASSWORD en .env.docker (y recrear la base con: docker compose up -d db)}"
 : "${DB_PUBLICIDAD_PASSWORD:?Falta DB_PUBLICIDAD_PASSWORD en .env.docker}"
 : "${DB_NOTIFICACIONES_PASSWORD:?Falta DB_NOTIFICACIONES_PASSWORD en .env.docker}"
-for f in 20261203000100_eventos_persistencia.sql 20261203000200_publicidad_notificaciones.sql; do
+for f in 20261203000100_eventos_persistencia.sql 20261203000200_publicidad_notificaciones.sql 20261207000100_orden_pago.sql; do
   echo ">> aplicando $f"
   psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "/migraciones/$f"
 done

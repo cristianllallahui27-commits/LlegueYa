@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { el, vaciar } from './dom.js';
 import { estado, pedirAcceso, reintentarSesion } from './estado.js';
+import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 let fondoListo = false, cargandoFondo = false;
@@ -59,7 +60,7 @@ export async function abrirPuerta(aviso = null, pestana = 'bienvenida') {
   $('puerta').hidden = false;
   const cargando = $('puerta-cargando');
   if (cargando) cargando.remove();
-  pedirAcceso('Lugares, fiestas y experiencias reales de viajeros en Ayacucho, en un solo lugar.', pestana, aviso);
+  pedirAcceso(t('puerta.motivo_largo'), pestana, aviso);
   pintarFondo();
   programarReintentos();
 }
@@ -76,6 +77,10 @@ export function prepararPuerta() {
   const reintentar = $('acceso-servidor-reintentar');
   if (reintentar) reintentar.addEventListener('click', async () => { if (await reintentarSesion()) pintarFondo(); });
   dialogo.addEventListener('cancel', ev => { if (puertaActiva()) ev.preventDefault(); });
+  // Chrome sí lanza «cancel», pero la 2.ª vez seguida no es cancelable y el diálogo se cierra: la puerta se reabre sola.
+  dialogo.addEventListener('close', () => {
+    if (puertaActiva() && !estado.usuario && !document.body.classList.contains('puerta-legal') && !dialogo.open) dialogo.showModal();
+  });
   // Privacidad y términos sí se pueden leer sin cuenta.
   dialogo.addEventListener('click', ev => {
     const a = ev.target.closest('a[href="#/legal"]');

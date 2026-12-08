@@ -29,9 +29,9 @@ from services.notificaciones.aplicacion import Notificaciones
 from services.notificaciones.composicion import crear_repositorio_notificaciones
 from services.notificaciones.presentacion import crear_router as router_notificaciones
 from services.publicidad.aplicacion import Publicidad
-from services.publicidad.composicion import crear_repositorio_publicidad
+from services.publicidad.composicion import crear_pasarela_pagos, crear_repositorio_publicidad
 from services.publicidad.infraestructura import AlmacenNegocios
-from services.publicidad.presentacion import crear_router as router_publicidad
+from services.publicidad.presentacion import crear_router as router_publicidad, crear_router_pagos as router_pagos
 from services.recomendaciones.aplicacion import Viajes
 from services.recomendaciones.infraestructura import RepositorioMemoria as ViajesMemoria
 from services.recomendaciones.presentacion import crear_router as router_recomendaciones
@@ -57,11 +57,13 @@ def crear_app(configuracion=None, reloj=None):
         return [Experiencia(v.publicacion.id, v.publicacion.autor.nombre, v.publicacion.texto, v.publicacion.lugar_slug)
                 for v in comunidad.muro(None, 0, 30) if v.publicacion.estado == 'publicado']
 
+    pasarela = crear_pasarela_pagos(origin=origin)   # izipay | simulador (por defecto); izipay sin datos completos falla aquí, al arrancar
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
     notificaciones = Notificaciones(crear_repositorio_notificaciones())   # PostgreSQL con DB_NOTIFICACIONES_DSN; si no, memoria
     # Publicidad: PostgreSQL con DB_PUBLICIDAD_DSN; si no, memoria. Avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
     publicidad = Publicidad(crear_repositorio_publicidad(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
                             notificador=notificaciones, ttl_planes=float(os.getenv('PUBLICIDAD_PLANES_TTL', '30')),
+                            pasarela=pasarela, origen=origin,
                             **({'reloj': reloj} if reloj else {}))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
                           negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
@@ -81,6 +83,7 @@ def crear_app(configuracion=None, reloj=None):
     app.include_router(router_eventos(calendario, verificar), tags=['Eventos'])
     app.include_router(router_asistente(asistente, verificar), tags=['Asistente'])
     app.include_router(router_publicidad(publicidad, verificar), tags=['Publicidad'])
+    app.include_router(router_pagos(publicidad, verificar), tags=['Pagos'])
     app.include_router(router_recomendaciones(viajes, verificar), tags=['Recomendaciones'])
     app.include_router(router_notificaciones(notificaciones, verificar), tags=['Notificaciones'])
     app.include_router(router_tareas(publicidad))

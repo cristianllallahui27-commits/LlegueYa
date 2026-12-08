@@ -4,16 +4,17 @@
 // solo conserva los píxeles. La lógica pura va arriba (se prueba con Jest); lo que usa el DOM, abajo.
 
 import { validarFoto, validarFotoEntrada } from './util.js';
+import { t } from './i18n.js';
 
 export const LADO_MAXIMO = 1920;
 export const CALIDAD_INICIAL = 0.85;
 export const CALIDAD_MINIMA = 0.4;
 export const BYTES_MAXIMOS = 5 * 1024 * 1024;
 
-export const MENSAJE_HEIC = 'Tu teléfono guardó la foto en un formato que el navegador no puede leer (HEIC). Cambia la cámara a "Más compatible" (JPG) o haz una captura de pantalla de la foto y súbela.';
-export const MENSAJE_ILEGIBLE = 'No pudimos leer esa imagen. Prueba con otra foto en JPG, PNG o WebP.';
-export const MENSAJE_PESADA = 'No pudimos reducir la foto por debajo de 5 MB. Prueba con otra foto.';
-export const MENSAJE_PREPARANDO = 'Preparando foto…';
+export const mensajePreparando = () => t('foto.preparando');
+const mensajeHeic = () => t('foto.heic');
+const mensajeIlegible = () => t('foto.ilegible');
+const mensajePesada = () => t('foto.pesada');
 
 export class ErrorFoto extends Error {}
 
@@ -99,9 +100,9 @@ const aBlob = (lienzo, calidad) => new Promise(ok => lienzo.toBlob(ok, 'image/jp
 export async function prepararFoto(archivo, { maxLado = LADO_MAXIMO, calidad = CALIDAD_INICIAL, maxBytes = BYTES_MAXIMOS } = {}) {
   let imagen;
   try { imagen = await decodificar(archivo, maxLado); }
-  catch { throw new ErrorFoto(esHeic(archivo) ? MENSAJE_HEIC : MENSAJE_ILEGIBLE); }
+  catch { throw new ErrorFoto(esHeic(archivo) ? mensajeHeic() : mensajeIlegible()); }
   try {
-    if (!imagen.ancho || !imagen.alto) throw new ErrorFoto(esHeic(archivo) ? MENSAJE_HEIC : MENSAJE_ILEGIBLE);
+    if (!imagen.ancho || !imagen.alto) throw new ErrorFoto(esHeic(archivo) ? mensajeHeic() : mensajeIlegible());
     let lado = maxLado;
     for (let intento = 0; intento < 4; intento++) {
       const { ancho, alto } = calcularDimensiones(imagen.ancho, imagen.alto, lado);
@@ -114,14 +115,14 @@ export async function prepararFoto(archivo, { maxLado = LADO_MAXIMO, calidad = C
       let q = calidad;
       while (q !== null) {
         const blob = await aBlob(lienzo, q);
-        if (!blob) throw new ErrorFoto(MENSAJE_ILEGIBLE);
+        if (!blob) throw new ErrorFoto(mensajeIlegible());
         const siguiente = siguienteCalidad(q, blob.size, maxBytes);
         if (siguiente === q) return new File([blob], nombreJpeg(archivo.name), { type: 'image/jpeg' });
         q = siguiente;
       }
       lado = Math.round(Math.min(lado, Math.max(imagen.ancho, imagen.alto)) * 0.75);   // aún pesa: se achica y se reintenta
     }
-    throw new ErrorFoto(MENSAJE_PESADA);
+    throw new ErrorFoto(mensajePesada());
   } finally { imagen.liberar(); }
 }
 

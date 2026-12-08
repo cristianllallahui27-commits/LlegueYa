@@ -1,8 +1,9 @@
 // Lógica pura de la preparación de fotos (apps/web/js/imagen.js). El canvas se prueba en el navegador.
 import { test } from '@jest/globals';
 import assert from 'node:assert/strict';
+import { t } from '../../../apps/web/js/i18n.js';
 import { validarFotoEntrada } from '../../../apps/web/js/util.js';
-import { BYTES_MAXIMOS, CALIDAD_MINIMA, MENSAJE_HEIC, calcularDimensiones, esHeic, nombreJpeg, siguienteCalidad,
+import { BYTES_MAXIMOS, CALIDAD_MINIMA, calcularDimensiones, esHeic, nombreJpeg, siguienteCalidad,
   prepararParaSubir, ErrorFoto, tipoPorFirma, tipoPorExtension, tipoAmbiguo, proporcionCoincide } from '../../../apps/web/js/imagen.js';
 
 test('Dimensiones: reduce al lado máximo conservando la proporción y nunca agranda', () => {
@@ -29,7 +30,7 @@ test('HEIC se reconoce por tipo o por extensión y hay nombre .jpg seguro', () =
   assert.equal(esHeic(null), false);
   assert.equal(nombreJpeg('Mi foto (1).png'), 'Mi-foto-1.jpg');
   assert.equal(nombreJpeg(''), 'foto.jpg');
-  assert.match(MENSAJE_HEIC, /Más compatible/);
+  assert.match(t('foto.heic'), /Más compatible/);
 });
 
 test('prepararParaSubir rechaza GIF y tipos ajenos sin tocar el DOM', async () => {

@@ -16,16 +16,25 @@ def test_calcular_local_y_produccion(tmp_path):
     disco = AlmacenDisco(tmp_path)
     local = calcular({}, disco, 'http://127.0.0.1:8000')
     assert local['persistencia'] == {**{s: 'memoria' for s in SERVICIOS}, 'fotos': 'disco'} and 'advertencias' not in local
-    env = {v: DSN_SECRETA for v in SERVICIOS.values()}
+    env = {**{v: DSN_SECRETA for v in SERVICIOS.values()}, 'PAGOS_PROVEEDOR': 'izipay', 'IZIPAY_MODO': 'PRODUCTION'}
     nube = AlmacenSupabase('https://x.supabase.co', 'sb_secret_x')
     completo = calcular(env, nube, 'https://llegueya.example')
     assert set(completo['persistencia'].values()) == {'configurado', 'supabase'} and 'advertencias' not in completo
+    assert completo['pagos'] == 'izipay' and local['pagos'] == 'simulador'
     parcial = calcular({'DB_CATALOGO_DSN': DSN_SECRETA}, disco, 'https://llegueya.example')
     assert parcial['persistencia']['catalogo'] == 'configurado' and parcial['persistencia']['eventos'] == 'memoria'
     texto = ' '.join(parcial['advertencias'])
     assert 'Eventos guarda en memoria' in texto and 'Catalogo' not in texto and 'fotos' in texto
     assert 'DB_' not in texto and 'SUPABASE' not in texto           # la respuesta pública no nombra variables
-    assert len(parcial['advertencias']) == 5            # eventos, comunidad, publicidad, notificaciones y fotos
+    assert len(parcial['advertencias']) == 6            # eventos, comunidad, publicidad, notificaciones, fotos y pagos
+    assert 'Pagos no disponibles por ahora.' in parcial['advertencias'] and parcial['pagos'] == 'simulador'
+    demo = calcular({'PAGOS_SIMULADOR_PERMITIDO': 'true'}, disco, 'https://llegueya.example')
+    assert 'Pagos en modo simulador: no se cobra dinero.' in demo['advertencias']
+    prueba = calcular({'PAGOS_PROVEEDOR': 'izipay'}, disco, 'https://llegueya.example')
+    assert 'Pagos en modo de prueba de Izipay: no se cobra dinero real.' in prueba['advertencias'] and any('IZIPAY_MODO=TEST' in x for x in prueba['_log'])
+    real = calcular({'PAGOS_PROVEEDOR': 'izipay', 'IZIPAY_MODO': 'PRODUCTION'}, disco, 'https://llegueya.example')
+    assert not any('Pagos' in x for x in real['advertencias']) and not any('IZIPAY' in x for x in real['_log'])
+    assert any('IZIPAY_CLAVE' in x for x in parcial['_log']) and 'IZIPAY' not in texto
     assert any('DB_EVENTOS_DSN' in x for x in parcial['_log'])       # los nombres van solo al log
     assert 'CLAVE-ULTRA-SECRETA' not in str(parcial)
 

@@ -1,6 +1,8 @@
 // Personaje elegido por la persona. Es solo una preferencia de este navegador (localStorage).
 // La FOTO de perfil se guarda en el servidor (PUT /api/v1/perfil/foto): aquí solo queda lo necesario para
 // reducirla antes de subirla y para pasar al servidor las fotos que versiones anteriores guardaron en el navegador.
+import { t } from './i18n.js';
+
 const clave = id => `ly:avatar:${id}`;
 const FOTO_SERVIDOR = /^\/api\/v1\/perfil\/[0-9a-f-]{36}\/foto\?v=[0-9a-f]{32}\.(jpg|png|webp)$/;
 
@@ -37,7 +39,7 @@ export function dataUrlABlob(dataUrl) {
 export function guardarAvatar(id, valor) {
   try {
     if (valor) localStorage.setItem(clave(id), JSON.stringify(valor)); else localStorage.removeItem(clave(id));
-  } catch { throw new Error('Tu navegador no permite guardar tu elección. Libera espacio o activa el almacenamiento.'); }
+  } catch { throw new Error(t('avatar.no_guardar')); }
   document.dispatchEvent(new CustomEvent('ly:avatar'));
 }
 
@@ -52,9 +54,9 @@ export function reducirFoto(archivo) {
       lienzo.width = lienzo.height = L;
       lienzo.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, L, L);
       URL.revokeObjectURL(url);
-      lienzo.toBlob(b => (b ? resolver(b) : rechazar(new Error('No pudimos preparar esa imagen.'))), 'image/jpeg', 0.85);
+      lienzo.toBlob(b => (b ? resolver(b) : rechazar(new Error(t('avatar.no_preparar')))), 'image/jpeg', 0.85);
     };
-    img.onerror = () => { URL.revokeObjectURL(url); rechazar(new Error('No pudimos leer esa imagen.')); };
+    img.onerror = () => { URL.revokeObjectURL(url); rechazar(new Error(t('avatar.no_leer'))); };
     img.src = url;
   });
 }

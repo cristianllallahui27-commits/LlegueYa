@@ -2169,12 +2169,34 @@
         ],
         "summary": "Presentación de Willaq Uma",
         "operationId": "presentacion_api_v1_asistente_presentacion_get",
+        "parameters": [
+          {
+            "name": "idioma",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "es",
+              "title": "Idioma"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -2553,6 +2575,98 @@
         ]
       }
     },
+    "/api/v1/publicidad/mis-solicitudes/{sid}/pago": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Preparar el pago en línea (Izipay) de mi plan: devuelve el formulario firmado",
+        "operationId": "iniciar_pago_api_v1_publicidad_mis_solicitudes__sid__pago_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/pagos/{orden_id}": {
+      "get": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Estado de mi orden de pago (creada, en proceso, pagada o rechazada)",
+        "operationId": "estado_pago_api_v1_publicidad_pagos__orden_id__get",
+        "parameters": [
+          {
+            "name": "orden_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Orden Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/publicidad/admin/solicitudes": {
       "get": {
         "tags": [
@@ -2898,6 +3012,70 @@
             "sesion": []
           }
         ]
+      }
+    },
+    "/api/v1/pagos/izipay/ipn": {
+      "post": {
+        "tags": [
+          "Pagos"
+        ],
+        "summary": "Notificación de pago de Izipay (servidor a servidor; vale solo con firma válida)",
+        "operationId": "ipn_api_v1_pagos_izipay_ipn_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
+    "/api/v1/pagos/retorno": {
+      "get": {
+        "tags": [
+          "Pagos"
+        ],
+        "summary": "Vuelta del navegador desde la pasarela: no activa nada, lleva a ver el resultado",
+        "description": "Público. La persona vuelve de la pasarela. NO activa nada (eso solo lo hace la IPN firmada): la lleva a ver el resultado.",
+        "operationId": "retorno_api_v1_pagos_retorno_get",
+        "parameters": [
+          {
+            "name": "vads_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Vads Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/api/v1/recomendaciones/viajes": {
@@ -4134,6 +4312,13 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Texto"
+          },
+          "idioma": {
+            "type": "string",
+            "maxLength": 16,
+            "title": "Idioma",
+            "description": "Idioma de la respuesta: es (por defecto), en, zh, pt o qu. Otro valor se trata como es.",
+            "default": "es"
           }
         },
         "type": "object",

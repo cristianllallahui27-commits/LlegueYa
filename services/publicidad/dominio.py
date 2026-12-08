@@ -1,7 +1,7 @@
 """Publicidad y verificación de negocios turísticos.
 
 Un negocio pide promocionarse; LlegueYa verifica sus requisitos, registra el
-pago (manual mientras no exista pasarela) y recién entonces se publica como
+pago (en línea con Izipay o manual) y recién entonces se publica como
 «Patrocinado». Pagar no garantiza aprobación (SDD).
 """
 from dataclasses import dataclass, field
@@ -224,6 +224,34 @@ class Solicitud:
     def limpiar_cambio(self):
         self.plan_siguiente_id, self.cambio_tipo, self.cambio_pago, self.cambio_referencia, self.aplica_desde = None, '', '', '', None
         self.cambio_id = ''
+
+
+class NotificacionInvalida(ValueError):
+    """Notificación de la pasarela (IPN o simulador) que no se puede aceptar: firma, orden, monto o modo no coinciden.
+    El mensaje es interno (registro); a quien llama solo se le dice «no válida»."""
+
+
+ESTADOS_ORDEN = ('creada', 'en_proceso', 'pagada', 'rechazada', 'revisar')   # «revisar»: cobrado pero no se pudo aplicar al plan
+
+
+@dataclass
+class OrdenPago:
+    """Intento de cobro en línea de un plan. La pasarela solo recibe su id (vads_order_id) y su trans_id de 6 dígitos."""
+    id: str
+    solicitud_id: str
+    usuario_id: str
+    tipo: str                    # inicial (pago al solicitar) | cambio (subida, renovación o bajada de plan)
+    cambio_id: Optional[str]
+    plan_id: str
+    monto: Decimal
+    moneda: str
+    proveedor: str               # izipay | simulador
+    trans_id: str                # 6 dígitos 000000-899999, único por día (UTC) y tienda
+    trans_fecha: datetime
+    creada_en: datetime
+    actualizada_en: datetime
+    estado: str = 'creada'
+    trans_uuid: Optional[str] = None
 
 
 # --- Suscripción: vigencia, avisos y vencimiento (funciones puras; el reloj siempre llega de fuera) ------------------

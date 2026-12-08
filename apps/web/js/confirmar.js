@@ -1,6 +1,7 @@
 // Avisos antes de actuar: ventana propia (no la del navegador) que explica qué va a pasar.
 // confirmar() devuelve true/false; pedirTexto() devuelve el texto escrito o null si se cancela.
 import { el, icono } from './dom.js';
+import { t } from './i18n.js';
 
 function ventana({ titulo, mensaje, aceptar, cancelar, peligro, campo }) {
   return new Promise(resolver => {
@@ -14,9 +15,9 @@ function ventana({ titulo, mensaje, aceptar, cancelar, peligro, campo }) {
     btnCancelar.addEventListener('click', () => cierre(campo ? null : false));
     btnAceptar.addEventListener('click', () => {
       if (campo) {
-        const t = entrada.value.trim();
-        if (!t) { nota.textContent = campo.vacio || 'Escribe algo para continuar.'; entrada.focus(); return; }
-        cierre(t); return;
+        const valor = entrada.value.trim();
+        if (!valor) { nota.textContent = campo.vacio || t('confirmar.escribe_algo'); entrada.focus(); return; }
+        cierre(valor); return;
       }
       cierre(true);
     });
@@ -34,8 +35,8 @@ function ventana({ titulo, mensaje, aceptar, cancelar, peligro, campo }) {
   });
 }
 
-export const confirmar = ({ titulo = '¿Continuar?', mensaje = '', aceptar = 'Aceptar', cancelar = 'Cancelar', peligro = false } = {}) =>
+export const confirmar = ({ titulo = t('confirmar.continuar'), mensaje = '', aceptar = t('btn.aceptar'), cancelar = t('btn.cancelar'), peligro = false } = {}) =>
   ventana({ titulo, mensaje, aceptar, cancelar, peligro });
 
-export const pedirTexto = ({ titulo, mensaje = '', aceptar = 'Continuar', cancelar = 'Cancelar', peligro = false, ayuda = '', vacio = '' } = {}) =>
+export const pedirTexto = ({ titulo, mensaje = '', aceptar = t('btn.continuar'), cancelar = t('btn.cancelar'), peligro = false, ayuda = '', vacio = '' } = {}) =>
   ventana({ titulo, mensaje, aceptar, cancelar, peligro, campo: { ayuda, vacio, max: 300 } });

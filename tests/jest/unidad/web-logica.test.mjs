@@ -191,10 +191,11 @@ test('hrefSeguro solo deja pasar http(s) y rutas internas', async () => {
 });
 
 // ---- Servidor no disponible vs. errores normales del backend ----
-import { MENSAJE_SERVIDOR_NO_DISPONIBLE, servidorNoDisponible, sesionConfirmada } from '../../../apps/web/js/util.js';
+import { t } from '../../../apps/web/js/i18n.js';
+import { servidorNoDisponible, sesionConfirmada } from '../../../apps/web/js/util.js';
 
 test('Clasifica cuándo el servidor no está disponible', () => {
-  assert.match(MENSAJE_SERVIDOR_NO_DISPONIBLE, /se está iniciando o no está disponible\. Espera un minuto/);
+  assert.match(t('servidor.no_disponible'), /se está iniciando o no está disponible. Espera un minuto/);
   assert.equal(servidorNoDisponible({ estado: 0 }), true);                                   // red o timeout
   for (const estado of [502, 503, 504]) assert.equal(servidorNoDisponible({ estado, tipoContenido: 'text/plain' }), true);
   assert.equal(servidorNoDisponible({ estado: 404, tipoContenido: 'text/plain' }), true);      // 404 de Render sin servidor

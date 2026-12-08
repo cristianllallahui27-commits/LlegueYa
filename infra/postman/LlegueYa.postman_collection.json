@@ -2098,7 +2098,13 @@
                 "asistente",
                 "presentacion"
               ],
-              "query": [],
+              "query": [
+                {
+                  "key": "idioma",
+                  "value": "",
+                  "disabled": true
+                }
+              ],
               "variable": []
             },
             "description": "Público."
@@ -2135,7 +2141,7 @@
             "description": "Requiere sesión (401 sin ella).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"texto\": \"texto\"\n}",
+              "raw": "{\n  \"texto\": \"texto\",\n  \"idioma\": \"es\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2415,6 +2421,68 @@
                 }
               }
             }
+          }
+        },
+        {
+          "name": "Preparar el pago en línea (Izipay) de mi plan: devuelve el formulario firmado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/mis-solicitudes/:sid/pago",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "mis-solicitudes",
+                ":sid",
+                "pago"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "sid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Estado de mi orden de pago (creada, en proceso, pagada o rechazada)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/pagos/:orden_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "pagos",
+                ":orden_id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "orden_id",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella)."
           }
         },
         {
@@ -2704,6 +2772,67 @@
                 }
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pagos",
+      "item": [
+        {
+          "name": "Notificación de pago de Izipay (servidor a servidor; vale solo con firma válida)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pagos/izipay/ipn",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "izipay",
+                "ipn"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Público."
+          }
+        },
+        {
+          "name": "Vuelta del navegador desde la pasarela: no activa nada, lleva a ver el resultado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pagos/retorno",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "retorno"
+              ],
+              "query": [
+                {
+                  "key": "vads_order_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ],
+              "variable": []
+            },
+            "description": "Público. La persona vuelve de la pasarela. NO activa nada (eso solo lo hace la IPN firmada): la lleva a ver el resultado."
           }
         }
       ]

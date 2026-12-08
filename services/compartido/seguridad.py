@@ -22,7 +22,7 @@ CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; "
     f"img-src 'self' data: blob: {IMAGENES_EXTERNAS}; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; "
-    "form-action 'self' https://*.supabase.co https://accounts.google.com"
+    "form-action 'self' https://*.supabase.co https://accounts.google.com https://secure.micuentaweb.pe"
 )
 
 
@@ -38,6 +38,9 @@ def borde_valido(request: Request) -> bool:
 
 
 RUTA_TAREAS = '/api/v1/tareas/vencimientos'
+
+
+RUTA_IPN = '/api/v1/pagos/izipay/ipn'   # notificación de Izipay: servidor a servidor, sin Origin; la autenticidad la da su firma
 
 
 def tareas_configuradas() -> bool:
@@ -91,7 +94,8 @@ def aplicar_seguridad(app: FastAPI, origin: str) -> None:
             return JSONResponse({'detail': 'Acceso directo no permitido: entra por el dominio de LlegueYa.'}, status_code=403)
         # CSRF: toda escritura debe venir del mismo origen configurado.
         # Única excepción: la tarea diaria del cron (sin navegador, sin Origin), solo con su clave válida.
-        es_tarea = request.url.path == RUTA_TAREAS and tareas_valida(request)
+        # Segunda excepción: la IPN de Izipay (solo esa ruta y método); la acepta o no la firma HMAC, no el origen.
+        es_tarea = (request.url.path == RUTA_TAREAS and tareas_valida(request)) or (request.method == 'POST' and request.url.path == RUTA_IPN)
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.headers.get('origin') != origin and not es_tarea:
             return JSONResponse({'detail': 'Origen no permitido.'}, status_code=403)
         response = await call_next(request)

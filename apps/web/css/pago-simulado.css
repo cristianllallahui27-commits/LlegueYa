@@ -1,0 +1,24 @@
+/* Página del simulador de Izipay (solo práctica, no se cobra dinero). La sirve el backend: sin estilos ni scripts en línea. */
+@font-face { font-family: 'Bricolage'; src: url('../fuentes/bricolage-grotesque-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: 'Atkinson'; src: url('../fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Atkinson'; src: url('../fuentes/atkinson-hyperlegible-next-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+:root { --crema: #FFF6E6; --hoja: #3E7B2E; --hoja-suave: #E7F0D9; --cafe: #5A3825; --cafe-oscuro: #3A2417; --piedra: #E9D9BC; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--crema); color: var(--cafe-oscuro); font: 16px/1.5 'Atkinson', 'Segoe UI', system-ui, sans-serif; }
+.pago { width: min(440px, 100%); background: #fff; border: 1px solid var(--piedra); border-radius: 18px; box-shadow: 0 10px 30px -18px rgba(58, 36, 23, .5); overflow: hidden; }
+.pago-aviso { margin: 0; padding: 10px 18px; background: var(--hoja-suave); color: var(--hoja); font-weight: 700; font-size: .92rem; text-align: center; }
+.pago-cuerpo { padding: 22px 22px 8px; }
+.pago h1 { margin: 0 0 4px; font: 700 1.35rem 'Bricolage', 'Segoe UI', sans-serif; color: var(--cafe); }
+.pago-plan { margin: 0 0 16px; color: var(--cafe); }
+.pago-monto { margin: 0 0 18px; padding: 14px 16px; background: var(--crema); border-radius: 12px; font: 700 1.9rem 'Bricolage', 'Segoe UI', sans-serif; color: var(--cafe-oscuro); }
+.pago-monto small { font: 400 .95rem 'Atkinson', sans-serif; color: var(--cafe); }
+.pago-acciones { display: grid; gap: 10px; padding: 0 22px 22px; }
+.pago-acciones form { margin: 0; }
+.pago button { width: 100%; padding: 13px 16px; border: 0; border-radius: 12px; font: 700 1rem 'Atkinson', 'Segoe UI', sans-serif; cursor: pointer; }
+.pago .aprobar { background: var(--hoja); color: #fff; }
+.pago .aprobar:hover { background: #336825; }
+.pago .rechazar { background: #fff; color: var(--cafe); border: 1px solid var(--piedra); }
+.pago .rechazar:hover { background: var(--crema); }
+.pago button:focus-visible { outline: 3px solid #D9A31A; outline-offset: 2px; }
+.pago-pie { margin: 0; padding: 12px 22px 18px; color: var(--cafe); font-size: .85rem; text-align: center; }

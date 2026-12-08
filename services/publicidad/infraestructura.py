@@ -4,15 +4,15 @@ Con `DB_PUBLICIDAD_DSN` el gateway usa `RepositorioPostgres` (esquema `publicida
 negocios, planes, fotos y referencias de pago sobreviven a un reinicio del servidor.
 """
 import json
-from dataclasses import fields
+from dataclasses import fields, replace
 from decimal import Decimal
 from services.compartido.almacen import mime_de_clave
-from .dominio import ConflictoVersion, Plan, REQUISITOS, ReglaPublicidad, Solicitud
+from .dominio import ConflictoVersion, OrdenPago, Plan, REQUISITOS, ReglaPublicidad, Solicitud
 
 
 class RepositorioMemoria:
     def __init__(self):
-        self._planes, self._solicitudes, self._fotos, self._referencias = {}, {}, {}, {}
+        self._planes, self._solicitudes, self._fotos, self._referencias, self._ordenes = {}, {}, {}, {}, {}
 
     def guardar_plan(self, plan):
         self._planes[plan.id] = plan
@@ -36,7 +36,7 @@ class RepositorioMemoria:
     def solicitudes(self):
         return list(self._solicitudes.values())
 
-    # Referencias de pago ya aplicadas (voucher, operación de Mercado Pago…): referencia -> (solicitud_id, cambio).
+    # Referencias de pago ya aplicadas (voucher, operación de Izipay…): referencia -> (solicitud_id, cambio).
     def referencia_pago(self, referencia):
         return self._referencias.get(referencia)
 
@@ -49,6 +49,30 @@ class RepositorioMemoria:
             raise ReglaPublicidad('Esa referencia de pago ya se usó en otro pago. Revisa el comprobante.')
         self._referencias[referencia] = (solicitud.id, cambio)
         self._solicitudes[solicitud.id] = solicitud
+
+    # Órdenes de pago en línea (Izipay o simulador). trans_id es único por día UTC: crear_orden devuelve False si ya existe.
+    def crear_orden(self, orden) -> bool:
+        if any(o.trans_id == orden.trans_id and o.trans_fecha.date() == orden.trans_fecha.date() for o in self._ordenes.values()):
+            return False
+        self._ordenes[orden.id] = replace(orden)
+        return True
+
+    def orden(self, orden_id):
+        o = self._ordenes.get(orden_id)
+        return replace(o) if o else None
+
+    def guardar_orden(self, orden, estado_previo) -> bool:
+        """Escritura condicional (dos IPN a la vez no se pisan): solo si la orden sigue en `estado_previo`; pasar a «pagada» se
+        permite desde cualquier estado menos «pagada», y una orden pagada nunca se toca. False si no se escribió."""
+        actual = self._ordenes.get(orden.id)
+        if actual is None or (actual.estado == 'pagada') or (orden.estado != 'pagada' and actual.estado != estado_previo):
+            return False
+        self._ordenes[orden.id] = replace(orden)
+        return True
+
+    def ordenes_de(self, solicitud_id):
+        mias = sorted((o for o in self._ordenes.values() if o.solicitud_id == solicitud_id), key=lambda o: o.creada_en, reverse=True)
+        return [replace(o) for o in mias[:100]]
 
     # Fotos subidas: nombre de archivo -> id del usuario que la subió.
     def guardar_foto(self, nombre, usuario_id):
@@ -234,6 +258,53 @@ class RepositorioPostgres:
         except Exception:
             solicitud.version = antes
             raise
+
+    # --- órdenes de pago en línea ----------------------------------------
+    _COLS_ORDEN = ('id', 'solicitud_id', 'usuario_id', 'tipo', 'cambio_id', 'plan_id', 'monto', 'moneda', 'proveedor', 'trans_id',
+                   'trans_fecha', 'creada_en', 'actualizada_en', 'estado', 'trans_uuid')
+
+    def _orden(self, fila):
+        d = dict(zip(self._COLS_ORDEN, fila))
+        d['id'] = str(d['id'])
+        return OrdenPago(**d)
+
+    def crear_orden(self, orden) -> bool:
+        """False si (día UTC, trans_id) ya existe: la base lo garantiza con un índice único."""
+        cols = ', '.join(self._COLS_ORDEN)
+        marcas = ', '.join(['%s::uuid'] + ['%s'] * (len(self._COLS_ORDEN) - 1))
+
+        def q(c):
+            c.execute(f'insert into publicidad.orden_pago({cols}) values ({marcas}) on conflict do nothing',
+                      tuple(getattr(orden, k) for k in self._COLS_ORDEN))
+            return c.rowcount == 1
+        return self._con(q)
+
+    def orden(self, orden_id):
+        def q(c):
+            c.execute(f'select {", ".join(self._COLS_ORDEN)} from publicidad.orden_pago where id = %s::uuid', (orden_id,))
+            f = c.fetchone()
+            return self._orden(f) if f else None
+        return self._con(q)
+
+    def guardar_orden(self, orden, estado_previo) -> bool:
+        """Escritura condicional (dos IPN a la vez no se pisan): solo si la orden sigue en `estado_previo`; pasar a «pagada» se
+        permite desde cualquier estado menos «pagada», y una orden pagada nunca se toca. False si no se escribió."""
+        filtro = "estado <> 'pagada'" if orden.estado == 'pagada' else "estado = %s"
+        extra = () if orden.estado == 'pagada' else (estado_previo,)
+
+        def q(c):
+            c.execute('update publicidad.orden_pago set estado = %s, trans_uuid = %s, actualizada_en = %s '
+                      f"where id = %s::uuid and estado <> 'pagada' and {filtro}",
+                      (orden.estado, orden.trans_uuid, orden.actualizada_en, orden.id) + extra)
+            return c.rowcount == 1
+        return self._con(q)
+
+    def ordenes_de(self, solicitud_id):
+        def q(c):
+            c.execute(f'select {", ".join(self._COLS_ORDEN)} from publicidad.orden_pago where solicitud_id = %s '
+                      'order by creada_en desc limit 100', (solicitud_id,))
+            return [self._orden(f) for f in c.fetchall()]
+        return self._con(q)
 
     # --- fotos ---------------------------------------------------------
     def guardar_foto(self, nombre, usuario_id):
