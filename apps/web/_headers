@@ -12,5 +12,7 @@
   Cache-Control: public, max-age=2592000
 /fuentes/*
   Cache-Control: public, max-age=2592000
+/sonidos/*
+  Cache-Control: public, max-age=2592000
 /index.html
   Cache-Control: public, max-age=0, must-revalidate

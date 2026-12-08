@@ -1,5 +1,5 @@
-// Campanita de notificaciones: avisos del servidor (p. ej. vencimiento del plan de un negocio) y de los eventos
-// que la persona pidió seguir con «Avísame».
+// Campanita de notificaciones: avisos del servidor (p. ej. vencimiento del plan de un negocio), de los eventos
+// que la persona pidió seguir con «Avísame» y de las fiestas que la portada de Inicio anuncia (≤ 30 días o en curso, ids «fi:»).
 // Panel que se abre y se cierra como en las apps modernas: ventana junto a la campana en escritorio,
 // hoja desde abajo en móvil; se cierra con Esc, tocando fuera o con la «x».
 import { api } from './api.js';
@@ -7,11 +7,14 @@ import { avisar, el, icono, vaciar } from './dom.js';
 import { estado, pedirAcceso } from './estado.js';
 import { partesFecha, rangoFechas } from './util.js';
 import { t, tp } from './i18n.js';
-import { avisosNuevos } from './portada.js';
+import { avisoFiesta, avisosNuevos, eventosDestacados, planChaski } from './portada.js';
 import { sonarChaski } from './sonido.js';
 
 const LLAVE = 'ly:notif-leidas';
 const leidas = () => { try { return new Set(JSON.parse(localStorage.getItem(LLAVE) || '[]')); } catch { return new Set(); } };
+const SONADAS = 'ly:notif-sonadas';   // avisos «fi:» ya anunciados con Chaski: suenan una sola vez por persona
+const leerSonadas = () => { try { return new Set(JSON.parse(localStorage.getItem(SONADAS) || '[]')); } catch { return new Set(); } };
+const guardarSonadas = s => { try { localStorage.setItem(SONADAS, JSON.stringify([...s].slice(-200))); } catch { /* sin almacenamiento */ } };
 const guardarLeidas = s => { try { localStorage.setItem(LLAVE, JSON.stringify([...s].slice(-200))); } catch { /* sin almacenamiento */ } };
 
 function diasHasta(iso) {
@@ -33,11 +36,17 @@ function avisoServidor(n) {
 
 export async function cargarAvisos() {
   if (!estado.usuario) return [];
-  const [propios, eventos] = await Promise.all([
-    api.notificaciones().then(r => r.items.map(avisoServidor)).catch(() => []),
-    api.eventos().then(({ items }) => items.filter(e => e.suscrito && e.estado !== 'cancelado').map(aviso).filter(a => a.d >= -1).sort((a, b) => a.d - b.d)).catch(() => []),
+  const lista = r => (r && Array.isArray(r.items) ? r.items : []);
+  const [propios, items] = await Promise.all([
+    api.notificaciones().then(r => lista(r).map(avisoServidor)).catch(() => []),
+    api.eventos().then(lista).catch(() => []),
   ]);
-  return [...propios, ...eventos];
+  try {
+    const eventos = items.filter(e => e && e.suscrito && e.estado !== 'cancelado').map(aviso).filter(a => a.d >= -1).sort((a, b) => a.d - b.d);
+    // Las fiestas de la portada avisan a todos; si la persona ya sigue una con «Avísame», basta el aviso suyo.
+    const fi = eventosDestacados(items).map(f => avisoFiesta(f)).filter(a => a && !eventos.some(x => x.id === `ev:${a.id.slice(3)}`));
+    return [...propios, ...fi, ...eventos];
+  } catch { return propios; }   // un dato raro de eventos no debe apagar la campana
 }
 
 const esLeida = (a, l) => (a.servidor ? a.leida : l.has(a.id));
@@ -101,7 +110,21 @@ export function montarCampanita() {
     const r = avisosNuevos(avisos, vistos, a => esLeida(a, leidas()));
     vistos = r.vistos;
     pintarInsignia(); if (abierto) pintarLista();
-    if (r.nuevos.length && !silencioso) { sacudir(); sonarChaski(t('notif.voz')); }
+    if (silencioso) return;
+    // Las fiestas «fi:» suenan una vez por persona (aunque sea la primera carga); el resto, como siempre.
+    const sonadas = leerSonadas();
+    const fiNuevos = avisos.filter(a => a.id.startsWith('fi:') && !sonadas.has(a.id));
+    const activo = !(typeof navigator !== 'undefined' && navigator.userActivation) || navigator.userActivation.hasBeenActive;
+    const plan = planChaski({ otros: r.nuevos.filter(a => !a.id.startsWith('fi:')), fiNuevos, leida: a => esLeida(a, leidas()), activo });
+    const anotar = ids => { if (ids.length) guardarSonadas(new Set([...leerSonadas(), ...ids])); };
+    anotar(plan.guardar);
+    // Suena la música de Chaski. Si el navegador la bloquea (sin gesto previo), sonido.js la deja pendiente hasta el primer clic o tecla;
+    // los «fi:» solo se dan por anunciados cuando de verdad suena.
+    if (plan.sonar || plan.esperar) {
+      sacudir();
+      const pendientes = fiNuevos.map(a => a.id);
+      sonarChaski(t('notif.voz')).then(sono => { if (sono) anotar(pendientes); });
+    }
   };
   // Polling suave: cada minuto, con la pestaña visible y sesión iniciada.
   setInterval(() => { if (!document.hidden && estado.usuario) refrescar(); }, 60000);

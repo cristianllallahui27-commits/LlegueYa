@@ -40,11 +40,16 @@ export function avatarCatalogo() {
 }
 
 // Foto con respaldo honesto: si no hay foto libre o no carga, se muestra una ilustración.
-export function foto(f, tipo, { alt = '', carga = 'lazy', ancho = 1080 } = {}) {
+// `anchos` (solo para fotos de Wikimedia Commons «Special:FilePath») pide varias resoluciones con srcset; la URL guardada no cambia.
+const conAncho = (url, w) => (/width=\d+/.test(url) ? url.replace(/width=\d+/, `width=${w}`) : `${url}${url.includes('?') ? '&' : '?'}width=${w}`);
+const esFilePath = url => /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\//.test(url);
+export function foto(f, tipo, { alt = '', carga = 'lazy', ancho = 1080, anchos = null, sizes = '100vw' } = {}) {
   const respaldo = () => el('div', { class: `sin-foto ${tipo || ''}`, role: 'img', 'aria-label': alt || t('foto.sin_alt') },
     iconoTipo(tipo, 'ico ico-sinfoto'), el('span', {}, t('foto.sin_1'), el('br'), t('foto.sin_2')));
   if (!f) return respaldo();
-  const img = el('img', { src: f.url.replace(/width=\d+/, `width=${ancho}`), alt: alt || textosFoto(f).alt, loading: carga, decoding: 'async' });
+  const multi = anchos && esFilePath(f.url);
+  const img = el('img', { src: multi ? conAncho(f.url, ancho) : f.url.replace(/width=\d+/, `width=${ancho}`), alt: alt || textosFoto(f).alt, loading: carga, decoding: 'async',
+    ...(multi ? { srcset: anchos.map(w => `${conAncho(f.url, w)} ${w}w`).join(', '), sizes } : {}) });
   img.addEventListener('error', () => img.replaceWith(respaldo()), { once: true });
   return img;
 }

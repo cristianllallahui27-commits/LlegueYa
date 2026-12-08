@@ -12,6 +12,7 @@ export function sonidoActivo() {
 
 export function cambiarSonido(activo) {
   try { localStorage.setItem(CLAVE, activo ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  if (!activo) detenerChaski();
 }
 
 export function sonar(indice = 0) {
@@ -50,87 +51,107 @@ export function sonar(indice = 0) {
   } catch { /* el audio es un adorno: si falla, no pasa nada */ }
 }
 
-// ---------------------------------------------------------------- Chaski: sonido de un aviso nuevo
-// El navegador solo permite audio tras un toque o una tecla de la persona: hasta entonces, silencio.
-let hayGesto = false;
-if (typeof document !== 'undefined') {
-  const marcar = () => { hayGesto = true; };
-  ['pointerdown', 'keydown', 'touchstart'].forEach(e => document.addEventListener(e, marcar, { capture: true, once: true, passive: true }));
+// ---------------------------------------------------------------- Chaski: música «Breath of the Andes»
+// Dos tramos de la misma pista (recortados en apps/web/sonidos): al iniciar sesión suena 0:01 → 0:18 y, en cada aviso nuevo, 0:15 → 0:52.
+// Si llega un aviso mientras suena el de inicio de sesión, no se corta ni se superpone: sigue la misma pista hasta 0:52.
+const ENTRADA = { archivo: 'sonidos/chaski-entrada.mp3', desde: 1 };   // segundo de la pista donde empieza cada archivo
+const AVISO = { archivo: 'sonidos/chaski-aviso.mp3', desde: 15 };
+const FIN_ENTRADA = 18;
+
+// ¿Se puede pasar ya del archivo de entrada al de aviso? `pos` = segundos reproducidos del archivo de entrada.
+// ya: sí, y `offset` es el segundo del archivo de aviso que corresponde a ese mismo punto de la pista; si no, `falta` segundos.
+export function traspasoAviso(pos) {
+  const t = ENTRADA.desde + pos;
+  return t >= AVISO.desde ? { ya: true, offset: t - AVISO.desde } : { ya: false, falta: AVISO.desde - t };
 }
 
-let sonando = false;
+// ¿Esta carga de la app es un inicio de sesión real? Las marcas («ly_saludo» al entrar por la puerta, «?estado=bienvenido» al volver de
+// Google) se consumen una sola vez, así que recargar o cambiar de vista no vuelve a sonar; renovar la sesión en silencio no deja marca.
+export const esInicioDeSesion = ({ saludo, estadoUrl, hayUsuario }) => Boolean(hayUsuario) && (Boolean(saludo) || estadoUrl === 'bienvenido');
 
-// Pututo (caracola) sintetizado: grave, soplado, con formante y un leve vibrato.
-function sonarPututo() {
-  const Contexto = window.AudioContext || window.webkitAudioContext;
-  if (!Contexto) return 0;
-  try {
-    ctx = ctx || new Contexto();
-    if (ctx.state === 'suspended') ctx.resume();
-    const t0 = ctx.currentTime, dur = 0.95;
-    const salida = ctx.createGain();
-    salida.gain.setValueAtTime(0.0001, t0);
-    salida.gain.exponentialRampToValueAtTime(0.16, t0 + 0.08);          // ataque suave
-    salida.gain.setValueAtTime(0.16, t0 + dur - 0.35);
-    salida.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);         // caída suave
-    const formante = ctx.createBiquadFilter();
-    formante.type = 'bandpass'; formante.frequency.value = 700; formante.Q.value = 1.4;
-    const voz = ctx.createOscillator(), armonico = ctx.createOscillator(), armVol = ctx.createGain();
-    voz.type = 'sawtooth'; armonico.type = 'triangle'; armVol.gain.value = 0.35;
-    voz.frequency.setValueAtTime(175, t0);
-    voz.frequency.exponentialRampToValueAtTime(201, t0 + 0.18);         // sube ~15 % al inicio
-    armonico.frequency.setValueAtTime(350, t0);
-    armonico.frequency.exponentialRampToValueAtTime(402, t0 + 0.18);
-    const vib = ctx.createOscillator(), vibVol = ctx.createGain();
-    vib.frequency.value = 5; vibVol.gain.value = 2.5;
-    vib.connect(vibVol); vibVol.connect(voz.frequency); vibVol.connect(armonico.frequency);
-    // Soplido: ruido filtrado muy bajo.
-    const n = Math.floor(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
-    for (let k = 0; k < n; k++) d[k] = Math.random() * 2 - 1;
-    const ruido = ctx.createBufferSource(), ruidoF = ctx.createBiquadFilter(), ruidoV = ctx.createGain();
-    ruido.buffer = buf; ruidoF.type = 'bandpass'; ruidoF.frequency.value = 900; ruidoF.Q.value = 0.8; ruidoV.gain.value = 0.10;
-    ruido.connect(ruidoF).connect(ruidoV).connect(formante);
-    voz.connect(formante); armonico.connect(armVol).connect(formante);
-    formante.connect(salida).connect(ctx.destination);
-    [voz, armonico, vib, ruido].forEach(o => { o.start(t0); o.stop(t0 + dur + 0.02); });
-    return dur;
-  } catch { return 0; }
+const pistas = {};
+const pista = (clave, def) => {
+  if (!pistas[clave]) { const a = new Audio(def.archivo); a.preload = 'none'; a.volume = 0.85; pistas[clave] = a; }   // se descarga al primer uso
+  return pistas[clave];
+};
+let extender = false;       // llegó un aviso cuando la entrada aún no pasaba de 0:15
+let esperando = [];         // peticiones que el navegador rechazó por falta de gesto
+let oyenteGesto = false;
+
+const jugar = (a, desde = 0) => { try { a.currentTime = desde; } catch { /* aún sin metadatos: empieza desde el inicio */ } return Promise.resolve(a.play()).then(() => true, () => false); };
+
+function traspasar(offset) {
+  extender = false;
+  pista('entrada', ENTRADA).pause();
+  return jugar(pista('aviso', AVISO), Math.max(0, offset));
 }
 
-// Elige la voz más natural: es-PE, luego es-*; entre ellas «Natural/Online/Neural/Google» y, si se distingue, masculina.
-export function elegirVoz(voces) {
-  const puntaje = v => {
-    const l = String(v.lang || '').toLowerCase().replace('_', '-');
-    if (!l.startsWith('es')) return -1;
-    let p = l === 'es-pe' ? 100 : 50;
-    if (/natural|online|neural|google/i.test(v.name || '')) p += 20;
-    if (/alex|jorge|diego|pablo|juan|carlos|male|masculin/i.test(v.name || '')) p += 5;
-    return p;
+function reproducir(tipo) {
+  const entrada = pista('entrada', ENTRADA), aviso = pista('aviso', AVISO);
+    if (tipo === 'aviso') {
+    if (!aviso.paused) return Promise.resolve(true);        // ya suena
+    if (!entrada.paused) {                                  // suena la entrada: la misma pista continúa hasta 0:52
+      const p = traspasoAviso(entrada.currentTime);
+      if (p.ya) return traspasar(p.offset);
+      extender = true;                                      // se traspasa al llegar a 0:15
+      return Promise.resolve(true);
+    }
+    return jugar(aviso);
+  }
+  if (!entrada.paused || !aviso.paused) return Promise.resolve(true);
+  return jugar(entrada);
+}
+
+let enlazado = false;
+function enlazarEntrada() {
+  if (enlazado) return; enlazado = true;
+  const entrada = pista('entrada', ENTRADA);
+  entrada.addEventListener('timeupdate', () => { if (extender && !entrada.paused) { const p = traspasoAviso(entrada.currentTime); if (p.ya) traspasar(p.offset); } });
+  entrada.addEventListener('ended', () => { if (extender) traspasar(FIN_ENTRADA - AVISO.desde); });
+}
+
+// El navegador solo permite audio tras un clic o una tecla: lo rechazado queda pendiente con un único oyente.
+function pedirGesto() {
+  if (oyenteGesto || typeof document === 'undefined') return;
+  oyenteGesto = true;
+  const ir = () => {
+    document.removeEventListener('click', ir); document.removeEventListener('keydown', ir);
+    oyenteGesto = false;
+    const todas = esperando; esperando = [];
+    const lista = todas.filter(x => x.forzar || sonidoActivo());   // si mientras tanto se apagó el sonido, lo pendiente no suena
+    todas.filter(x => !lista.includes(x)).forEach(x => x.resolver(false));
+    if (!lista.length) return;
+    const tipo = lista.some(x => x.tipo === 'aviso') ? 'aviso' : 'entrada';   // el aviso cubre a la entrada: nunca dos audios
+    reproducir(tipo).then(ok => lista.forEach(x => x.resolver(ok)));
   };
-  let mejor = null, mp = -1;
-  for (const v of voces || []) { const p = puntaje(v); if (p > mp) { mejor = v; mp = p; } }
-  return mejor;
+  document.addEventListener('click', ir, { once: true });
+  document.addEventListener('keydown', ir, { once: true });
 }
 
-function hablarChaski(texto) {
-  try {
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') { sonando = false; return; }
-    const frase = new SpeechSynthesisUtterance(texto);
-    frase.lang = 'es-PE'; frase.rate = 0.9; frase.pitch = 0.85; frase.volume = 0.8;
-    const voz = elegirVoz(window.speechSynthesis.getVoices());
-    if (voz) { frase.voice = voz; frase.lang = voz.lang; }
-    frase.onend = frase.onerror = () => { sonando = false; };
-    window.speechSynthesis.speak(frase);
-  } catch { sonando = false; }
+function solicitar(tipo, forzar) {
+  if ((!forzar && !sonidoActivo()) || typeof document === 'undefined' || document.hidden || typeof Audio === 'undefined') return Promise.resolve(false);
+  enlazarEntrada();
+  const previa = esperando.find(x => x.tipo === tipo);   // ya hay una petición igual pendiente: se comparte, no se acumulan
+  if (previa) { previa.forzar = previa.forzar || forzar; return previa.promesa; }
+  const pendiente = { tipo, forzar };
+  pendiente.promesa = new Promise(resolver => {
+    pendiente.resolver = resolver;
+    reproducir(tipo).then(ok => { if (ok) resolver(true); else { esperando.push(pendiente); pedirGesto(); } });
+  });
+  return pendiente.promesa;
 }
 
-// Pututo, pausa de 0,10 s y «¡Chaskiii!». `forzar` (botón «Probar») ignora la preferencia de sonido apagado.
-export function sonarChaski(texto = '¡Chaskiii!', { forzar = false } = {}) {
-  if ((!forzar && !sonidoActivo()) || document.hidden || sonando) return;
-  const activo = hayGesto || (navigator.userActivation && navigator.userActivation.hasBeenActive);
-  if (!activo) return;
-  sonando = true;
-  const dur = sonarPututo();
-  setTimeout(() => hablarChaski(texto), (dur + 0.10) * 1000);
-  setTimeout(() => { sonando = false; }, (dur + 0.10) * 1000 + 4000);   // por si la voz no avisa que terminó
+// Música de un aviso nuevo (0:15 → 0:52). Devuelve una promesa: true cuando suena (si el navegador la bloqueó, espera al primer clic o tecla).
+// El texto ya no se usa (antes lo decía una voz); se conserva la firma. `forzar` (botón «Probar») ignora la preferencia de sonido apagado.
+export function sonarChaski(texto, { forzar = false } = {}) { return solicitar('aviso', forzar); }
+
+// Música al iniciar sesión (0:01 → 0:18).
+export function sonarEntrada() { return solicitar('entrada', false); }
+
+// Apagar el sonido detiene la música que esté sonando y descarta lo que esperaba un gesto.
+export function detenerChaski() {
+  extender = false;
+  Object.values(pistas).forEach(a => a.pause());
+  const l = esperando; esperando = [];
+  l.forEach(x => x.resolver(false));
 }

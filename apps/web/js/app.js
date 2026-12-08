@@ -24,6 +24,7 @@ import * as legal from './vistas/legal.js';
 import * as terminales from './vistas/terminales.js';
 import { montarCampanita } from './notificaciones.js';
 import { montarNavAnimada } from './navanimada.js';
+import { esInicioDeSesion, sonarEntrada } from './sonido.js';
 import { mostrarGuiaSiEsNueva } from './guia.js';
 import { abrirPuerta, cerrarPuerta, debeMostrarse, prepararPuerta, puertaActiva, volverDeLegal } from './puerta.js';
 
@@ -133,7 +134,7 @@ function prepararCrear() {
       form.reset(); fotoLista = null; vistaPrevia.hidden = true; textoFoto.hidden = false;
       dialogo.close();
       avisar(p.estado === 'en_revision' ? t('crear.publicado_revision') : t('crear.publicado'));
-      // Aparece al instante: si ya estás en Inicio se inserta arriba del muro (sin esperar otra carga ni depender del filtro Fotos).
+      // Aparece al instante: si ya estás en Inicio se inserta arriba del muro (sin esperar otra carga).
       const muro = (location.hash === '#/inicio' || !location.hash) ? document.querySelector('#vista .muro') : null;
       if (muro && muro.querySelector('.post') && p && p.id && p.autor) muro.prepend(postViajero(p, { alComentar: abrirComentarios, alReportar: acceso.abrirReporte, lugares: ctx.lugares }));
       else if (location.hash === '#/inicio' || !location.hash) navegar();
@@ -308,6 +309,8 @@ export async function iniciar() {
 
   let saludo = null;
   try { saludo = sessionStorage.getItem('ly_saludo'); sessionStorage.removeItem('ly_saludo'); } catch { /* */ }
+  // Inicio de sesión real (por la puerta o de vuelta de Google): suena la música de entrada una sola vez; la renovación silenciosa no deja marca.
+  if (esInicioDeSesion({ saludo, estadoUrl, hayUsuario: Boolean(estado.usuario) })) sonarEntrada();
   if (saludo && estado.usuario) avisar(saludo === 'hola_de_nuevo' ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : saludo);
   if (estadoUrl === 'bienvenido' && estado.usuario) {
     avisar(t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }));

@@ -8,6 +8,7 @@ import { identidad } from './guardia.js';
 import { puertaActiva } from './puerta.js';
 import { esCorreoInstitucional, problemaClave } from './util.js';
 import { t } from './i18n.js';
+import { sonarEntrada } from './sonido.js';
 
 const $ = id => document.getElementById(id);
 
@@ -77,6 +78,7 @@ async function entrarConSesion(nombre) {
   }
   $('dialogo-acceso').close();
   await cargarSesion();
+  sonarEntrada();   // inicio de sesión desde el diálogo (sin recargar)
   avisar(nombre || (estado.usuario ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : t('acc.sesion_iniciada')));
   // Si la sesión se perdió a medias, la misma persona sigue exactamente donde estaba (sin recargar la vista).
   let reanudar = null;
