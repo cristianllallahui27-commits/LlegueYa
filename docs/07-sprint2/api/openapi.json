@@ -1688,6 +1688,103 @@
         ]
       }
     },
+    "/api/v1/comunidad/comentarios/{cid}": {
+      "delete": {
+        "tags": [
+          "Comunidad"
+        ],
+        "summary": "Borrar un comentario propio (o cualquiera, si es administración)",
+        "operationId": "borrar_comentario_api_v1_comunidad_comentarios__cid__delete",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/comunidad/comentarios/{cid}/reportes": {
+      "post": {
+        "tags": [
+          "Comunidad"
+        ],
+        "summary": "Reportar un comentario",
+        "operationId": "reportar_comentario_api_v1_comunidad_comentarios__cid__reportes_post",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReporteEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/comunidad/guardados/{pid}": {
       "put": {
         "tags": [
@@ -4050,6 +4147,12 @@
             "type": "array",
             "maxItems": 31,
             "title": "Programa"
+          },
+          "repeticion": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Repeticion",
+            "default": "no"
           }
         },
         "type": "object",

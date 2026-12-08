@@ -37,7 +37,7 @@ Genera un valor aleatorio largo y guárdalo (lo usarás dos veces: en Render y e
 | `GEMINI_API_KEY` | Google AI Studio > Get API key (opcional: sin ella el asistente no usa Gemini). |
 | `GEMINI_MODEL` | Nombre del modelo vigente en Google AI Studio. |
 
-   Ya fijadas por el Blueprint: `SUPABASE_STORAGE_BUCKET=llegueya-fotos`, `COMUNIDAD_AUTOPUBLICAR=false`, `ASISTENTE_CACHE_TTL=600`, `ASISTENTE_GEMINI_DIARIO=500`.
+   Ya fijadas por el Blueprint: `SUPABASE_STORAGE_BUCKET=llegueya-fotos`, `COMUNIDAD_AUTOPUBLICAR=true`, `ASISTENTE_CACHE_TTL=600`, `ASISTENTE_GEMINI_DIARIO=500`.
 3. Espera el primer despliegue. La URL será `https://llegueya-api.onrender.com`; si el nombre estaba ocupado, Render añade un sufijo: en ese caso edita `ORIGENES` en `infra/cloudflare/borde/wrangler.jsonc`.
 4. Comprueba: `curl https://llegueya-api.onrender.com/api/v1/health` (debe responder 200; las demás rutas `/api` darán 403 sin el Worker: es el candado de origen).
 

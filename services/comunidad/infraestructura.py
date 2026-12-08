@@ -43,10 +43,14 @@ class RepositorioMemoria:
 
     def comentarios(self, publicacion_id, viewer):
         items = [c for c in self.coms.values() if c.publicacion_id == publicacion_id and c.visible_para(viewer)]
-        visibles = {c.id for c in items}
-        # Si el padre no es visible, sus respuestas tampoco (RF59).
-        items = [c for c in items if c.padre_id is None or c.padre_id in visibles]
-        return sorted(items, key=lambda c: c.creado_en)
+        # Si el padre no es visible, sus respuestas tampoco (RF59), en toda la cadena.
+        items.sort(key=lambda c: (c.profundidad, c.creado_en))
+        visibles, salida = set(), []
+        for c in items:
+            if c.padre_id is None or c.padre_id in visibles:
+                visibles.add(c.id)
+                salida.append(c)
+        return sorted(salida, key=lambda c: c.creado_en)
 
     def contar_comentarios(self, ids, viewer):
         return {i: len(self.comentarios(i, viewer)) for i in ids}
@@ -115,6 +119,16 @@ class RepositorioMemoria:
         if id not in col:
             return False
         col[id] = replace(col[id], estado=estado)
+        return True
+
+    def comentario_admin(self, id):
+        return self.coms.get(id)
+
+    def retirar_comentario_propio(self, usuario, id):
+        c = self.coms.get(id)
+        if c is None or c.autor.id != usuario or c.estado == 'retirado':
+            return False
+        self.coms[id] = replace(c, estado='retirado')
         return True
 
     def retirar_de_autor(self, autor_id):
@@ -272,7 +286,7 @@ class RepositorioPostgres:
 
     def comentario(self, id, viewer):
         def q(c):
-            c.execute(self.SELECT_COM + " where k.id=%s and k.objetivo_tipo='publicacion'", (id,))
+            c.execute(self.SELECT_COM + " where k.id=%s and k.objetivo_tipo='publicacion' and k.estado<>'retirado'", (id,))
             f = c.fetchone()
             return self._com(f) if f else None
         return self._run(viewer, q)
@@ -280,17 +294,33 @@ class RepositorioPostgres:
     def comentarios(self, publicacion_id, viewer):
         def q(c):
             c.execute(self.SELECT_COM + """ where k.objetivo_tipo='publicacion' and k.objetivo_id=%s
-                      and (k.padre_id is null or exists(select 1 from comunidad.comentario p where p.id=k.padre_id))
-                      order by k.creado_en""", (publicacion_id,))
-            return [self._com(f) for f in c.fetchall()]
+                      and k.estado<>'retirado'
+                      and (k.padre_id is null or exists(select 1 from comunidad.comentario p where p.id=k.padre_id
+                                                        and p.estado<>'retirado'))
+                      order by k.profundidad, k.creado_en""", (publicacion_id,))
+            # Las respuestas de una respuesta oculta tampoco se muestran (cadena completa).
+            visibles, salida = set(), []
+            for f in c.fetchall():
+                if f[6] is None or f[6] in visibles:
+                    visibles.add(f[0])
+                    salida.append(self._com(f))
+            return salida
         return self._run(viewer, q)
 
     def contar_comentarios(self, ids, viewer):
         if not ids:
             return {}
         def q(c):
-            c.execute("""select objetivo_id::text, count(*)::int from comunidad.comentario
-                         where objetivo_tipo='publicacion' and objetivo_id = any(%s::uuid[]) group by objetivo_id""", (ids,))
+            # Cuenta solo lo que se ve: sin retirados ni respuestas colgadas de un comentario retirado.
+            c.execute("""with recursive visibles as (
+                           select id, objetivo_id from comunidad.comentario
+                           where objetivo_tipo='publicacion' and objetivo_id = any(%s::uuid[]) and padre_id is null
+                             and estado<>'retirado'
+                           union all
+                           select k.id, k.objetivo_id from comunidad.comentario k join visibles v on k.padre_id = v.id
+                              and k.objetivo_id = v.objetivo_id
+                           where k.estado<>'retirado')
+                         select objetivo_id::text, count(*)::int from visibles group by objetivo_id""", (ids,))
             return dict(c.fetchall())
         return self._run(viewer, q)
 
@@ -410,6 +440,26 @@ class RepositorioPostgres:
             return c.rowcount == 1
         return self._admin(q)
 
+    def comentario_admin(self, id):
+        def q(c):
+            c.execute(self.SELECT_COM + " where k.id=%s and k.objetivo_tipo='publicacion'", (id,))
+            f = c.fetchone()
+            return self._com(f) if f else None
+        return self._admin(q)
+
+    def retirar_comentario_propio(self, usuario, id):
+        # La política comentario_autor_baja solo deja al autor pasar su propio comentario a «retirado».
+        def q(c):
+            c.execute("update comunidad.comentario set estado='retirado' where id=%s and autor_id=%s and estado<>'retirado'",
+                      (id, usuario))
+            return c.rowcount == 1
+        try:
+            return self._run(usuario, q)
+        except Exception as e:                    # p. ej. 23503 por un padre ya retirado: tratarlo como no disponible
+            if getattr(e, 'sqlstate', None) == '23503':
+                return False
+            raise
+
     def retirar_de_autor(self, autor_id):
         def q(c):
             c.execute("update comunidad.publicacion set estado='retirado' where autor_id=%s and estado<>'retirado'", (autor_id,))
@@ -426,20 +476,35 @@ class RepositorioPostgres:
         return self._admin(q)
 
     def crear_reporte(self, r):
+        es_com = r.tipo == 'comentario'
+        try:
+            self._insertar_reporte(r, es_com)
+        except Exception as e:                    # 23505: ya hay un reporte pendiente igual (peticiones simultáneas)
+            if getattr(e, 'sqlstate', None) != '23505':
+                raise
+
+    def _insertar_reporte(self, r, es_com):
         self._run(r.autor_id, lambda c: c.execute(
             """insert into comunidad.reporte(id, autor_id, objetivo_tipo, objetivo_id, motivo, estado, creado_en)
-               values (%s,%s,'publicacion',%s,%s,'pendiente',%s)""",
-            (r.id, r.autor_id, r.publicacion_id, (r.motivo + (': ' + r.detalle if r.detalle else ''))[:1000], r.creado_en)))
+               values (%s,%s,%s,%s,%s,'pendiente',%s)""",
+            (r.id, r.autor_id, r.tipo, r.comentario_id if es_com else r.publicacion_id,
+             (r.motivo + (': ' + r.detalle if r.detalle else ''))[:1000], r.creado_en)))
 
     def reportes(self, estado):
         def q(c):
-            c.execute("""select id::text, autor_id::text, objetivo_id::text, motivo, estado, creado_en,
-                         coalesce(decision_administrativa,'') from comunidad.reporte
-                         where estado=%s and objetivo_tipo='publicacion' order by creado_en""", (estado,))
+            # En los reportes de comentario objetivo_id es el comentario; la publicación sale de su fila.
+            c.execute("""select r.id::text, r.autor_id::text,
+                         case when r.objetivo_tipo='comentario' then k.objetivo_id::text else r.objetivo_id::text end,
+                         r.motivo, r.estado, r.creado_en, coalesce(r.decision_administrativa,''), r.objetivo_tipo,
+                         case when r.objetivo_tipo='comentario' then r.objetivo_id::text else '' end
+                         from comunidad.reporte r left join comunidad.comentario k
+                           on r.objetivo_tipo='comentario' and k.id=r.objetivo_id
+                         where r.estado=%s and r.objetivo_tipo in ('publicacion','comentario')
+                           and (r.objetivo_tipo='publicacion' or k.id is not null) order by r.creado_en""", (estado,))
             salida = []
             for f in c.fetchall():
                 motivo, _, detalle = f[3].partition(': ')
-                salida.append(Reporte(f[0], f[1], f[2], motivo, detalle, f[4], f[5], f[6]))
+                salida.append(Reporte(f[0], f[1], f[2], motivo, detalle, f[4], f[5], f[6], f[7], f[8]))
             return salida
         return self._admin(q)
 

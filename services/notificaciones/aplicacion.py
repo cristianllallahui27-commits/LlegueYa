@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Optional, Protocol
 from .dominio import NoEncontrada, Notificacion, ReglaNotificacion
 
+DESTINO_ADMIN = 'rol:admin'   # aviso para todos los administradores (cada uno recibe su copia al abrir la campana)
 MAX_POR_USUARIO = 200      # las más antiguas se descartan; la campana solo muestra las recientes
 ENLACE_INTERNO = re.compile(r'^#/[a-z0-9\-/?=&]{0,120}$')
 
@@ -47,6 +48,22 @@ class Notificaciones:
     def avisar(self, usuario_id, tipo, titulo, texto, enlace='', clave='') -> bool:
         """Puerto que usan otros servicios (p. ej. Publicidad): True si el aviso se creó, False si ya existía."""
         return self.crear(usuario_id, tipo, titulo, texto, enlace, clave) is not None
+
+    def avisar_admins(self, tipo, titulo, texto, enlace='', clave='') -> bool:
+        """Aviso para el rol administrador: se guarda una vez y `sincronizar_admin` lo copia a cada administrador."""
+        return self.crear(DESTINO_ADMIN, tipo, titulo, texto, enlace, clave) is not None
+
+    def sincronizar_admin(self, usuario_id, maximo=30) -> int:
+        """Copia a la campana de este administrador los avisos de rol recientes que aún no tiene (idempotente por clave)."""
+        nuevos = 0
+        tiene = {n.clave for n in self.repo.de_usuario(usuario_id) if n.clave}   # una sola lectura
+        for base in sorted(self.repo.de_usuario(DESTINO_ADMIN), key=lambda n: n.creada, reverse=True)[:maximo]:
+            clave = ('adm:' + base.clave)[:200] if base.clave else ''
+            if clave and clave in tiene:
+                continue
+            if self.crear(usuario_id, base.tipo, base.titulo, base.texto, base.enlace, clave) is not None:
+                nuevos += 1
+        return nuevos
 
     def listar(self, usuario_id, limite=50) -> list:
         """Las más recientes primero; solo las del usuario."""

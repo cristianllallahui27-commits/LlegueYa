@@ -60,6 +60,7 @@ def crear_app(configuracion=None, reloj=None):
     pasarela = crear_pasarela_pagos(origin=origin)   # izipay | simulador (por defecto); izipay sin datos completos falla aquí, al arrancar
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
     notificaciones = Notificaciones(crear_repositorio_notificaciones())   # PostgreSQL con DB_NOTIFICACIONES_DSN; si no, memoria
+    comunidad.avisar_admins = notificaciones.avisar_admins   # un reporte nuevo avisa a los administradores
     # Publicidad: PostgreSQL con DB_PUBLICIDAD_DSN; si no, memoria. Avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
     publicidad = Publicidad(crear_repositorio_publicidad(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
                             notificador=notificaciones, ttl_planes=float(os.getenv('PUBLICIDAD_PLANES_TTL', '30')),

@@ -2,7 +2,7 @@
 import { jest, test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { agruparPorMes, etiquetaTipo, iniciales, intercalar, leerRuta, mensajeEstadoAcceso, partesFecha,
-  rangoFechas, textoComentarios, textoLikes, tiempoRelativo, validarFoto, validarFotoEntrada, FOTO_MAXIMA,
+  rangoFechas, textoComentarios, textoLikes, conteo, etiquetaLikes, etiquetaComentarios, textosFoto, tiempoRelativo, validarFoto, validarFotoEntrada, FOTO_MAXIMA,
   diasEntre, diasConTextoFuera, esTituloAutomatico, etiquetaDia, sincronizarPrograma, programaParaEnviar, duracionEvento, entradaDelDia, MAX_DIAS_PROGRAMA } from '../../../apps/web/js/util.js';
 
 test('Rutas válidas, filtros y rutas maliciosas', () => {
@@ -313,4 +313,32 @@ test('fechaLima muestra la fecha en hora de Lima, no la del navegador', () => {
   // 03:00 UTC del 31 de diciembre es todavía el 30 en Lima (UTC-5).
   assert.match(fechaLima('2026-12-31T03:00:00+00:00'), /^30 de diciembre de 2026$/);
   assert.match(fechaLima('2027-12-03T21:11:50Z'), /^3 de diciembre de 2027$/);
+});
+
+test('Conteo junto al ícono y etiquetas accesibles', () => {
+  assert.equal(conteo(0), '');
+  assert.equal(conteo(null), '');
+  assert.equal(conteo(undefined), '');
+  assert.equal(conteo(-3), '');
+  assert.equal(conteo(12), '12');
+  assert.equal(conteo(999), '999');
+  assert.match(conteo(1500), /1[.,]5/);
+  assert.equal(etiquetaLikes(0), 'Me gusta');
+  assert.equal(etiquetaLikes(1), '1 me gusta');
+  assert.equal(etiquetaLikes(12), '12 me gusta');
+  assert.equal(etiquetaComentarios(0), 'Comentar');
+  assert.equal(etiquetaComentarios(1), '1 comentario');
+  assert.equal(etiquetaComentarios(3), '3 comentarios');
+});
+
+test('Textos del visor nunca muestran null ni undefined', () => {
+  assert.deepEqual(textosFoto({ url: 'x', descripcion: null, autor: null, licencia: null }, 'Wari'), { alt: 'Wari', autor: '', licencia: '', credito: '' });
+  assert.deepEqual(textosFoto({ url: 'x' }, 'Wari'), { alt: 'Wari', autor: '', licencia: '', credito: '' });
+  assert.equal(textosFoto({ autor: 'Ana', licencia: null }).credito, 'Ana');
+  assert.equal(textosFoto({ autor: null, licencia: 'CC BY' }).credito, 'CC BY');
+  assert.equal(textosFoto({ autor: 'Ana', licencia: 'CC BY', descripcion: 'Plaza' }, 'Wari').credito, 'Ana · CC BY');
+  assert.equal(textosFoto({ descripcion: 'Plaza' }, 'Wari').alt, 'Plaza');
+  assert.equal(textosFoto({ autor: 'null', licencia: 'undefined' }).credito, '');
+  assert.equal(textosFoto(null, undefined).alt, '');
+  assert.equal(textosFoto(undefined).credito, '');
 });

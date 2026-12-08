@@ -1,6 +1,6 @@
 // Arranque de la web de LlegueYa: rutas, cuenta, publicar y comentarios.
 import { api } from './api.js';
-import { avatar, error, vacio } from './componentes.js';
+import { avatar, error, postViajero, vacio } from './componentes.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, cargarSesion, cuentasActivas, estado, pedirAcceso } from './estado.js';
 import * as acceso from './acceso.js';
@@ -133,7 +133,11 @@ function prepararCrear() {
       form.reset(); fotoLista = null; vistaPrevia.hidden = true; textoFoto.hidden = false;
       dialogo.close();
       avisar(p.estado === 'en_revision' ? t('crear.publicado_revision') : t('crear.publicado'));
-      if (location.hash === '#/inicio' || !location.hash) navegar(); else location.hash = '#/inicio';
+      // Aparece al instante: si ya estás en Inicio se inserta arriba del muro (sin esperar otra carga ni depender del filtro Fotos).
+      const muro = (location.hash === '#/inicio' || !location.hash) ? document.querySelector('#vista .muro') : null;
+      if (muro && muro.querySelector('.post') && p && p.id && p.autor) muro.prepend(postViajero(p, { alComentar: abrirComentarios, alReportar: acceso.abrirReporte, lugares: ctx.lugares }));
+      else if (location.hash === '#/inicio' || !location.hash) navegar();
+      else location.hash = '#/inicio';
     } catch (e) {
       estadoForm.textContent = e.message;
       if (e.requiereSesion) { dialogo.close(); pedirAcceso(); }
@@ -187,12 +191,51 @@ async function pintarComentarios() {
         aviso.textContent = t('com.respondiendo', { nombre: c.autor.nombre }); aviso.hidden = false;
         $('comentario-texto').focus();
       } }, t('com.responder')) : null;
+      const eliminar = c.puede_borrar ? el('button', { class: 'comentario-eliminar', type: 'button', onclick: async ev => {
+        if (!(await confirmar({ titulo: t('com.eliminar'), mensaje: t('com.eliminar_msg'), aceptar: t('com.eliminar'), peligro: true }))) return;
+        ev.target.disabled = true;
+        try { await api.eliminarComentario(c.id); avisar(t('com.eliminado')); await pintarComentarios(); }
+        catch (e) { ev.target.disabled = false; avisar(e.message); }
+      } }, t('com.eliminar')) : null;
+      const reportar = !c.es_mio ? el('button', { type: 'button', onclick: () => reportarComentario(c) }, t('com.reportar')) : null;
       return el('div', { class: `comentario${c.profundidad ? ' respuesta' : ''}` }, avatar(c.autor),
         el('div', {}, el('p', {}, el('strong', {}, c.autor.nombre), ' ', c.texto),
           el('div', { class: 'comentario-meta' }, el('time', { datetime: c.creado_en }, tiempoRelativo(c.creado_en)),
-            c.estado === 'en_revision' ? el('span', {}, t('com.en_revision')) : null, meGusta, responder)));
+            c.estado === 'en_revision' ? el('span', {}, t('com.en_revision')) : null, meGusta, responder, reportar, eliminar)));
     }));
   } catch (e) { vaciar(lista, error(e.message, pintarComentarios)); }
+}
+
+// Reportar un comentario ajeno: mismo selector de motivos que las publicaciones, con confirmación antes de enviar.
+let motivosComentario = null;
+async function reportarComentario(c) {
+  if (!estado.usuario) { pedirAcceso(t('acc.reportar_pedir')); return; }
+  try { motivosComentario = motivosComentario || (await api.motivosReporte()).motivos; } catch (e) { avisar(e.message); return; }
+  const detalle = el('textarea', { id: 'rc-detalle', name: 'detalle', rows: 3, maxlength: 600 });
+  const nota = el('p', { class: 'nota', role: 'status' });
+  const form = el('form', { method: 'dialog' },
+    el('header', { class: 'dialogo-cabecera' }, el('h2', { id: 'rc-titulo' }, t('com.reportar_titulo')),
+      el('button', { type: 'button', class: 'boton-icono', 'aria-label': t('btn.cerrar'), 'data-cerrar': '' }, icono('cerrar'))),
+    el('div', { class: 'dialogo-cuerpo' },
+      el('p', { class: 'nota' }, t('rep.nota')),
+      el('fieldset', { class: 'motivos' }, el('legend', { class: 'etiqueta' }, t('com.reportar_pregunta')),
+        el('div', {}, motivosComentario.map((m, i) => el('label', { class: 'casilla' },
+          el('input', { type: 'radio', name: 'motivo', value: m, required: true, checked: i === 0 || null }), m)))),
+      el('label', { class: 'etiqueta', for: 'rc-detalle' }, t('rep.detalle')), detalle, nota,
+      el('button', { class: 'boton boton-principal', type: 'submit' }, t('rep.enviar'))));
+  const d = el('dialog', { class: 'dialogo dialogo-reporte', 'aria-labelledby': 'rc-titulo' }, form);
+  const cerrar = () => { d.close(); d.remove(); };
+  form.querySelector('[data-cerrar]').addEventListener('click', cerrar);
+  d.addEventListener('cancel', ev => { ev.preventDefault(); cerrar(); });
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const motivo = new FormData(form).get('motivo');
+    if (!(await confirmar({ titulo: t('com.reportar_titulo'), mensaje: t('com.reportar_msg', { motivo }), aceptar: t('rep.enviar') }))) return;
+    try { await api.reportarComentario(c.id, motivo, detalle.value.trim()); cerrar(); avisar(t('com.reportado')); }
+    catch (e) { nota.textContent = e.message; }
+  });
+  document.body.append(d);
+  d.showModal();
 }
 
 function prepararComentarios() {

@@ -1,9 +1,15 @@
 """Calendario: próximos eventos y suscripciones (avisos solo con sesión)."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import uuid
 from dataclasses import replace
 from typing import Optional, Protocol
-from .dominio import Evento
+from .dominio import Evento, proxima_ocurrencia
+
+
+def hoy_lima() -> date:
+    """Hoy en Lima (el servidor corre en UTC: a las 23:00 de Lima ya es el día siguiente allí)."""
+    return datetime.now(ZoneInfo('America/Lima')).date()
 
 
 class RepositorioEventos(Protocol):
@@ -15,15 +21,14 @@ class RepositorioEventos(Protocol):
 
 
 class Calendario:
-    def __init__(self, repo: RepositorioEventos, hoy=date.today):
+    def __init__(self, repo: RepositorioEventos, hoy=hoy_lima):
         self.repo, self.hoy = repo, hoy
 
     def proximos(self, mes: Optional[str] = None, limite: int = 20) -> list:
         hoy = self.hoy()
-        eventos = [e for e in self.repo.listar() if e.fin >= hoy]
-        if mes:
-            anio, m = (int(x) for x in mes.split('-'))
-            eventos = [e for e in eventos if (e.inicio.year, e.inicio.month) <= (anio, m) <= (e.fin.year, e.fin.month)]
+        periodo = tuple(int(x) for x in mes.split('-')) if mes else None
+        # Con repetición, cada evento aparece en su próxima ocurrencia vigente (la actual o la del año siguiente).
+        eventos = [o for o in (proxima_ocurrencia(e, hoy, periodo) for e in self.repo.listar()) if o is not None]
         return sorted(eventos, key=lambda e: e.inicio)[:max(1, min(limite, 50))]
 
     def suscribir(self, usuario: str, evento_id: str, activa: bool) -> bool:

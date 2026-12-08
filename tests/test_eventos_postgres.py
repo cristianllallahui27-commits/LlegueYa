@@ -67,7 +67,7 @@ def test_adaptador_simulado_guarda_lee_y_siembra_una_vez():
     repo = RepositorioPostgres('dsn', conectar=lambda dsn: con, iniciales=EVENTOS_DEMO[:2])
     e = _evento(foto_url=FOTO, historia=' Origen. ', programa=[DiaPrograma(date(2027, 5, 2), 'Procesión', 'Plaza')])
     con.filas = [(e.id, e.titulo, e.descripcion, e.lugar_texto, None, e.inicio, e.fin, e.estado, False, e.fuente,
-                  e.fuente_url, FOTO, 'Origen.', [{'dia': '2027-05-02', 'titulo': 'Procesión', 'detalle': 'Plaza'}])]
+                  e.fuente_url, FOTO, 'Origen.', [{'dia': '2027-05-02', 'titulo': 'Procesión', 'detalle': 'Plaza'}], 'no')]
     assert repo.listar() == [e]
     insertados = [p for s, p in con.log if s.lstrip().startswith('insert into eventos.calendario(')]
     assert len(insertados) == 2                       # siembra inicial

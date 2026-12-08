@@ -54,6 +54,7 @@ export function abrirGuia(u) {
   dialogo.addEventListener('close', () => {
     try { localStorage.setItem(clave(u), '1'); } catch { /* sin almacenamiento */ }
     dialogo.remove();
+    document.dispatchEvent(new CustomEvent('ly:guia-cerrada'));
   });
   document.body.append(dialogo);
   dialogo.showModal();

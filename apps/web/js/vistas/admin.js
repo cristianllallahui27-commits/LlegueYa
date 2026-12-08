@@ -196,6 +196,9 @@ function formularioEvento(ev, lugares, alTerminar) {
     lugares.map(l => el('option', { value: l.slug, selected: l.slug === e.lugar_slug || null }, l.nombre)));
   const inicio = el('input', { id: 'ev-inicio', name: 'inicio', type: 'date', required: true, value: e.inicio || '' });
   const fin = el('input', { id: 'ev-fin', name: 'fin', type: 'date', required: true, value: e.fin || '' });
+  const repite = el('select', { id: 'ev-repite', name: 'repeticion' },
+    [['no', 'adm.rep_no'], ['anual', 'adm.rep_anual'], ['pascua', 'adm.rep_pascua']].map(([v, k]) =>
+      el('option', { value: v, selected: (e.repeticion || 'no') === v || null }, t(k))));
   // Programa por día: una fila por día entre «Empieza» y «Termina»; al cambiar fechas se conserva lo escrito.
   const filasProg = [];   // filas pintadas: { dia, titulo: input, detalle: textarea }
   const escritos = new Map((e.programa || []).map(p => [p.dia, { titulo: p.titulo, detalle: p.detalle }]));   // vive mientras el formulario está abierto
@@ -262,6 +265,7 @@ function formularioEvento(ev, lugares, alTerminar) {
     campo('ev-donde', t('adm.ev_donde'), donde),
     campo('ev-slug', t('adm.ev_ficha'), slug, t('adm.ev_ficha_ayuda')),
     el('div', { class: 'dos-columnas' }, campo('ev-inicio', t('adm.empieza'), inicio), campo('ev-fin', t('adm.termina'), fin)),
+    campo('ev-repite', t('adm.se_repite'), repite, t('adm.se_repite_ayuda')),
     el('fieldset', { class: 'programa-admin' }, el('legend', {}, t('adm.programa')), avisoProg, listaProg),
     campo('ev-foto', t('adm.ev_foto'), el('div', { class: 'foto-fila' }, previa, url,
       el('button', { class: 'boton boton-borde', type: 'button', onclick: () => archivo.click() }, icono('subir'), t('adm.subir_foto')), quitarFoto, archivo, estadoSubida),
@@ -274,7 +278,7 @@ function formularioEvento(ev, lugares, alTerminar) {
     if (!(await confirmar({ titulo: nuevo ? t('adm.publicar_evento') : t('btn.guardar_cambios'), mensaje: nuevo ? t('adm.ev_publicar_msg', { nombre: titulo.value.trim() }) : t('adm.ev_actualizar_msg', { nombre: titulo.value.trim() }), aceptar: nuevo ? t('adm.publicar') : t('adm.guardar') }))) return;
     guardar.disabled = true;
     const datos = { titulo: titulo.value.trim(), descripcion: desc.value.trim(), lugar_texto: donde.value.trim(), lugar_slug: slug.value || null,
-      inicio: inicio.value, fin: fin.value, foto_url: url.value.trim() || null,
+      inicio: inicio.value, fin: fin.value, repeticion: repite.value, foto_url: url.value.trim() || null,
       historia: historia.value.trim(), programa: programaParaEnviar(valoresProg(), inicio.value) };
     try { nuevo ? await api.admin.crearEvento(datos) : await api.admin.editarEvento(e.id, datos); avisar(nuevo ? t('adm.ev_publicado') : t('adm.cambios_guardados')); alTerminar(true); }
     catch (err) { guardar.disabled = false; avisar(err.message); }
@@ -371,11 +375,12 @@ async function pedirMotivo(texto) {
 async function reportes(panel) {
   const { items } = await api.admin.reportes();
   const resolver = async (r, datos, boton) => {
-    if (!datos.suspender_autor && !(await confirmar({ titulo: datos.retirar ? t('adm.retirar_pub') : t('adm.desestimar_reporte'), mensaje: datos.retirar ? t('adm.retirar_pub_msg') : t('adm.desestimar_msg'), aceptar: datos.retirar ? t('adm.retirar') : t('adm.desestimar'), peligro: Boolean(datos.retirar) }))) return;
+    const esCom = r.tipo === 'comentario';
+    if (!datos.suspender_autor && !(await confirmar({ titulo: datos.retirar ? t(esCom ? 'adm.retirar_com' : 'adm.retirar_pub') : t('adm.desestimar_reporte'), mensaje: datos.retirar ? t(esCom ? 'adm.retirar_com_msg' : 'adm.retirar_pub_msg') : t('adm.desestimar_msg'), aceptar: datos.retirar ? t('adm.retirar') : t('adm.desestimar'), peligro: Boolean(datos.retirar) }))) return;
     boton.disabled = true;
     try {
       const x = await api.admin.resolverReporte(r.id, datos);
-      avisar(x.retirado ? (x.autor_suspendido ? t('adm.pub_retirada_susp') : t('adm.pub_retirada')) : t('adm.reporte_desestimado'));
+      avisar(x.retirado ? (x.autor_suspendido ? t('adm.pub_retirada_susp') : t(esCom ? 'adm.com_retirado' : 'adm.pub_retirada')) : t('adm.reporte_desestimado'));
       reportes(panel);
     } catch (e) { boton.disabled = false; avisar(e.message); }
   };
@@ -383,11 +388,12 @@ async function reportes(panel) {
     el('p', { class: 'bajada' }, t('adm.reportes_bajada')),
     items.length ? items.map(r => {
       const p = r.publicacion;
+      const com = r.tipo === 'comentario' ? r.comentario : null;   // reporte de un comentario: texto, autor y enlace a la publicación
       const acciones = el('div', { class: 'post-pie' });
       acciones.append(
-        el('button', { class: 'boton boton-secundario', type: 'button', onclick: ev => resolver(r, { retirar: true, decision: 'Contenido retirado' }, ev.target) }, t('adm.retirar_pub')),
+        el('button', { class: 'boton boton-secundario', type: 'button', onclick: ev => resolver(r, { retirar: true, decision: 'Contenido retirado' }, ev.target) }, t(com || r.tipo === 'comentario' ? 'adm.retirar_com' : 'adm.retirar_pub')),
         el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: async ev => {
-          const motivo = await pedirMotivo(t('adm.motivo_suspender', { nombre: p ? p.autor.nombre : t('adm.la_cuenta') }));
+          const motivo = await pedirMotivo(t('adm.motivo_suspender', { nombre: (com ? com.autor : p && p.autor) ? (com ? com.autor : p.autor).nombre : t('adm.la_cuenta') }));
           if (motivo) resolver(r, { retirar: true, suspender_autor: true, decision: motivo }, ev.target);
         } }, t('adm.retirar_suspender')),
         el('button', { class: 'boton boton-texto', type: 'button', onclick: ev => resolver(r, { retirar: false, decision: 'Sin falta' }, ev.target) }, t('adm.desestimar')));
@@ -396,7 +402,13 @@ async function reportes(panel) {
           el('div', { class: 'crece' }, el('strong', {}, r.motivo), el('span', {}, t('adm.reportado', { cuando: tiempoRelativo(r.creado_en) }))),
           el('span', { class: 'etiqueta-estado revision' }, t('adm.pendiente'))),
         r.detalle ? el('p', { class: 'nota' }, `«${r.detalle}»`) : null,
-        p ? el('div', { class: 'reporte-contenido' },
+        r.tipo === 'comentario' ? el('div', { class: 'reporte-contenido' },
+          el('span', { class: 'etiqueta-estado' }, t('adm.es_comentario')),
+          com ? [el('div', { class: 'cuenta-fila' }, com.autor ? avatar(com.autor) : null, el('strong', {}, (com.autor && com.autor.nombre) || t('adm.la_cuenta'))),
+            el('p', {}, com.texto || '')] : el('p', { class: 'nota' }, t('adm.com_no_existe')),
+          p ? el('p', { class: 'nota' }, t('adm.en_publicacion_de', { nombre: p.autor ? p.autor.nombre : '', texto: (p.texto || t('adm.solo_foto')).slice(0, 140) }),
+            p.lugar_slug ? [' ', el('a', { class: 'enlace-suave', href: `#/lugar/${encodeURIComponent(p.lugar_slug)}` }, t('adm.ver_publicacion'))] : null) : null)
+        : p ? el('div', { class: 'reporte-contenido' },
           el('div', { class: 'cuenta-fila' }, avatar(p.autor), el('strong', {}, p.autor.nombre)),
           p.foto_url ? el('img', { class: 'admin-foto', src: p.foto_url, alt: t('adm.foto_reportada') }) : null,
           el('p', {}, p.texto || t('adm.solo_foto'))) : el('p', { class: 'nota' }, t('adm.pub_no_existe')),

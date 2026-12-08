@@ -84,8 +84,13 @@ def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
             return r
         salida = []
         for rep, pub in comunidad.reportes():
-            salida.append({'id': rep.id, 'motivo': rep.motivo, 'detalle': rep.detalle, 'creado_en': rep.creado_en.isoformat(),
-                           'publicacion': pub_json(VistaPublicacion(pub, 0, False, 0, False)) if pub else None})
+            item = {'id': rep.id, 'tipo': rep.tipo, 'motivo': rep.motivo, 'detalle': rep.detalle, 'creado_en': rep.creado_en.isoformat(),
+                    'publicacion': pub_json(VistaPublicacion(pub, 0, False, 0, False)) if pub else None, 'comentario': None}
+            if rep.tipo == 'comentario':
+                com = comunidad.repo.comentario_admin(rep.comentario_id)
+                if com is not None:
+                    item['comentario'] = {**com_json(VistaComentario(com, 0, False)), 'publicacion_id': com.publicacion_id}
+            salida.append(item)
         return {'items': salida}
 
     @router.post('/reportes/{rid}')
@@ -101,10 +106,14 @@ def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
             return JSONResponse({'detail': str(ex)}, status_code=422)
         suspendido = False
         if e.suspender_autor and acceso is not None:
-            pub = comunidad.repo.publicacion_admin(rep.publicacion_id)
-            if pub and pub.autor.id != u.id:
-                acceso.suspender(pub.autor.id, e.decision or rep.motivo)
-                comunidad.retirar_de_autor(pub.autor.id)
+            # Autor del contenido reportado: el del comentario o el de la publicación.
+            if rep.tipo == 'comentario':
+                objetivo = comunidad.repo.comentario_admin(rep.comentario_id)
+            else:
+                objetivo = comunidad.repo.publicacion_admin(rep.publicacion_id)
+            if objetivo and objetivo.autor.id != u.id:
+                acceso.suspender(objetivo.autor.id, e.decision or rep.motivo)
+                comunidad.retirar_de_autor(objetivo.autor.id)
                 suspendido = True
         return {'id': rid, 'retirado': e.retirar, 'autor_suspendido': suspendido}
 

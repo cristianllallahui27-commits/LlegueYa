@@ -1694,6 +1694,86 @@
           }
         },
         {
+          "name": "Borrar un comentario propio (o cualquiera, si es administración)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/comunidad/comentarios/:cid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "comunidad",
+                "comentarios",
+                ":cid"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "cid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Reportar un comentario",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/comunidad/comentarios/:cid/reportes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "comunidad",
+                "comentarios",
+                ":cid",
+                "reportes"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "cid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"texto\",\n  \"detalle\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Guardar una publicación en mi colección",
           "request": {
             "method": "PUT",
@@ -1943,7 +2023,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ]\n}",
+              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ],\n  \"repeticion\": \"no\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1989,7 +2069,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ]\n}",
+              "raw": "{\n  \"titulo\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"lugar_texto\": \"texto\",\n  \"lugar_slug\": \"texto\",\n  \"inicio\": \"texto\",\n  \"fin\": \"texto\",\n  \"foto_url\": \"texto\",\n  \"historia\": \"\",\n  \"programa\": [\n    {\n      \"dia\": null,\n      \"titulo\": null,\n      \"detalle\": null\n    }\n  ],\n  \"repeticion\": \"no\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

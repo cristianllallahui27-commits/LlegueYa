@@ -5,7 +5,8 @@ import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
 import { TIPOS, hrefSeguro } from '../util.js';
 import { ordenarPorInteres } from '../preferencias.js';
-import { t } from '../i18n.js';
+import { t, tp } from '../i18n.js';
+import { eventoDestacado } from '../portada.js';
 
 function historias(destinos) {
   return el('nav', { class: 'historias', 'aria-label': t('inicio.destinos') },
@@ -16,11 +17,23 @@ function historias(destinos) {
 }
 
 // Portada: una foto real del destino al fondo, titular grande y dos acciones claras.
-function portada(fondo) {
+function etiquetaFiesta({ evento, dias, enCurso }) {
+  const nombre = evento.titulo || evento.nombre || '';
+  if (enCurso) return t('inicio.fiesta_curso', { nombre });
+  if (dias === 0) return t('inicio.fiesta_hoy', { nombre });
+  if (dias === 1) return t('inicio.fiesta_manana', { nombre });
+  return tp('inicio.fiesta_dias', dias, { nombre });
+}
+
+// Si hay una fiesta cerca, la portada usa su foto y la anuncia sobre el título.
+function portada(fondoLugar, fiesta) {
+  const fondo = fiesta && fiesta.evento.foto_url ? { url: fiesta.evento.foto_url, descripcion: fiesta.evento.titulo || '' } : fondoLugar;
   const categorias = ['arqueologico', 'natural', 'cultural', 'gastronomia', 'artesania', 'aventura'];
-  return el('section', { class: 'portada-turistica con-fondo', 'aria-label': t('guia.1.titulo') },
+  return el('section', { class: `portada-turistica con-fondo${fiesta ? ' con-fiesta' : ''}`, 'aria-label': t('guia.1.titulo') },
     fondo ? el('div', { class: 'portada-fondo', 'aria-hidden': 'true' }, foto(fondo, 'natural', { alt: '', ancho: 1200, carga: 'eager' })) : null,
     el('div', { class: 'portada-contenido' },
+      fiesta ? el('a', { class: 'portada-fiesta', href: '#/calendario' },
+        el('strong', {}, etiquetaFiesta(fiesta)), el('span', {}, t('inicio.fiesta_ver'), ' →')) : null,
       el('p', { class: 'portada-etiqueta' }, el('span', { 'aria-hidden': 'true' }), t('inicio.etiqueta')),
       el('h1', {}, `${t('inicio.h1a')} `, el('mark', {}, t('inicio.h1b')), ',', el('br'), t('inicio.h1c')),
       el('p', {}, t('inicio.bajada')),
@@ -73,12 +86,13 @@ function compositor() {
 
 export async function render(vista, ruta, ctx) {
   vaciar(vista, el('p', { class: 'cargando' }, t('inicio.cargando')));
-  let destinos, lugares, destacados = [], anuncios = [];
+  let destinos, lugares, destacados = [], anuncios = [], fiesta = null;
   let soloFotos = true;
   try {
     [destinos, lugares] = await Promise.all([api.destinos(), api.lugares({ limite: 12 })]);
     try { destacados = (await api.destacados()).viajeros; } catch { destacados = []; }
     try { anuncios = (await api.anuncios()).anuncios; } catch { anuncios = []; }
+    try { fiesta = eventoDestacado((await api.eventos()).items); } catch { fiesta = null; }
   } catch (e) {
     vaciar(vista, error(e.message, () => render(vista, ruta, ctx)));
     return;
@@ -148,7 +162,7 @@ export async function render(vista, ruta, ctx) {
       onclick: () => { soloFotos = valor; pintarFiltro(); recargar(); } }, nombre)));
   pintarFiltro();
 
-  vaciar(vista, el('div', {}, portada(fondo), historias(destinos.destinos), viajerosDestacados(destacados), compositor(),
+  vaciar(vista, el('div', {}, portada(fondo, fiesta), historias(destinos.destinos), viajerosDestacados(destacados), compositor(),
     filtro, zonaVacia, lista, zonaMas));
   zonaMas.append(masBoton);
   masBoton.hidden = true;

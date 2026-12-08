@@ -6,12 +6,63 @@ import { avisar, el, icono, vaciar } from './dom.js';
 import { alCambiarSesion, estado, pedirAcceso } from './estado.js';
 import { colocarPanel, hrefSeguro, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
 import { t } from './i18n.js';
+import { guiaVista } from './guia.js';
 
 const CLAVE_POSICION = 'ly_willaq_posicion';
 const CLAVE_REGISTRO = 'ly_willaq_registro';
 const panel = () => document.getElementById('willaq-panel');
 const burbujaBoton = () => document.getElementById('willaq-boton');
 let presentado = false;
+
+// ---------------------------------------------------------------- Globito de bienvenida
+// Se detecta al cargar el módulo, antes de que app.js consuma «ly_saludo» y limpie «?estado=».
+const AL_ENTRAR = (() => {
+  try { return Boolean(sessionStorage.getItem('ly_saludo')) || new URLSearchParams(location.search).get('estado') === 'bienvenido'; } catch { return false; }
+})();
+let globo = null, globoTimer = null, saludoPendiente = AL_ENTRAR;
+
+function ocultarGlobo() {
+  clearTimeout(globoTimer);
+  if (globo) { globo.hidden = true; globo.textContent = ''; }
+  burbujaBoton()?.classList.remove('saludando');
+}
+
+// Si hay un diálogo abierto (guía de bienvenida), espera a que se cierre para que el globito se vea.
+function mostrarGlobo(intentos = 0) {
+  if (document.querySelector('dialog[open]') && intentos < 40) { setTimeout(() => mostrarGlobo(intentos + 1), 750); return; }
+  const b = burbujaBoton();
+  if (!globo || !b || document.body.classList.contains('con-puerta')) return;
+  const r = b.getBoundingClientRect();
+  globo.textContent = t('willaq.globo');
+  globo.hidden = false;
+  const aLaIzquierda = r.left + r.width / 2 < innerWidth / 2;
+  globo.classList.toggle('a-la-izquierda', aLaIzquierda);
+  Object.assign(globo.style, { bottom: `${Math.max(8, innerHeight - r.top + 12)}px`, top: 'auto',
+    left: aLaIzquierda ? `${Math.max(8, r.left)}px` : 'auto', right: aLaIzquierda ? 'auto' : `${Math.max(8, innerWidth - r.right)}px` });
+  b.classList.add('saludando');
+  clearTimeout(globoTimer);
+  globoTimer = setTimeout(ocultarGlobo, 5000);
+}
+
+// Con la guía de bienvenida por abrirse, el globito espera a que se cierre (tope de 15 s si no llega a abrirse).
+function programarGlobo(u) {
+  if (guiaVista(u)) { setTimeout(() => mostrarGlobo(), 700); return; }
+  let hecho = false;
+  const ir = () => { if (hecho) return; hecho = true; clearTimeout(tope); document.removeEventListener('ly:guia-cerrada', alCerrar); setTimeout(() => mostrarGlobo(), 400); };
+  const alCerrar = () => ir();
+  const tope = setTimeout(ir, 15000);
+  document.addEventListener('ly:guia-cerrada', alCerrar);
+}
+
+// Al entrar (registro, inicio de sesión o Google) o la primera vez que esta cuenta ve la app.
+function evaluarGlobo() {
+  const u = estado.usuario;
+  if (!u || !globo) return;
+  const llave = `ly:willaq-presentado:${u.id ?? u.correo ?? u.nombre}`;
+  let nuevo = false;
+  try { nuevo = !localStorage.getItem(llave); localStorage.setItem(llave, '1'); } catch { /* sin almacenamiento */ }
+  if (saludoPendiente || nuevo) { saludoPendiente = false; programarGlobo(u); }
+}
 
 // ---------------------------------------------------------------- Conversación
 function lista() { return panel().querySelector('[data-willaq-mensajes]'); }
@@ -246,6 +297,7 @@ function hacerArrastrable() {
 
 // ---------------------------------------------------------------- Abrir / cerrar
 export function abrir() {
+  ocultarGlobo();
   const p = panel();
   p.hidden = false;
   ubicarPanel();
@@ -268,6 +320,14 @@ export function cerrar() {
 }
 
 export function iniciarWillaq() {
+  globo = el('div', { class: 'willaq-globo', role: 'status', 'aria-live': 'polite', hidden: true, onclick: ocultarGlobo });
+  document.body.append(globo);
+  alCambiarSesion(evaluarGlobo);
+  // Si se abre un diálogo con el globito a la vista, se oculta y vuelve cuando no haya ninguno abierto.
+  new MutationObserver(() => {
+    if (!globo.hidden && document.querySelector('dialog[open]')) { ocultarGlobo(); setTimeout(() => mostrarGlobo(), 500); }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+  burbujaBoton().addEventListener('pointerdown', ocultarGlobo);
   // Sin posición guardada, la burbuja vive en la esquina inferior derecha (CSS),
   // así queda bien aunque la página cargue oculta o con tamaño cero.
   const guardada = leerPosicion();

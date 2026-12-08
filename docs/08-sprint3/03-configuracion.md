@@ -20,7 +20,7 @@ Leyenda de entornos: **Local** = `iniciar-llegueya.bat` o `uvicorn` con `.env`; 
 | `ADMIN_CORREOS` | Correos con acceso al panel de administración, separados por comas | Opcional | Opcional | Obligatoria | Decisión del equipo |
 | `DB_CATALOGO_DSN` | Cadena PostgreSQL del Catálogo | Vacía (memoria) | La arma `compose.yaml` hacia el contenedor `db` | Obligatoria | Supabase > Connect > Session pooler, usuario `llegueya_catalogo.<ref>` |
 | `DB_COMUNIDAD_DSN` | Cadena PostgreSQL de Comunidad | Vacía (memoria) | La arma `compose.yaml` | Obligatoria | Igual, usuario `llegueya_comunidad.<ref>` |
-| `COMUNIDAD_AUTOPUBLICAR` | Publica sin moderar | `true` (lo fija el `.bat`) | `true` por defecto | `false` (fijada en `render.yaml`) | Solo `true` en desarrollo |
+| `COMUNIDAD_AUTOPUBLICAR` | Publica sin moderar | `true` (lo fija el `.bat`) | `true` por defecto | `true` (fijada en `render.yaml`) | `true`: publica sin revisión previa; `false` activa la moderación previa |
 | `GEMINI_API_KEY` | Clave de la API de Gemini; vacía = sin IA | Opcional | Opcional | Opcional | Google AI Studio > Get API key |
 | `GEMINI_API_KEY_FILE` | Alternativa: ruta a un archivo que contiene la clave | Opcional | No se usa | No se usa | Archivo local fuera de Git |
 | `GEMINI_MODEL` | Modelo de Gemini; vacía = el modelo por defecto del código | Opcional | Opcional | Opcional | Nombre vigente en Google AI Studio |

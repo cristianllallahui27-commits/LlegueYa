@@ -53,7 +53,7 @@ def test_lista_de_administradores():
 
 # ------------------------------------------------------------------ Comunidad: moderación
 def test_moderacion_y_retiro_de_cuenta(tmp_path):
-    c = Comunidad(ComunidadMemoria(), AlmacenLocal(tmp_path))
+    c = Comunidad(ComunidadMemoria(), AlmacenLocal(tmp_path), autopublicar=False)   # moderación previa explícita
     ana, falsa = Autor('a', 'Ana'), Autor('f', 'Falsa')
     p1 = c.publicar(ana, 'Hola desde Quinua').publicacion
     p2 = c.publicar(falsa, 'Compra seguidores aquí').publicacion

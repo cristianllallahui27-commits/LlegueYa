@@ -10,7 +10,7 @@ from .aplicacion import Calendario
 def evento_json(e, suscrito=False):
     return {'id': e.id, 'titulo': e.titulo, 'descripcion': e.descripcion, 'lugar': e.lugar_texto,
             'lugar_slug': e.lugar_slug, 'inicio': e.inicio.isoformat(), 'fin': e.fin.isoformat(),
-            'estado': e.estado, 'fecha_referencial': e.fecha_referencial, 'fuente': e.fuente,
+            'estado': e.estado, 'repeticion': e.repeticion, 'fecha_referencial': e.fecha_referencial, 'fuente': e.fuente,
             'fuente_url': e.fuente_url, 'foto_url': e.foto_url, 'historia': e.historia,
             'programa': [{'dia': d.dia.isoformat(), 'titulo': d.titulo, 'detalle': d.detalle} for d in e.programa],
             'suscrito': suscrito}
@@ -32,6 +32,7 @@ class EventoEntrada(BaseModel):
     foto_url: Optional[str] = Field(default=None, max_length=300)
     historia: str = Field(default='', max_length=1200)
     programa: list[DiaProgramaEntrada] = Field(default_factory=list, max_length=31)
+    repeticion: str = Field(default='no', max_length=10)
 
 
 class SuscripcionEntrada(BaseModel):
@@ -56,12 +57,14 @@ def crear_router(calendario: Calendario, verificar: VerificadorSesion) -> APIRou
         return None
 
     def datos_de(entrada):
-        d = entrada.model_dump(exclude={'historia', 'programa'})
+        d = entrada.model_dump(exclude={'historia', 'programa', 'repeticion'})
         # Si el cliente no envía historia/programa (clientes anteriores), al editar se conservan los guardados.
         if 'historia' in entrada.model_fields_set:
             d['historia'] = entrada.historia
         if 'programa' in entrada.model_fields_set:
             d['programa'] = [x.model_dump() for x in entrada.programa]
+        if 'repeticion' in entrada.model_fields_set:
+            d['repeticion'] = entrada.repeticion
         d['lugar_slug'] = d['lugar_slug'] or None
         d['foto_url'] = d['foto_url'] or None
         return d

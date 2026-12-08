@@ -137,12 +137,12 @@ try {
   });
   await paso('Me gusta optimista y persistente', async () => {
     await page.locator('.post:not(.lugar) .accion[aria-label="Me gusta"]').first().click();
-    await page.getByText('1 me gusta').first().waitFor();
+    await page.locator('.post:not(.lugar) .accion[aria-label="1 me gusta"]').first().waitFor();
     await page.reload();
-    await page.getByText('1 me gusta').first().waitFor();
+    await page.locator('.post:not(.lugar) .accion[aria-label="1 me gusta"]').first().waitFor();
   });
   await paso('Comentar y responder en hilo', async () => {
-    await page.locator('.post:not(.lugar) .ver-comentarios').first().click();
+    await page.locator('.post:not(.lugar) .accion[aria-label="Comentar"]').first().click();
     await page.fill('#comentario-texto', '¿A qué hora sale el colectivo?');
     await page.locator('#form-comentario button').click();
     await page.locator('.comentario').first().waitFor();

@@ -190,7 +190,7 @@ def test_guardados_privados(tmp_path):
 # ------------------------------------------------------------------ Eventos
 def test_calendario_proximos_por_mes_y_suscripciones():
     cal = Calendario(EventosMemoria(), hoy=lambda: date(2026, 12, 10))
-    assert cal.proximos()[0].titulo == 'Semana Santa en Ayacucho'      # el 9-dic ya pasó
+    assert [e.titulo for e in cal.proximos()[:2]] == ['Carnaval Ayacuchano', 'Semana Santa en Ayacucho']      # la Batalla pasa a 2027-12-09
     assert [e.titulo for e in cal.proximos('2027-07')] == ['Vilcas Raymi']
     eid = EVENTOS_DEMO[1].id
     assert cal.suscribir('u1', eid, True) and eid in cal.mis_suscripciones('u1')

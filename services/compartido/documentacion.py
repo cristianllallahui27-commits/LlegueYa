@@ -77,6 +77,8 @@ ENDPOINTS = {
     'PUT /api/v1/comunidad/guardados/{pid}': ('Guardar una publicación en mi colección', 'S'),
     'GET /api/v1/comunidad/motivos-reporte': ('Motivos válidos para reportar', 'P'),
     'POST /api/v1/comunidad/publicaciones/{pid}/reportes': ('Reportar una publicación', 'S'),
+    'DELETE /api/v1/comunidad/comentarios/{cid}': ('Borrar un comentario propio (o cualquiera, si es administración)', 'S'),
+    'POST /api/v1/comunidad/comentarios/{cid}/reportes': ('Reportar un comentario', 'S'),
     'GET /api/v1/comunidad/yo': ('Mis publicaciones y guardados', 'S'),
     'GET /api/v1/comunidad/fotos/{fid}': ('Foto de una publicación visible', 'P'),
     'GET /api/v1/eventos': ('Próximos eventos y festividades', 'P'),

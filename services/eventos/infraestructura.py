@@ -7,25 +7,34 @@ GUIA = 'https://cdn.www.gob.pe/uploads/document/file/5534841/4924195-guia-del-vi
 
 # Fechas tradicionales publicadas en la Guía del viajero (PROMPERÚ). Se marcan
 # como referenciales hasta que un organizador o administrador las confirme.
+CARNAVAL_HISTORIA = ('El Carnaval Ayacuchano es una de las fiestas populares más importantes de la región, celebrada en febrero '
+                     'con comparsas, coplas, el contrapunteo y la participación de los barrios de Huamanga. Fue declarado '
+                     'Patrimonio Cultural de la Nación. Sus fechas exactas se confirman cada año.')
 EVENTOS_DEMO = (
     Evento('e0000001-0000-4000-8000-000000000001', 'Aniversario de la Batalla de Ayacucho',
            'Ceremonias y actividades por la batalla del 9 de diciembre de 1824.', 'Pampa de Ayacucho, Quinua',
            'santuario-pampa-de-ayacucho', date(2026, 12, 9), date(2026, 12, 9), 'confirmado', True,
-           'Guía del viajero Ayacucho · PROMPERÚ', GUIA),
+           'Guía del viajero Ayacucho · PROMPERÚ', GUIA, repeticion='anual'),
     Evento('e0000001-0000-4000-8000-000000000002', 'Semana Santa en Ayacucho',
            'Procesiones, música y la ciudad llena de visitantes. Del Domingo de Ramos al Domingo de Pascua.',
            'Centro histórico de Huamanga', 'plaza-mayor-huamanga', date(2027, 3, 21), date(2027, 3, 28),
-           'confirmado', True, 'Calendario litúrgico 2027 · Guía del viajero Ayacucho', GUIA),
+           'confirmado', True, 'Calendario litúrgico 2027 · Guía del viajero Ayacucho', GUIA, repeticion='pascua'),
     Evento('e0000001-0000-4000-8000-000000000003', 'Aniversario de la fundación de Huamanga',
            'Recuerda la fundación española de San Juan de la Frontera de Huamanga en 1540.',
            'Huamanga', 'plaza-mayor-huamanga', date(2027, 4, 25), date(2027, 4, 25), 'confirmado', True,
-           'Wikipedia · Ayacucho', 'https://es.wikipedia.org/wiki/Ayacucho'),
+           'Wikipedia · Ayacucho', 'https://es.wikipedia.org/wiki/Ayacucho', repeticion='anual'),
     Evento('e0000001-0000-4000-8000-000000000004', 'Vilcas Raymi',
            'Escenificación y fiesta en el complejo inca de Vilcashuamán.', 'Vilcashuamán', 'vilcashuaman',
-           date(2027, 7, 28), date(2027, 7, 29), 'confirmado', True, 'Guía del viajero Ayacucho · PROMPERÚ', GUIA),
+           date(2027, 7, 28), date(2027, 7, 29), 'confirmado', True, 'Guía del viajero Ayacucho · PROMPERÚ', GUIA,
+           repeticion='anual'),
     Evento('e0000001-0000-4000-8000-000000000005', 'Yaku Raymi',
            'Fiesta del agua en la provincia de Lucanas.', 'Lucanas', None,
-           date(2027, 8, 20), date(2027, 8, 26), 'confirmado', True, 'Guía del viajero Ayacucho · PROMPERÚ', GUIA),
+           date(2027, 8, 20), date(2027, 8, 26), 'confirmado', True, 'Guía del viajero Ayacucho · PROMPERÚ', GUIA,
+           repeticion='anual'),
+    Evento('e0000001-0000-4000-8000-000000000006', 'Carnaval Ayacuchano',
+           'Fiesta popular de febrero con comparsas, coplas y contrapunteo en las calles de Huamanga. Su fecha cambia cada año según la Pascua.',
+           'Huamanga', 'plaza-mayor-huamanga', date(2027, 2, 6), date(2027, 2, 9), 'confirmado', True,
+           'Guía del viajero Ayacucho · PROMPERÚ', GUIA, None, CARNAVAL_HISTORIA, (), 'pascua'),
 )
 
 
@@ -56,7 +65,7 @@ class RepositorioMemoria:
 
 
 COLUMNAS = ('id, titulo, descripcion, lugar_texto, lugar_slug, inicio, fin, estado, fecha_referencial, '
-            'fuente, fuente_url, foto_url, historia, programa')
+            'fuente, fuente_url, foto_url, historia, programa, repeticion')
 
 
 class RepositorioPostgres:
@@ -87,23 +96,23 @@ class RepositorioPostgres:
     def _valores(e):
         programa = [{'dia': d.dia.isoformat(), 'titulo': d.titulo, 'detalle': d.detalle} for d in e.programa]
         return (e.id, e.titulo, e.descripcion, e.lugar_texto, e.lugar_slug, e.inicio, e.fin, e.estado,
-                e.fecha_referencial, e.fuente, e.fuente_url, e.foto_url, e.historia, json.dumps(programa, ensure_ascii=False))
+                e.fecha_referencial, e.fuente, e.fuente_url, e.foto_url, e.historia, json.dumps(programa, ensure_ascii=False), e.repeticion)
 
     @staticmethod
     def _a_evento(f):
         (id_, titulo, descripcion, lugar_texto, lugar_slug, inicio, fin, estado, referencial, fuente, fuente_url,
-         foto_url, historia, programa) = f
+         foto_url, historia, programa, repeticion) = f
         dias = tuple(DiaPrograma(date.fromisoformat(d['dia']), d['titulo'], d.get('detalle', '')) for d in programa or ())
         return Evento(str(id_), titulo, descripcion, lugar_texto, lugar_slug, inicio, fin, estado, referencial,
-                      fuente, fuente_url, foto_url, historia, dias)
+                      fuente, fuente_url, foto_url, historia, dias, repeticion)
 
     def _upsert(self, cur, e):
-        cur.execute(f"""insert into eventos.calendario({COLUMNAS}) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+        cur.execute(f"""insert into eventos.calendario({COLUMNAS}) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
                         on conflict (id) do update set titulo = excluded.titulo, descripcion = excluded.descripcion,
                           lugar_texto = excluded.lugar_texto, lugar_slug = excluded.lugar_slug, inicio = excluded.inicio,
                           fin = excluded.fin, estado = excluded.estado, fecha_referencial = excluded.fecha_referencial,
                           fuente = excluded.fuente, fuente_url = excluded.fuente_url, foto_url = excluded.foto_url,
-                          historia = excluded.historia, programa = excluded.programa, actualizado_en = now()""",
+                          historia = excluded.historia, programa = excluded.programa, repeticion = excluded.repeticion, actualizado_en = now()""",
                     self._valores(e))
 
     def _sembrar(self):

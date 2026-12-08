@@ -60,7 +60,7 @@ services:
       - key: DB_NOTIFICACIONES_DSN
         sync: false
       - key: COMUNIDAD_AUTOPUBLICAR
-        value: "false"
+        value: "true"
       # Asistente Willaq Uma
       - key: GEMINI_API_KEY
         sync: false

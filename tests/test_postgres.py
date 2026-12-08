@@ -91,7 +91,7 @@ def test_comunidad_flujo_completo_con_rls(dsn, tmp_path):
     from services.comunidad.infraestructura import AlmacenLocal, RepositorioPostgres
     repo = RepositorioPostgres(dsn['comunidad'])
     ana, beto = Autor(str(uuid.uuid4()), 'Ana'), Autor(str(uuid.uuid4()), 'Beto')
-    moderada = Comunidad(repo, AlmacenLocal(tmp_path))
+    moderada = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=False)
     pendiente = moderada.publicar(ana, 'Llegué a Wari temprano', 'complejo-arqueologico-wari')
     assert pendiente.publicacion.estado == 'en_revision'
     assert [v.publicacion.id for v in moderada.muro(ana.id)] == [pendiente.publicacion.id]
@@ -130,6 +130,38 @@ def test_comunidad_flujo_completo_con_rls(dsn, tmp_path):
     assert vista.likes == 1 and vista.comentarios == 2 and vista.guardada and not vista.me_gusta
 
 
+def test_borrar_y_reportar_comentarios_con_rls(dsn, tmp_path):
+    from services.comunidad.aplicacion import Comunidad
+    from services.comunidad.dominio import Autor, NoEncontrado, SinPermiso
+    from services.comunidad.infraestructura import AlmacenLocal, RepositorioPostgres
+    repo = RepositorioPostgres(dsn['comunidad'])
+    c = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=True)
+    ana, beto, carla = (Autor(str(uuid.uuid4()), n) for n in ('Ana Del', 'Beto Del', 'Carla Del'))
+    pid = c.publicar(ana, 'Publicación con hilo').publicacion.id
+    k1 = c.comentar(beto, pid, 'Raíz').comentario
+    k2 = c.comentar(ana, pid, 'Respuesta', k1.id).comentario
+    c.comentar(beto, pid, 'Respuesta de la respuesta', k2.id)
+    k4 = c.comentar(ana, pid, 'Otro hilo').comentario
+    with pytest.raises(SinPermiso):
+        c.borrar_comentario(ana.id, k1.id)                      # ajeno
+    assert not repo.retirar_comentario_propio(ana.id, k1.id)    # y la política tampoco lo permite
+    assert repo.contar_comentarios([pid], None)[pid] == 4
+    c.borrar_comentario(beto.id, k1.id)                         # propio: borrado lógico
+    assert [v.comentario.id for v in c.hilo(pid, ana.id)] == [k4.id]
+    assert repo.contar_comentarios([pid], None)[pid] == 1
+    with pytest.raises(NoEncontrado):
+        c.borrar_comentario(beto.id, k1.id)
+    assert repo.comentario_admin(k1.id).estado == 'retirado'     # la fila sigue
+    # Reportar: idempotente, no el propio, y administración retira el reportado.
+    r, nuevo = c.reportar_comentario(carla.id, k4.id, 'Otro', 'Detalle')
+    assert nuevo and not c.reportar_comentario(carla.id, k4.id, 'Otro')[1]
+    guardado = next(x for x in repo.reportes('pendiente') if x.id == r.id)
+    assert guardado.tipo == 'comentario' and guardado.comentario_id == k4.id and guardado.publicacion_id == pid
+    assert guardado.detalle == 'Detalle'
+    c.resolver_reporte(r.id, True)
+    assert c.hilo(pid, None) == [] and not any(x.id == r.id for x in repo.reportes('pendiente'))
+
+
 def test_rls_impide_escribir_como_otro_usuario(dsn):
     import psycopg
     ana, beto = str(uuid.uuid4()), str(uuid.uuid4())
@@ -147,7 +179,7 @@ def test_moderacion_administrativa_con_rls(dsn, tmp_path):
     from services.comunidad.dominio import Autor
     from services.comunidad.infraestructura import AlmacenLocal, RepositorioPostgres
     repo = RepositorioPostgres(dsn['comunidad'])
-    c = Comunidad(repo, AlmacenLocal(tmp_path))
+    c = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=False)
     ana, falsa = Autor(str(uuid.uuid4()), 'Ana Mod'), Autor(str(uuid.uuid4()), 'Falsa')
     p = c.publicar(ana, 'Pendiente de revisión').publicacion
     q = c.publicar(falsa, 'Spam').publicacion

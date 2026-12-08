@@ -6,7 +6,7 @@ import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, esFotoSubida, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
 import { t } from './i18n.js';
-import { TIPOS, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaDia, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textoComentarios, textoLikes, tiempoRelativo } from './util.js';
+import { TIPOS, conteo, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaComentarios, etiquetaDia, etiquetaLikes, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textosFoto, tiempoRelativo } from './util.js';
 
 // Icono simple de la categoría (cerámica, plato, pirámide…). Si el tipo no existe usa el pin genérico.
 export function iconoTipo(tipo, clase = 'ico ico-tipo') {
@@ -44,15 +44,19 @@ export function foto(f, tipo, { alt = '', carga = 'lazy', ancho = 1080 } = {}) {
   const respaldo = () => el('div', { class: `sin-foto ${tipo || ''}`, role: 'img', 'aria-label': alt || t('foto.sin_alt') },
     iconoTipo(tipo, 'ico ico-sinfoto'), el('span', {}, t('foto.sin_1'), el('br'), t('foto.sin_2')));
   if (!f) return respaldo();
-  const img = el('img', { src: f.url.replace(/width=\d+/, `width=${ancho}`), alt: alt || f.descripcion || '', loading: carga, decoding: 'async' });
+  const img = el('img', { src: f.url.replace(/width=\d+/, `width=${ancho}`), alt: alt || textosFoto(f).alt, loading: carga, decoding: 'async' });
   img.addEventListener('error', () => img.replaceWith(respaldo()), { once: true });
   return img;
 }
 
 export function credito(f) {
-  if (!f) return null;
-  return el('a', { class: 'credito', href: f.fuente_url, target: '_blank', rel: 'noopener', title: `${f.autor} · ${f.licencia}` },
-    t('foto.credito', { autor: f.autor }));
+  const x = textosFoto(f);
+  if (!x.credito) return null;   // sin autor ni licencia no hay nada que acreditar (y nunca se escribe «null»)
+  const texto = x.autor ? t('foto.credito', { autor: x.autor }) : t('visor.credito', { credito: x.credito });
+  const enlace = f && hrefSeguro(f.fuente_url);
+  return enlace
+    ? el('a', { class: 'credito', href: enlace, target: '_blank', rel: 'noopener', title: x.credito }, texto)
+    : el('span', { class: 'credito', title: x.credito }, texto);
 }
 
 function carrusel(fotos, tipo, nombre) {
@@ -130,9 +134,10 @@ function abrirVisor(fotos, inicio, nombre) {
   const dialogo = el('dialog', { class: 'visor', 'aria-label': t('foto.fotos_de', { nombre }) });
   const pintar = () => {
     const f = lista[i];
-    img.src = f.url.replace(/width=\d+/, 'width=1600');
-    img.alt = f.descripcion || nombre;
-    pie.textContent = t('visor.pie', { i: i + 1, n: lista.length, autor: f.autor, licencia: f.licencia });
+    const x = textosFoto(f, nombre);
+    img.src = String(f.url).replace(/width=\d+/, 'width=1600');
+    img.alt = x.alt;
+    pie.textContent = [t('visor.pos', { i: i + 1, n: lista.length }), x.credito ? t('visor.credito', { credito: x.credito }) : ''].filter(Boolean).join(' · ');
   };
   const mover = d => { i = (i + d + lista.length) % lista.length; pintar(); };
   dialogo.append(
@@ -153,13 +158,17 @@ export function galeria(fotos, tipo, nombre, clase = 'post-media') {
   const lista = fotos && fotos.length ? fotos : [null];
   const contenedor = el('div', { class: clase }, carrusel(lista, tipo, nombre));
   const primera = lista[0];
-  if (primera) contenedor.append(credito(primera));
+  const c0 = primera ? credito(primera) : null;
+  if (c0) contenedor.append(c0);   // append(null) escribiría «null» en pantalla
   const pista = contenedor.querySelector('.carrusel');
   if (lista.length > 1) {
     pista.addEventListener('ly:foto', ev => {
       const f = lista[ev.detail];
-      const c = contenedor.querySelector('.credito');
-      if (f && c) { c.textContent = t('foto.credito', { autor: f.autor }); c.href = f.fuente_url; c.title = `${f.autor} · ${f.licencia}`; }
+      if (!f) return;
+      const viejo = contenedor.querySelector('.credito'), nuevo = credito(f);
+      if (viejo && nuevo) viejo.replaceWith(nuevo);
+      else if (viejo) viejo.remove();
+      else if (nuevo) contenedor.append(nuevo);
     });
   }
   if (clase !== 'ficha-portada') return contenedor;
@@ -177,6 +186,17 @@ export function galeria(fotos, tipo, nombre, clase = 'post-media') {
       foto(f, tipo, { alt: '', ancho: 160 }))));
   pista.addEventListener('ly:foto', ev => [...miniaturas.children].forEach((m, j) => m.classList.toggle('activa', j === ev.detail)));
   return el('div', { class: 'galeria-ficha' }, contenedor, miniaturas);
+}
+
+// Botón de la fila de acciones con el número al lado del ícono (estilo Instagram). `pintar(n)` fija número y etiqueta accesible.
+function botonConteo(nombreIcono, etiquetaDe, n, presionado, alPulsar) {
+  const cuenta = el('span', { class: 'cuenta', 'aria-hidden': 'true' });
+  const b = el('button', { class: 'accion accion-conteo', type: 'button' }, icono(nombreIcono), cuenta);
+  if (presionado !== null) b.setAttribute('aria-pressed', String(Boolean(presionado)));
+  b.pintar = valor => { cuenta.textContent = conteo(valor); b.setAttribute('aria-label', etiquetaDe(valor)); };
+  b.pintar(n);
+  b.addEventListener('click', () => alPulsar(b));
+  return b;
 }
 
 function botonAccion(nombreIcono, etiqueta, presionado, alPulsar) {
@@ -252,24 +272,23 @@ export function insigniaConfianza(rep, clase = 'insignia-confianza') {
 
 export function postViajero(p, { alComentar, alReportar, lugares = new Map() } = {}) {
   const lugar = p.lugar_slug ? lugares.get(p.lugar_slug) : null;
-  const likes = el('p', { class: 'post-likes' }, textoLikes(p.likes));
-  let total = p.likes;
+  let total = p.likes || 0;
 
-  const meGusta = botonAccion('corazon', t('com.me_gusta'), p.me_gusta,
+  const meGusta = botonConteo('corazon', etiquetaLikes, total, p.me_gusta,
     conSesion(t('com.pedir_like'), async b => {
       const activo = b.getAttribute('aria-pressed') !== 'true';
       // Respuesta optimista y reversible (SDD 7.5): si falla, se deshace y se avisa.
       b.setAttribute('aria-pressed', String(activo));
       b.classList.toggle('latido', activo);
-      total += activo ? 1 : -1;
-      likes.textContent = textoLikes(total);
+      total = Math.max(0, total + (activo ? 1 : -1));
+      b.pintar(total);
       try {
         const r = await api.like('publicacion', p.id, activo);
-        total = r.likes; likes.textContent = textoLikes(total);
+        total = r.likes; b.pintar(total);
         if (activo && lugar) registrarInteres({ lugar: lugar.slug, tipo: lugar.tipo, destino: lugar.destino }, 2);
       } catch (e) {
         b.setAttribute('aria-pressed', String(!activo));
-        total += activo ? -1 : 1; likes.textContent = textoLikes(total);
+        total = Math.max(0, total + (activo ? -1 : 1)); b.pintar(total);
         avisar(e.message);
       }
     }));
@@ -282,9 +301,9 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
       catch (e) { b.setAttribute('aria-pressed', String(!activo)); avisar(e.message); }
     }));
 
-  const verComentarios = el('button', { class: 'ver-comentarios', type: 'button' }, textoComentarios(p.comentarios));
-  const abrir = () => alComentar && alComentar(p, n => { verComentarios.textContent = textoComentarios(n); });
-  verComentarios.addEventListener('click', abrir);
+  // Los comentarios solo se ven al pulsar el ícono: en la tarjeta va únicamente el número.
+  const comentar = botonConteo('comentario', etiquetaComentarios, p.comentarios || 0, null, () => abrir());
+  const abrir = () => alComentar && alComentar(p, n => comentar.pintar(n));
 
   const rep = p.autor_reputacion;
   return el('article', { class: `post${rep && rep.nivel ? ` post-${rep.nivel}` : ''}`, dataset: { id: p.id } },
@@ -299,13 +318,10 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
         ? el('button', { class: 'boton-icono post-reportar', type: 'button', 'aria-label': t('post.reportar_de', { nombre: p.autor.nombre }), title: t('post.reportar'), onclick: () => alReportar(p) }, icono('bandera'))
         : null),
     p.foto_url ? el('div', { class: 'post-media' }, el('img', { src: p.foto_url, alt: t('post.foto_de', { nombre: p.autor.nombre }), loading: 'lazy' })) : null,
-    el('div', { class: 'post-acciones' }, meGusta,
-      botonAccion('comentario', t('comentarios.cero'), false, abrir),
+    el('div', { class: 'post-acciones post-acciones-ig' }, meGusta, comentar,
       botonAccion('compartir', t('compartir.titulo'), false, () => compartirEnlace({ tipo: 'publicacion', ref: p.id, etiqueta: t('post.de', { nombre: p.autor.nombre }) })),
-      el('span', { class: 'derecha' }, guardar)),
-    el('div', { class: 'post-cuerpo' }, likes,
-      p.texto ? el('p', { class: 'post-texto' }, el('strong', {}, p.autor.nombre), p.texto) : null,
-      verComentarios));
+      guardar),
+    p.texto ? el('div', { class: 'post-cuerpo' }, el('p', { class: 'post-texto' }, el('strong', {}, p.autor.nombre), p.texto)) : null);
 }
 
 export function vacio(titulo, texto, accion) {

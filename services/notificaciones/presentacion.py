@@ -1,4 +1,5 @@
 """API de Notificaciones: la campana del usuario con sesión."""
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from services.compartido.sesion import VerificadorSesion
@@ -21,6 +22,8 @@ def crear_router(notificaciones: Notificaciones, verificar: VerificadorSesion) -
         u = await verificar(request)
         if u is None:
             return JSONResponse(SESION, status_code=401)
+        if getattr(u, 'admin', False):
+            await run_in_threadpool(notificaciones.sincronizar_admin, u.id)   # los reportes nuevos llegan a la campana de cada administrador
         return JSONResponse({'items': [notificacion_json(n) for n in notificaciones.listar(u.id, limite)],
                              'sin_leer': notificaciones.sin_leer(u.id)}, headers={'Cache-Control': 'no-store'})
 

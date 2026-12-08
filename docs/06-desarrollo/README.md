@@ -35,7 +35,7 @@ Variables útiles en `.env`:
 |---|---|
 | `SUPABASE_PROJECT_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_GOOGLE_ACTIVO` | Activan las cuentas con correo y el botón de Google. |
 | `DB_CATALOGO_DSN`, `DB_COMUNIDAD_DSN` | Leen y escriben en PostgreSQL con los logins `llegueya_*` (ver `supabase/manual/`). Vacías = memoria. |
-| `COMUNIDAD_AUTOPUBLICAR=true` | Solo en local: publica sin esperar moderación. Por defecto queda «En revisión». |
+| `COMUNIDAD_AUTOPUBLICAR` | Por defecto `true`: se publica al instante y el administrador retira lo que no sea turístico o falte el respeto. Con `false` vuelve la revisión previa («En revisión»). |
 | `CATALOGO_CACHE_TTL` | Segundos de caché del catálogo (60 por defecto). |
 | `ADMIN_CORREOS` | Correos con acceso al panel de administración, separados por comas. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Opcionales: con clave, Willaq Uma usa Gemini solo para redactar; sin ella responde con su motor de reglas. |

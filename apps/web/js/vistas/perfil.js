@@ -6,7 +6,7 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { actualizarUsuario, estado, pedirAcceso } from '../estado.js';
 import { precioPlan } from '../util.js';
 import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
-import { cambiarSonido, sonar, sonidoActivo } from '../sonido.js';
+import { cambiarSonido, sonar, sonarChaski, sonidoActivo } from '../sonido.js';
 import { abrirGuia } from '../guia.js';
 import { borrarIntereses, tieneIntereses } from '../preferencias.js';
 import { PERSONAS, dataUrlABlob, dibujoPersona, fotoAntigua, guardarAvatar, leerAvatar, reducirFoto, tieneFotoSubida } from '../avatarlocal.js';
@@ -111,6 +111,7 @@ function miCuenta(u) {
     el('h3', { class: 'titulo-bloque' }, t('perfil.preferencias')),
     el('label', { class: 'casilla' }, casillaSonido, t('perfil.sonido_etiqueta')),
     el('p', { class: 'nota' }, t('perfil.sonido_nota')),
+    el('button', { class: 'boton boton-borde', type: 'button', onclick: () => sonarChaski(t('notif.voz'), { forzar: true }) }, icono('campana'), t('perfil.sonido_probar')),
     el('button', { class: 'boton boton-borde', type: 'button', onclick: () => abrirGuia(u) }, icono('explorar'), t('perfil.ver_guia')),
     el('p', { class: 'nota' }, t('perfil.intereses_nota')),
     el('button', { class: 'boton boton-texto', type: 'button', onclick: async () => {

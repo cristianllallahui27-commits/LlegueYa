@@ -27,6 +27,10 @@ class ReglaVulnerada(ValueError):
     """La solicitud no cumple una regla de negocio; el mensaje es apto para el usuario."""
 
 
+class SinPermiso(PermissionError):
+    """La persona está identificada pero no puede hacer esto (p. ej. borrar el comentario de otra)."""
+
+
 class NoEncontrado(LookupError):
     """El objetivo no existe o no es visible para quien lo pide."""
 
@@ -65,7 +69,9 @@ class Comentario:
     creado_en: datetime
 
     def visible_para(self, usuario_id: Optional[str]) -> bool:
-        return self.estado == 'publicado' or (usuario_id is not None and self.autor.id == usuario_id)
+        # Un comentario retirado (borrado por su autor o por administración) no lo ve nadie en el hilo.
+        return self.estado == 'publicado' or (usuario_id is not None and self.autor.id == usuario_id
+                                              and self.estado != 'retirado')
 
 
 def limpiar_texto(texto, maximo: int, obligatorio: bool = True) -> str:
@@ -112,3 +118,5 @@ class Reporte:
     estado: str              # pendiente | resuelto | desestimado
     creado_en: datetime
     decision: str = ''
+    tipo: str = 'publicacion'    # publicacion | comentario
+    comentario_id: str = ''      # solo si tipo == 'comentario' (publicacion_id es entonces la publicación del comentario)

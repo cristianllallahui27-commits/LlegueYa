@@ -1,5 +1,5 @@
 // Lógica pura de la interfaz (sin DOM): se prueba con Jest. Los textos salen de i18n.js (español por defecto).
-import { diaMesCorto, etiquetaDiaSemana, fechaLarga, fechaLimaLarga, nombreMes, rangoCorto, rangoLargo, t, tp } from './i18n.js';
+import { diaMesCorto, etiquetaDiaSemana, fechaLarga, formatoNumero, fechaLimaLarga, nombreMes, rangoCorto, rangoLargo, t, tp } from './i18n.js';
 
 // Las etiquetas cambian con el idioma: cada lectura de TIPOS[tipo] devuelve el nombre en el idioma actual.
 export const TIPOS = {};
@@ -113,6 +113,25 @@ export function textoLikes(n) {
 export function textoComentarios(n) {
   if (!n) return t('comentarios.cero');
   return tp('comentarios.ver', n);
+}
+
+// Número junto al ícono de la tarjeta (12, 1,5 mil…). Vacío cuando no hay ninguno.
+export function conteo(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  if (v < 1000) return String(Math.trunc(v));
+  return formatoNumero(Math.trunc(v), { notation: 'compact', maximumFractionDigits: 1 });
+}
+
+// Texto completo para lectores de pantalla: «12 me gusta», «3 comentarios».
+export const etiquetaLikes = n => (n > 0 ? tp('likes', n) : t('com.me_gusta'));
+export const etiquetaComentarios = n => (n > 0 ? tp('comentarios.n', n) : t('comentarios.cero'));
+
+// Textos del visor de fotos a prueba de datos que faltan (null, undefined, texto vacío): omite lo que no exista.
+const texto = v => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'null' && v.trim() !== 'undefined' ? v.trim() : '');
+export function textosFoto(f, nombre = '') {
+  const autor = texto(f && f.autor), licencia = texto(f && f.licencia);
+  return { alt: texto(f && f.descripcion) || texto(nombre), autor, licencia, credito: [autor, licencia].filter(Boolean).join(' · ') };
 }
 
 // Texto del aviso de servidor caído en el idioma elegido.

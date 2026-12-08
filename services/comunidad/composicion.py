@@ -15,8 +15,8 @@ def crear_comunidad() -> Comunidad:
     dsn = os.getenv('DB_COMUNIDAD_DSN', '')
     repo = RepositorioPostgres(dsn) if dsn else RepositorioMemoria()
     almacen = AlmacenComunidad(crear_almacen(os.getenv('COMUNIDAD_FOTOS_DIR') or str(ROOT / 'data' / 'fotos'), 'comunidad'))
-    # Moderación previa por defecto (SDD). Solo en desarrollo local se puede autopublicar.
-    autopublicar = os.getenv('COMUNIDAD_AUTOPUBLICAR', 'false').lower() == 'true'
+    # Se publica sin revisión previa; administración retira lo que incumpla (o fija COMUNIDAD_AUTOPUBLICAR=false para moderar antes).
+    autopublicar = os.getenv('COMUNIDAD_AUTOPUBLICAR', 'true').lower() == 'true'
     return Comunidad(repo, almacen, autopublicar=autopublicar)
 
 

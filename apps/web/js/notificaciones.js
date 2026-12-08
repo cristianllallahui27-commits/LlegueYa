@@ -7,6 +7,8 @@ import { avisar, el, icono, vaciar } from './dom.js';
 import { estado, pedirAcceso } from './estado.js';
 import { partesFecha, rangoFechas } from './util.js';
 import { t, tp } from './i18n.js';
+import { avisosNuevos } from './portada.js';
+import { sonarChaski } from './sonido.js';
 
 const LLAVE = 'ly:notif-leidas';
 const leidas = () => { try { return new Set(JSON.parse(localStorage.getItem(LLAVE) || '[]')); } catch { return new Set(); } };
@@ -51,7 +53,7 @@ export function montarCampanita() {
     el('header', { class: 'notif-cab' }, titulo, cerrar), lista, el('footer', { class: 'notif-pie' }, marcar));
   const velo = el('div', { class: 'notif-velo', hidden: true });
   document.body.append(velo, panel);
-  let avisos = [], abierto = false, origen = null;
+  let avisos = [], abierto = false, origen = null, vistos = null, dueno = null;
 
   const pendientes = () => { const l = leidas(); return avisos.filter(a => !esLeida(a, l)).length; };
   const pintarInsignia = () => {
@@ -90,7 +92,20 @@ export function montarCampanita() {
     else { const l = leidas(); l.add(a.id); guardarLeidas(l); }
     pintarInsignia();
   };
-  const refrescar = async () => { avisos = await cargarAvisos(); pintarInsignia(); if (abierto) pintarLista(); };
+  // Chaski: un aviso nuevo sin leer hace sonar la campana (no en la primera carga de cada cuenta).
+  const sacudir = () => botones.forEach(b => { b.classList.remove('campana-suena'); void b.offsetWidth; b.classList.add('campana-suena'); });
+  const refrescar = async (ev, silencioso = typeof Event !== 'undefined' && ev instanceof Event && ev.type === 'ly:avisos') => {
+    const id = estado.usuario ? String(estado.usuario.id ?? estado.usuario.correo ?? '') : null;
+    if (id !== dueno) { dueno = id; vistos = null; }
+    avisos = await cargarAvisos();
+    const r = avisosNuevos(avisos, vistos, a => esLeida(a, leidas()));
+    vistos = r.vistos;
+    pintarInsignia(); if (abierto) pintarLista();
+    if (r.nuevos.length && !silencioso) { sacudir(); sonarChaski(t('notif.voz')); }
+  };
+  // Polling suave: cada minuto, con la pestaña visible y sesión iniciada.
+  setInterval(() => { if (!document.hidden && estado.usuario) refrescar(); }, 60000);
+  botones.forEach(b => b.addEventListener('animationend', () => b.classList.remove('campana-suena')));
 
   const abrirPanel = async ev => {
     origen = ev?.currentTarget || botones[0];

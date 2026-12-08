@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Optional, Protocol
 from services.compartido.errores import AlmacenNoDisponible
 from .dominio import (nivel_de_confianza, COMENTARIO_MAXIMO, MOTIVOS_REPORTE, OBJETIVOS_LIKE, PROFUNDIDAD_MAXIMA, TEXTO_MAXIMO, Autor,
-                      Comentario, NoEncontrado, Publicacion, ReglaVulnerada, Reporte, limpiar_texto, tipo_de_imagen)
+                      Comentario, NoEncontrado, Publicacion, ReglaVulnerada, Reporte, SinPermiso, limpiar_texto, tipo_de_imagen)
 
 
 class RepositorioComunidad(Protocol):
@@ -24,6 +24,8 @@ class RepositorioComunidad(Protocol):
                       lugar: Optional[str] = None, autor: Optional[str] = None) -> list: ...
     def crear_comentario(self, c: Comentario) -> None: ...
     def comentario(self, id: str, viewer: Optional[str]) -> Optional[Comentario]: ...
+    def comentario_admin(self, id: str) -> Optional[Comentario]: ...
+    def retirar_comentario_propio(self, usuario: str, id: str) -> bool: ...
     def comentarios(self, publicacion_id: str, viewer: Optional[str]) -> list: ...
     def contar_comentarios(self, ids: list, viewer: Optional[str]) -> dict: ...
     def dar_like(self, usuario: str, tipo: str, objetivo: str) -> None: ...
@@ -69,10 +71,12 @@ def ahora():
 class Comunidad:
     LIMITE_MAXIMO = 30
 
-    def __init__(self, repo: RepositorioComunidad, almacen: AlmacenFotos, autopublicar: bool = False,
-                 reloj=ahora, nuevo_id=lambda: str(uuid.uuid4())):
+    def __init__(self, repo: RepositorioComunidad, almacen: AlmacenFotos, autopublicar: bool = True,
+                 reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), avisar_admins=None):
         self.repo, self.almacen = repo, almacen
         self.autopublicar = autopublicar
+        # Puerto opcional: callable(tipo, titulo, texto, enlace, clave) que avisa a los administradores (la campana).
+        self.avisar_admins = avisar_admins
         self.reloj, self.nuevo_id = reloj, nuevo_id
 
     # --- lectura ---------------------------------------------------------
@@ -164,11 +168,60 @@ class Comunidad:
         pub = self._visible(publicacion_id, usuario_id)
         if pub.autor.id == usuario_id:
             raise ReglaVulnerada('No puedes reportar tu propia publicación.')
-        if any(r.autor_id == usuario_id and r.publicacion_id == publicacion_id for r in self.repo.reportes('pendiente')):
+        if any(r.autor_id == usuario_id and r.tipo == 'publicacion' and r.publicacion_id == publicacion_id
+               for r in self.repo.reportes('pendiente')):
             raise ReglaVulnerada('Ya reportaste esta publicación; administración la está revisando.')
         r = Reporte(self.nuevo_id(), usuario_id, publicacion_id, motivo, detalle, 'pendiente', self.reloj())
         self.repo.crear_reporte(r)
+        self._avisar_reporte(r, 'publicación', pub.texto)
         return r
+
+    def reportar_comentario(self, usuario_id: str, comentario_id: str, motivo: str, detalle: str = '') -> tuple:
+        """Devuelve (reporte, creado). Idempotente: si ya hay un reporte pendiente de esta persona, no crea otro."""
+        if motivo not in MOTIVOS_REPORTE:
+            raise ReglaVulnerada('Elige un motivo de la lista.')
+        detalle = limpiar_texto(detalle, 500, obligatorio=False)
+        c = self.repo.comentario(comentario_id, usuario_id)
+        if c is None:
+            raise NoEncontrado(comentario_id)
+        self._visible(c.publicacion_id, usuario_id)
+        if c.autor.id == usuario_id:
+            raise ReglaVulnerada('No puedes reportar tu propio comentario.')
+        previo = next((r for r in self.repo.reportes('pendiente')
+                       if r.autor_id == usuario_id and r.tipo == 'comentario' and r.comentario_id == comentario_id), None)
+        if previo is not None:
+            return previo, False
+        r = Reporte(self.nuevo_id(), usuario_id, c.publicacion_id, motivo, detalle, 'pendiente', self.reloj(),
+                    tipo='comentario', comentario_id=c.id)
+        self.repo.crear_reporte(r)
+        self._avisar_reporte(r, 'comentario', c.texto)
+        return r, True
+
+    def _avisar_reporte(self, r: Reporte, que: str, texto: str) -> None:
+        """Avisa a los administradores en la campana. Sin nombres de personas; un fallo aquí no debe romper el reporte."""
+        if self.avisar_admins is None:
+            return
+        try:
+            resumen = ' '.join(texto.split())[:80]
+            self.avisar_admins('reporte_' + r.tipo, f'Nuevo reporte de {que}: {r.motivo}'[:120],
+                               f'«{resumen}»' if resumen else 'Revisa el reporte en Administración.',
+                               '#/admin', 'reporte:' + r.id)
+        except Exception:
+            logging.getLogger(__name__).warning('No se pudo avisar a administración del reporte.', exc_info=True)
+
+    def borrar_comentario(self, usuario_id: str, comentario_id: str, es_admin: bool = False) -> None:
+        """Borrado lógico (estado «retirado»): solo su autor o un administrador. Sus respuestas dejan de verse."""
+        c = self.repo.comentario_admin(comentario_id) if es_admin else self.repo.comentario(comentario_id, usuario_id)
+        if c is None or c.estado == 'retirado':
+            raise NoEncontrado(comentario_id)
+        if not es_admin and c.autor.id != usuario_id:
+            raise SinPermiso('Solo puedes borrar tus propios comentarios.')
+        if es_admin:
+            ok = self.repo.cambiar_estado('comentario', comentario_id, 'retirado', self.reloj())
+        else:
+            ok = self.repo.retirar_comentario_propio(usuario_id, comentario_id)
+        if not ok:
+            raise NoEncontrado(comentario_id)
 
     # --- administración ----------------------------------------------------
     def reportes(self, estado='pendiente') -> list:
@@ -180,11 +233,14 @@ class Comunidad:
         if r is None:
             raise NoEncontrado(reporte_id)
         if retirar:
-            self.repo.cambiar_estado('publicacion', r.publicacion_id, 'retirado', self.reloj())
+            if r.tipo == 'comentario':
+                self.repo.cambiar_estado('comentario', r.comentario_id, 'retirado', self.reloj())
+            else:
+                self.repo.cambiar_estado('publicacion', r.publicacion_id, 'retirado', self.reloj())
         texto = limpiar_texto(decision, 300, obligatorio=False) or ('Contenido retirado' if retirar else 'Sin falta')
         # Un mismo contenido puede tener varios reportes: se resuelven juntos.
         for otro in self.repo.reportes('pendiente'):
-            if otro.publicacion_id == r.publicacion_id:
+            if otro.tipo == r.tipo and otro.publicacion_id == r.publicacion_id and otro.comentario_id == r.comentario_id:
                 self.repo.resolver_reporte(otro.id, 'resuelto' if retirar else 'desestimado', texto)
         return r
 
