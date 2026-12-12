@@ -329,10 +329,15 @@ try {
     await neg.fill('#neg-contacto', '966 000 222');
     await neg.getByRole('button', { name: 'Enviar solicitud' }).click();
     await confirmarEn(neg);                                          // enviar la solicitud
-    const pago = neg.locator('dialog.confirmar');
+    const link = neg.locator('dialog.pago-link');
+    await link.waitFor();                                            // el plan Plus trae link de Izipay: código de solicitud y «Ya pagué»
+    const textoLink = await link.innerText();
+    assert.match(textoLink, /Paga con Izipay/); assert.match(textoLink, /Plus/); assert.match(textoLink, /LY-[A-Z0-9]+/); assert.match(textoLink, /Ya pagué/);
+    await link.getByRole('button', { name: 'Simular pago (demostración)' }).click();   // el simulador sigue disponible en pruebas
+    const pago = neg.locator('dialog.confirmar:not(.pago-link)');
     await pago.waitFor();                                            // confirmación del pago: plan, monto y moneda
     const texto = await pago.innerText();
-    assert.match(texto, /Plus/); assert.match(texto, /20.00 PEN/); assert.match(texto, /no se cobra dinero/);
+    assert.match(texto, /Plus/); assert.match(texto, /25.00 PEN/); assert.match(texto, /no se cobra dinero/);
     await pago.locator('.confirmar-acciones button').last().click();
     await neg.getByRole('button', { name: 'Pagar (aprobar)' }).click();   // página del simulador
     await neg.getByText('Pago recibido').waitFor({ timeout: 15000 });

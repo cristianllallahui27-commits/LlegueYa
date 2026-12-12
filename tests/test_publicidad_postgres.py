@@ -81,13 +81,13 @@ class Servidor:
     def plan(self, nivel):
         return next(p for p in self.pub.planes() if p.nivel == nivel)
 
-    def negocio(self, usuario, nivel='premium', i=0, nombre=None, fotos=None):
+    def negocio(self, usuario, nivel='premium', i=0, nombre=None, fotos=None, carta_archivo=None):
         p = self.plan(nivel)
         # Lo extra solo existe desde Premium; Plus admite WhatsApp y un video.
         extras = dict(horario='8 a 18', servicios=['Wifi'], habitaciones=3, capacidad=40,
                       carta=[{'nombre': 'Qapchi', 'precio_desde': '8.50', 'detalle': 'Con papa'}]) if nivel == 'premium' else {}
         s = self.pub.solicitar(usuario, 'Dueño', nombre or f'Negocio {usuario}', 'restaurante', 'Comida ayacuchana ' * (30 if nivel == 'premium' else 3), '066 312 000', p.id,
-                               whatsapp='987654321' if nivel != 'basico' else '', fotos=fotos, ofertas=[{'nombre': 'Menú', 'precio_desde': '12'}],
+                               whatsapp='987654321' if nivel != 'basico' else '', fotos=fotos, ofertas=[{'nombre': 'Menú', 'precio_desde': '12'}], carta_archivo=carta_archivo,
                                **extras, **ub())
         for r in s.requisitos:
             self.pub.marcar_requisito(s.id, r, True)
