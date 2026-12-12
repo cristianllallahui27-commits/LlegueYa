@@ -222,6 +222,11 @@ T = {
     'incluye': _(' Incluye: {x}.', ' Includes: {x}.', ' 包含：{x}。', ' Inclui: {x}.', ' Chaypi kachkan: {x}.'),
     'carta': _(' De su carta: {x}.', ' From its menu: {x}.', ' 菜单推荐：{x}。', ' Do cardápio: {x}.', ' Cartanmanta: {x}.'),
     'telefono': _(' Teléfono: {c}.', ' Phone: {c}.', ' 电话：{c}。', ' Telefone: {c}.', ' Telefunu: {c}.'),
+    'carta_ficha': _(' Tiene su carta (o lista de precios) en la ficha.', ' Its menu (or price list) is in the listing.',
+                     ' 其菜单（或价目表）在详情页中。', ' O cardápio (ou lista de preços) está na ficha.',
+                     ' Cartanpas (icha chaninkuna qillqapas) fichanpi kachkan.'),
+    'estrellas': _(' ★ {p} de {n} opiniones.', ' ★ {p} from {n} reviews.', ' ★ {p}（{n}条评价）。', ' ★ {p} de {n} avaliações.',
+                   ' ★ {p}, {n} runakunaq nisqan.'),
 
     # --- Lugares ------------------------------------------------------------------------------
     'lugar_intro': _(

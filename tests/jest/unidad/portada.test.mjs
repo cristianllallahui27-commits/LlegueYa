@@ -159,14 +159,26 @@ test('planChaski: con interacción suena y anota; sin ella espera el gesto y no 
   assert.deepEqual(planChaski({ activo: true }), { sonar: false, esperar: false, guardar: [] });
 });
 
-test('sonido de Chaski: traspaso de la entrada (0:01) al aviso (0:15) sin cortar la pista, e inicio de sesión real', async () => {
-  const { traspasoAviso, esInicioDeSesion } = await import('../../../apps/web/js/sonido.js');
-  assert.deepEqual(traspasoAviso(5), { ya: false, falta: 9 });          // en 0:06 de la pista faltan 9 s para 0:15
-  assert.deepEqual(traspasoAviso(14), { ya: true, offset: 0 });         // 0:15 exacto: el aviso empieza desde su inicio
-  assert.deepEqual(traspasoAviso(16), { ya: true, offset: 2 });         // 0:17 de la pista = segundo 2 del archivo de aviso
-  assert.equal(esInicioDeSesion({ saludo: 'hola_de_nuevo', estadoUrl: null, hayUsuario: true }), true);
-  assert.equal(esInicioDeSesion({ saludo: null, estadoUrl: 'bienvenido', hayUsuario: true }), true);
-  assert.equal(esInicioDeSesion({ saludo: null, estadoUrl: null, hayUsuario: true }), false);     // recarga o renovación silenciosa
-  assert.equal(esInicioDeSesion({ saludo: 'x', estadoUrl: 'bienvenido', hayUsuario: false }), false);
-  assert.equal(esInicioDeSesion({ saludo: null, estadoUrl: 'error', hayUsuario: true }), false);
+test('música de la puerta: solo suena en la puerta, sin silencio y sin sesión; solo URLs propias', async () => {
+  const { debeSonar, urlSegura, PISTA_ORIGINAL, VOLUMEN } = await import('../../../apps/web/js/musicapuerta.js');
+  assert.equal(debeSonar({ enPuerta: true, silenciada: false, hayUsuario: false }), true);
+  assert.equal(debeSonar({ enPuerta: true, silenciada: true, hayUsuario: false }), false);     // el botón la silenció
+  assert.equal(debeSonar({ enPuerta: true, silenciada: false, hayUsuario: true }), false);     // ya inició sesión
+  assert.equal(debeSonar({ enPuerta: false, silenciada: false, hayUsuario: false }), false);   // dentro de la app
+  assert.equal(urlSegura(PISTA_ORIGINAL), true);
+  assert.equal(urlSegura('/api/v1/catalogo/musica/' + 'a'.repeat(32) + '.mp3'), true);
+  assert.equal(urlSegura('https://otro.sitio/x.mp3'), false);
+  assert.equal(urlSegura('//otro.sitio/x.mp3'), false);
+  assert.equal(urlSegura('/api/v1/catalogo/musica/../../secreto'), false);
+  assert.ok(VOLUMEN > 0 && VOLUMEN <= 0.5);
+});
+
+test('administración: revisa tamaño y formato de la música antes de subirla', async () => {
+  const { problemaMusica, MUSICA_MAX_BYTES } = await import('../../../apps/web/js/vistas/admin-musica.js');
+  assert.equal(problemaMusica({ name: 'a.mp3', type: 'audio/mpeg', size: 1000 }), null);
+  assert.equal(problemaMusica({ name: 'v.mp4', type: 'video/mp4', size: 1000 }), null);
+  assert.equal(problemaMusica({ name: 'raro', type: '', size: 1000 }) !== null, true);
+  assert.equal(problemaMusica({ name: 'a.mp3', type: 'audio/mpeg', size: MUSICA_MAX_BYTES + 1 }) !== null, true);
+  assert.equal(problemaMusica({ name: 'x.exe', type: 'application/octet-stream', size: 10 }) !== null, true);
+  assert.equal(problemaMusica(null) !== null, true);
 });

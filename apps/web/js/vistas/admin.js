@@ -7,11 +7,13 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
 import { MAX_DIAS_PROGRAMA, TIPOS, diasConTextoFuera, diasEntre, etiquetaDia, hrefSeguro, precioPlan, precioSoles, programaParaEnviar, rangoFechas, sincronizarPrograma, tiempoRelativo } from '../util.js';
 import { mensajePreparando, prepararParaSubir } from '../imagen.js';
-import { t } from '../i18n.js';
+import { fechaHoraLima, t } from '../i18n.js';
 import { extrasNegocio, resumenSuscripcion } from './negocio.js';
+import { linkIzipayValido } from '../negocio-logica.js';
 import { selectorUbicacion } from './mapa.js';
+import { musicaAdmin } from './admin-musica.js';
 
-const PESTANAS = ['lugares', 'terminales', 'eventos', 'moderacion', 'reportes', 'contenido', 'cuentas', 'negocios', 'planes'];
+const PESTANAS = ['lugares', 'terminales', 'eventos', 'moderacion', 'reportes', 'contenido', 'cuentas', 'negocios', 'planes', 'musica'];
 
 function cifra(n, texto) {
   return el('li', {}, el('b', {}, n), el('span', {}, texto));
@@ -500,8 +502,21 @@ function tarjetaSolicitud(s, recargar) {
     return el('li', {}, caja, el('label', { for: id }, nombre));
   }));
   const acciones = el('div', { class: 'post-pie' });
+  const rep = s.pago_reportado;            // pago hecho con el link de Izipay que el dueño avisó y falta verificar
+  const montoRep = rep ? `${rep.moneda === 'USD' ? 'US$' : 'S/'} ${rep.monto}` : '';
+  if (rep && s.estado !== 'rechazada') {
+    acciones.append(
+      el('button', { class: 'boton boton-secundario', type: 'button', onclick: async () => {
+        if (!(await confirmar({ titulo: t('adm.confirmar_pago'), mensaje: t('adm.confirmar_pago_msg', { negocio: s.negocio, op: rep.operacion, monto: montoRep }), aceptar: t('adm.confirmar_pago') }))) return;
+        try { await api.admin.pago(s.id, `LINK-${rep.operacion}`, rep.monto, rep.moneda); avisar(t('adm.pago_confirmado')); recargar(); } catch (e) { avisar(e.message); }
+      } }, t('adm.confirmar_pago')),
+      el('button', { class: 'boton boton-borde', type: 'button', onclick: async () => {
+        if (!(await confirmar({ titulo: t('adm.rechazar_reporte'), mensaje: t('adm.rechazar_reporte_msg', { negocio: s.negocio, op: rep.operacion }), aceptar: t('adm.rechazar_reporte'), peligro: true }))) return;
+        try { await api.admin.rechazarReporte(s.id, ''); avisar(t('adm.reporte_rechazado')); recargar(); } catch (e) { avisar(e.message); }
+      } }, t('adm.rechazar_reporte')));
+  }
   if (s.estado === 'pendiente') {
-    if (s.pago === 'pendiente') {
+    if (s.pago === 'pendiente' && !rep) {
       acciones.append(el('button', { class: 'boton boton-borde', type: 'button', onclick: async () => {
         const ref = (await pedirTexto({ titulo: t('adm.registrar_pago'), mensaje: t('adm.ref_pago', { monto: precioSoles(s.monto) }), aceptar: t('adm.registrar'), ayuda: t('adm.referencia') })) || '';
         if (!ref) return;
@@ -539,6 +554,8 @@ function tarjetaSolicitud(s, recargar) {
     el('p', { class: 'nota' }, t('adm.contacto', { contacto: s.contacto }), s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', hrefSeguro(s.enlace) ? [' · ', el('a', { href: hrefSeguro(s.enlace), target: '_blank', rel: 'noopener' }, s.enlace)] : null),
     el('p', { class: 'nota' }, t('adm.plan_linea', { nivel: s.plan.nivel_nombre, plan: s.plan.nombre, precio: precioPlan(s.plan), pago })),
     resumenSuscripcion(s),
+    rep ? el('div', { class: 'aviso-plan aviso-pago', role: 'status' }, el('strong', {}, t('adm.pago_rep', { op: rep.operacion, monto: montoRep, fecha: fechaHoraLima(rep.fecha), codigo: rep.codigo })),
+      el('p', { class: 'nota' }, t('adm.pago_rep_verificar'))) : null,
     el('p', { class: 'nota' }, `RUC: ${s.ruc || t('adm.sin_ruc')}`, s.ruc ? [' · ', el('a', { href: hrefSeguro(CONSULTA_RUC), target: '_blank', rel: 'noopener noreferrer' }, t('adm.verificar_sunat')), ` ${t('adm.escribe_ruc')}`] : null),
     el('p', { class: 'nota' }, s.direccion || t('adm.sin_direccion'), s.lat != null && s.lon != null ? [' · ', el('a', { href: hrefSeguro(`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`), target: '_blank', rel: 'noopener noreferrer' }, t('adm.ver_ubicacion'))] : ` · ${t('adm.sin_ubicacion_cap')}`),
     s.motivo ? el('p', { class: 'nota' }, t('negocio.motivo', { motivo: s.motivo })) : null,
@@ -601,8 +618,26 @@ async function planes(panel) {
         if (!(await confirmar({ titulo: p.activo ? t('adm.desactivar_plan') : t('adm.activar_plan'), mensaje: p.activo ? t('adm.desactivar_msg', { nombre: p.nombre }) : t('adm.activar_msg', { nombre: p.nombre }), aceptar: p.activo ? t('adm.desactivar') : t('adm.activar'), peligro: p.activo }))) return;
         try { await api.admin.activarPlan(p.id, !p.activo); planes(panel); } catch (e) { avisar(e.message); }
       } }, p.activo ? t('adm.desactivar') : t('adm.activar')),
-      editorPrecio(p, () => planes(panel)))),
+      editorPrecio(p, () => planes(panel)),
+      p.gratuidad_inicial || p.nivel === 'basico' ? null : editorLink(p, () => planes(panel)))),
     form);
+}
+
+// Link de Pago de Izipay del plan (monto fijo creado en panel.izipay.pe). Vacío = sin link.
+function editorLink(p, recargar) {
+  const link = el('input', { type: 'url', maxlength: 120, value: p.link_pago || '', placeholder: t('adm.link_ph'), 'aria-label': t('adm.link_de', { nombre: p.nombre }) });
+  const form = el('form', { class: 'editor-precio editor-link' }, el('label', { class: 'etiqueta' }, t('adm.link_pago')), link,
+    el('button', { class: 'boton boton-secundario', type: 'submit' }, t('adm.link_guardar')),
+    el('p', { class: 'nota' }, t('adm.link_nota')));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const valor = link.value.trim();
+    if (!linkIzipayValido(valor)) { avisar(t('adm.link_invalido')); link.focus(); return; }
+    const mensaje = valor ? t('adm.link_msg', { nombre: p.nombre, precio: precioPlan(p).split(' / ')[0] }) : t('adm.link_quitar_msg', { nombre: p.nombre });
+    if (!(await confirmar({ titulo: t('adm.link_titulo'), mensaje, aceptar: t('btn.guardar_cambios'), peligro: !valor }))) return;
+    try { await api.admin.editarPlan(p.id, { link_pago: valor }); avisar(t('adm.link_actualizado')); recargar(); } catch (e) { avisar(e.message); }
+  });
+  return form;
 }
 
 // Cambiar precio, moneda y duración de un plan existente. Los negocios ya aprobados conservan lo que pagaron.
@@ -714,7 +749,7 @@ async function terminalesAdmin(panel) {
         } }, icono('papelera'), t('adm.eliminar'))))) : vacio(t('adm.sin_terminales'), t('adm.agrega_primero')));
 }
 
-const SECCIONES = { lugares, terminales: terminalesAdmin, eventos, moderacion, reportes, contenido, cuentas, negocios, planes };
+const SECCIONES = { lugares, terminales: terminalesAdmin, eventos, moderacion, reportes, contenido, cuentas, negocios, planes, musica: musicaAdmin };
 
 export async function render(vista, ruta) {
   if (!estado.usuario || !estado.usuario.admin) {
@@ -729,7 +764,7 @@ export async function render(vista, ruta) {
   const pendiente = (n, texto, seccion, icn) => el(n ? 'a' : 'div', { class: `admin-cifra${n ? ' con-pendientes' : ''}`, href: n ? `#/admin?seccion=${seccion}` : null },
     icono(icn, 'ico'), el('b', {}, n), el('span', {}, texto));
   const ICONOS = { lugares: 'explorar', terminales: 'bus', eventos: 'calendario', moderacion: 'escudo', reportes: 'bandera',
-    contenido: 'foto', cuentas: 'perfil', negocios: 'tienda', planes: 'estrella' };
+    contenido: 'foto', cuentas: 'perfil', negocios: 'tienda', planes: 'estrella', musica: 'volumen' };
   vaciar(vista, el('section', { class: 'ancho admin' },
     el('h1', { class: 'titulo-vista' }, t('adm.titulo')),
     el('div', { class: 'admin-cifras-tarjetas' },

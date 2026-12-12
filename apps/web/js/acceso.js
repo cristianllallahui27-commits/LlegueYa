@@ -6,9 +6,9 @@ import { avisar, conOjito, el, vaciar } from './dom.js';
 import { cargarSesion, estado, pedirAcceso, repintarAvisoAcceso } from './estado.js';
 import { identidad } from './guardia.js';
 import { puertaActiva } from './puerta.js';
+import { detenerMusicaPuerta } from './musicapuerta.js';
 import { esCorreoInstitucional, problemaClave } from './util.js';
 import { t } from './i18n.js';
-import { sonarEntrada } from './sonido.js';
 
 const $ = id => document.getElementById(id);
 
@@ -72,13 +72,14 @@ async function entrarConSesion(nombre) {
   // Desde la puerta de entrada: se recarga para montar la aplicación completa con la sesión nueva.
   if (puertaActiva()) {
     try { sessionStorage.setItem('ly_saludo', nombre || 'hola_de_nuevo'); } catch { /* */ }
+    // Fundido corto antes de recargar con la sesión nueva (nunca más de 0,8 s de espera).
+    await Promise.race([detenerMusicaPuerta(), new Promise(r => setTimeout(r, 800))]);
     location.hash = volver();
     location.reload();
     return;
   }
   $('dialogo-acceso').close();
   await cargarSesion();
-  sonarEntrada();   // inicio de sesión desde el diálogo (sin recargar)
   avisar(nombre || (estado.usuario ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : t('acc.sesion_iniciada')));
   // Si la sesión se perdió a medias, la misma persona sigue exactamente donde estaba (sin recargar la vista).
   let reanudar = null;

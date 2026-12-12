@@ -2,7 +2,7 @@
 
 **Qué contiene esta carpeta:** la documentación técnica del Sprint 3 del curso Arquitectura de Software (IS-488). Muestra cómo la arquitectura del [Sprint 1](../05-sdd/README.md) y la primera versión del [Sprint 2](../07-sprint2/README.md) quedaron **integradas y desplegadas** en una plataforma accesible por URL pública, con el repositorio listo para reproducir la solución.
 
-**URL pública:** `<URL_PUBLICA>` (será `https://llegueya-borde.<subdominio>.workers.dev`; se completa tras el primer `wrangler deploy`).
+**URL pública:** `<URL_PUBLICA>` (hoy `https://llegueya.lat`, dominio de prueba actual; `workers.dev` queda como respaldo técnico).
 **Backend (solo para operación, el acceso directo a `/api` está bloqueado):** `<URL_RENDER>` (será `https://llegueya-api.onrender.com`).
 
 | Documento | Contenido |

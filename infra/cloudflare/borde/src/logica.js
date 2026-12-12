@@ -16,10 +16,29 @@
 //    peticiones por IP en rutas sensibles (429), tope de tamaño del cuerpo (413), X-Request-Id y Server-Timing,
 //    caché de fotos públicas del catálogo, cabeceras de seguridad uniformes y un reintento si el backend despierta.
 
-import { rutaParaDecidir, limitarCuerpo, resolverServicio, grupoDeLimite, GRUPOS_LIMITE, crearLimitadorMemoria, limiteDeCuerpo, idDePeticion, esFotoCatalogo, aplicarSeguridad } from './gateway.js';
+import { rutaParaDecidir, limitarCuerpo, resolverServicio, grupoDeLimite, GRUPOS_LIMITE, crearLimitadorMemoria, limiteDeCuerpo, idDePeticion, esFotoCatalogo, esMusicaCatalogo, aplicarSeguridad } from './gateway.js';
+import { destinoOficial, DOMINIO_OFICIAL, DOMINIOS_ANTERIORES } from '../../../../apps/web/js/dominio.js';   // misma función que usa el navegador (js/oficial.js)
 export * from './gateway.js';
+export { destinoOficial };
 
 export const RUTAS_PUBLICAS = ['/api/v1/catalogo/lugares', '/api/v1/catalogo/mapa', '/api/v1/catalogo/destinos'];
+// Respaldo en KV (binding opcional RESPALDO): última respuesta 200 JSON de estas lecturas públicas, para servirla si el origen cae.
+// Solo se respaldan estas URL EXACTAS (ruta + query), las que pide la web sin sesión: así un atacante no puede llenar KV con
+// variantes de query (q, pagina...) ni con rutas inventadas. Las de administración nunca se respaldan.
+export const RESPALDO_URLS = new Set([
+  '/api/v1/catalogo/lugares?limite=48', '/api/v1/catalogo/lugares?limite=12',
+  '/api/v1/catalogo/mapa', '/api/v1/catalogo/destinos', '/api/v1/catalogo/musica', '/api/v1/catalogo/sonido-aviso', '/api/v1/eventos',
+]);
+export const RESPALDO_ESCRITURAS_MAX = 100;   // tope de escrituras a KV por aislamiento y por día (el límite gratis de la cuenta es 1000/día)
+export const RESPALDO_CLAVES_MAX = 50;        // tamaño máximo del mapa en memoria
+const COOKIE_SESION = /(^|;\s*)ly_session=/;   // basta que la cookie exista, aunque venga vacía
+export const RESPALDO_INTERVALO_MS = 10 * 60_000;   // como mucho una escritura cada 10 min por clave (límite gratis: 1000 escrituras/día)
+const RESPALDO_TTL_S = 30 * 24 * 3600;
+export function esRespaldable(request, url) {
+  if (request.method !== 'GET' || COOKIE_SESION.test(request.headers.get('cookie') || '')) return false;
+  return RESPALDO_URLS.has(url.pathname + url.search);
+}
+const claveRespaldo = url => 'r:' + url.pathname + url.search;   // corta: la lista blanca limita las URL
 export const PAUSA_CAIDO_MS = 30_000;
 const IDEMPOTENTES = new Set(['GET', 'HEAD']);
 // El callback de OAuth consume el «code»: repetirlo lo invalidaría, así que nunca se reintenta.
@@ -85,6 +104,48 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
   esperar = (ms) => new Promise(r => setTimeout(r, ms)), generarId = () => crypto.randomUUID() } = {}) {
   const caidos = new Map();   // memoria del aislamiento: suficiente para un failover pasivo
   const memoria = crearLimitadorMemoria(ahora);
+  const respaldados = new Map();   // clave → { h, t }: evita releer KV en cada petición dentro del mismo aislamiento (máx. RESPALDO_CLAVES_MAX)
+  const escrituras = [];            // instantes de las escrituras recientes a KV (tope diario por aislamiento)
+  const recordar = (clave, dato) => { if (!respaldados.has(clave) && respaldados.size >= RESPALDO_CLAVES_MAX) respaldados.delete(respaldados.keys().next().value); respaldados.set(clave, dato); };
+
+  // Guarda en KV el cuerpo (copia ya clonada) solo si cambió y han pasado 10 min desde la última escritura de esa clave.
+  async function guardarRespaldo(kv, clave, copia) {
+    try {
+      const t = ahora();
+      const previo = respaldados.get(clave);
+      if (previo && t - previo.t < RESPALDO_INTERVALO_MS) return;
+      const texto = await copia.text();
+      const h = hash(texto).toString(16) + ':' + texto.length;
+      const actual = await kv.getWithMetadata(clave, 'text');
+      const meta = (actual && actual.metadata) || {};
+      if (meta.h === h) { recordar(clave, { h, t }); return; }
+      if (meta.t && t - meta.t < RESPALDO_INTERVALO_MS) { recordar(clave, { h: meta.h, t: meta.t }); return; }   // otro aislamiento escribió hace poco
+      while (escrituras.length && t - escrituras[0] > 24 * 3600_000) escrituras.shift();
+      if (escrituras.length >= RESPALDO_ESCRITURAS_MAX) return;   // tope global alcanzado
+      escrituras.push(t);
+      await kv.put(clave, texto, { metadata: { h, t }, expirationTtl: RESPALDO_TTL_S });
+      recordar(clave, { h, t });
+    } catch { /* el respaldo nunca debe romper la respuesta */ }
+  }
+
+  // Si la respuesta es un 200 JSON la guarda; si el origen falló (5xx, timeout o red) sirve la última copia de KV.
+  async function conRespaldo(env, request, url, r, ctx) {
+    const kv = env.RESPALDO;
+    if (!kv || typeof kv.getWithMetadata !== 'function' || !esRespaldable(request, url)) return r;
+    const clave = claveRespaldo(url);
+    if (r.status === 200 && /json/i.test(r.headers.get('content-type') || '') && !r.headers.has('set-cookie')) {
+      const tarea = guardarRespaldo(kv, clave, r.clone());
+      if (ctx && ctx.waitUntil) ctx.waitUntil(tarea); else await tarea;
+      return r;
+    }
+    if (r.status < 500) return r;
+    try {
+      const v = await kv.get(clave, 'text');
+      if (v == null) return r;
+      try { if (r.body) r.body.cancel(); } catch { /* sin cuerpo */ }
+      return new Response(v, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'X-Respaldo-Borde': 'KV' } });
+    } catch { return r; }
+  }
 
   // Una ronda por los backends en orden de intento. Devuelve la Response o null si ninguno respondió.
   async function ronda(request, url, env, origenes, cuerpo, reintenta, idPeticion, medidas) {
@@ -181,7 +242,15 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
       const t0 = ahora();
-      if (!url.pathname.startsWith('/api/') && url.pathname !== '/__borde/salud') return env.ASSETS.fetch(request);
+      if (!url.pathname.startsWith('/api/') && url.pathname !== '/__borde/salud') {
+        // Portada: quien llega por *.workers.dev o www pasa al dominio oficial (301, con la misma ruta y query; el hash lo conserva el navegador).
+        if ((request.method === 'GET' || request.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
+          const anteriores = env.DOMINIOS_ANTERIORES ? String(env.DOMINIOS_ANTERIORES).split(',') : DOMINIOS_ANTERIORES;
+          const destino = destinoOficial(url, env.DOMINIO_OFICIAL || DOMINIO_OFICIAL, anteriores);
+          if (destino) return new Response(null, { status: 301, headers: { location: destino, 'cache-control': 'public, max-age=3600' } });
+        }
+        return env.ASSETS.fetch(request);
+      }
       const idPeticion = idDePeticion(request.headers.get('x-request-id'), generarId);
       const medidas = {};
       // Todas las respuestas del gateway salen con identificador, tiempos y cabeceras de seguridad uniformes.
@@ -229,24 +298,37 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
       // 5. Caché del borde: lecturas públicas del catálogo (sin sesión) y fotos públicas del catálogo
       const almacen = cache || (typeof caches !== 'undefined' ? caches.default : null);
       const foto = esFotoCatalogo(request.method, ruta) && !request.headers.has('range');
-      if (almacen && (foto || esCacheable(request, url))) {
+      const musica = esMusicaCatalogo(request.method, ruta);
+      const rango = musica ? request.headers.get('range') : null;
+      if (almacen && (foto || musica || esCacheable(request, url))) {
         const clave = new Request(url.toString(), { method: 'GET' });   // la clave nunca incluye cookies
-        const guardada = await almacen.match(clave);
+        // Con Range, cache.match responde el tramo (206) a partir del archivo entero guardado.
+        const consulta = rango ? new Request(url.toString(), { method: 'GET', headers: { range: rango } }) : clave;
+        const guardada = await almacen.match(consulta);
         if (guardada) {
           const r = new Response(guardada.body, guardada);
           r.headers.set('X-Cache-Borde', 'HIT');
           return cerrar(r, servicio);
         }
-        const r = await alBackend(request, url, env, idPeticion, medidas, ruta, tope);
+        // La música se pide al origen SIN Range para guardar el 200 completo; el tramo lo responde la caché.
+        let pedido = request;
+        if (rango) { const h = new Headers(request.headers); h.delete('range'); pedido = new Request(request, { headers: h }); }
+        const r = await alBackend(pedido, url, env, idPeticion, medidas, ruta, tope);
+        let guardado = false;
         if (respuestaGuardable(r)) {
           const copia = r.clone();
           const guardar = almacen.put(clave, copia);
           if (ctx && ctx.waitUntil) ctx.waitUntil(guardar); else await guardar;
+          guardado = true;
+        }
+        if (rango && guardado) {
+          const tramo = await almacen.match(consulta);
+          if (tramo) { const t = new Response(tramo.body, tramo); t.headers.set('X-Cache-Borde', 'MISS'); return cerrar(t, servicio); }
         }
         r.headers.set('X-Cache-Borde', 'MISS');
-        return cerrar(r, servicio);
+        return cerrar(await conRespaldo(env, request, url, r, ctx), servicio);
       }
-      return cerrar(await alBackend(request, url, env, idPeticion, medidas, ruta, tope), servicio);
+      return cerrar(await conRespaldo(env, request, url, await alBackend(request, url, env, idPeticion, medidas, ruta, tope), ctx), servicio);
     },
   };
 }

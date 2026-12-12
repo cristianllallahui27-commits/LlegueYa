@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 WEB = Path(__file__).resolve().parents[1] / 'apps' / 'web'
-URL = 'https://llegueya-borde.llegueya-borde.workers.dev/'
+URL = 'https://llegueya.lat/'
 HTML = (WEB / 'index.html').read_text(encoding='utf-8')
 
 

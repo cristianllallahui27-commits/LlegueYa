@@ -290,6 +290,12 @@ class WillaqUma:
         if nivel in ('plus', 'premium'):
             if getattr(n, 'whatsapp', ''):
                 linea += _t('whatsapp', i, w=n.whatsapp)
+            if getattr(n, 'carta_archivo', None):
+                linea += _t('carta_ficha', i)       # solo avisa que existe: el contenido del archivo no se lee ni se inventa
+            promedio, total = getattr(n, 'calificacion', None) or (None, 0)
+            if promedio is not None and total >= 3:
+                p = f'{promedio:.1f}'
+                linea += _t('estrellas', i, p=p.replace('.', ',') if i in ('es', 'pt', 'qu') else p, n=total)
             # Solo lo que el nivel vigente deja ver (el negocio puede tener guardadas más fotos de un plan anterior).
             fotos = min(len(getattr(n, 'fotos', [])), TOPE_FOTOS[nivel])
             videos = min(len(getattr(n, 'videos', [])), TOPE_VIDEOS[nivel])

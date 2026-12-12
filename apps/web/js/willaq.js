@@ -7,12 +7,13 @@ import { alCambiarSesion, estado, pedirAcceso } from './estado.js';
 import { colocarPanel, hrefSeguro, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
 import { t } from './i18n.js';
 import { guiaVista } from './guia.js';
+import { DURACION_GLOBO_MS, debeSaludarAlVolver, elegirClavePregunta, franjaDeHora, primerNombre, saludoReciente } from './willaq-saludo.js';
 
 const CLAVE_POSICION = 'ly_willaq_posicion';
 const CLAVE_REGISTRO = 'ly_willaq_registro';
 const panel = () => document.getElementById('willaq-panel');
 const burbujaBoton = () => document.getElementById('willaq-boton');
-let presentado = false;
+let presentado = false, saludando = null;
 
 // ---------------------------------------------------------------- Globito de bienvenida
 // Se detecta al cargar el módulo, antes de que app.js consuma «ly_saludo» y limpie «?estado=».
@@ -20,6 +21,8 @@ const AL_ENTRAR = (() => {
   try { return Boolean(sessionStorage.getItem('ly_saludo')) || new URLSearchParams(location.search).get('estado') === 'bienvenido'; } catch { return false; }
 })();
 let globo = null, globoTimer = null, saludoPendiente = AL_ENTRAR;
+// Saludo de regreso (cuenta que ya había entrado): {franja, nombre, claveQ}; null = globito de presentación.
+let globoRegreso = null, momentoGlobo = NaN, ultimaActividad = Date.now();
 
 function ocultarGlobo() {
   clearTimeout(globoTimer);
@@ -27,13 +30,37 @@ function ocultarGlobo() {
   burbujaBoton()?.classList.remove('saludando');
 }
 
+// Cierre con la X o con Escape: el foco vuelve a la burbuja.
+function cerrarGloboConFoco() {
+  ocultarGlobo();
+  burbujaBoton()?.focus({ preventScroll: true });
+}
+
+// Contenido del globito: la presentación de siempre, o el saludo por hora con pregunta y accesos rápidos.
+function pintarGlobo() {
+  vaciar(globo);
+  globo.classList.toggle('con-chips', Boolean(globoRegreso));
+  if (!globoRegreso) { globo.textContent = t('willaq.globo'); return; }
+  const { franja, nombre, claveQ } = globoRegreso;
+  const saludo = t('willaq.hola.formato', { saludo: t(`saludo.${franja}`), nombre: nombre ? t('willaq.hola.con_nombre', { nombre }) : '' });
+  const abrirCon = clave => () => { ocultarGlobo(); preguntar(t(clave)); };
+  globo.append(
+    el('button', { class: 'globo-cerrar', type: 'button', 'aria-label': t('willaq.hola.cerrar'), onclick: cerrarGloboConFoco }, icono('cerrar', 'ico ico-mini')),
+    el('p', { class: 'globo-saludo' }, saludo),
+    el('p', { class: 'globo-pregunta' }, t(claveQ)),
+    el('div', { class: 'globo-chips' },
+      el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.sug1') }, t('willaq.hola.chip_viaje')),
+      el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.sug4') }, t('willaq.hola.chip_fiesta')),
+      el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.hola.q_comer') }, t('willaq.hola.chip_comer'))));
+}
+
 // Si hay un diálogo abierto (guía de bienvenida), espera a que se cierre para que el globito se vea.
 function mostrarGlobo(intentos = 0) {
   if (document.querySelector('dialog[open]') && intentos < 40) { setTimeout(() => mostrarGlobo(intentos + 1), 750); return; }
   const b = burbujaBoton();
-  if (!globo || !b || document.body.classList.contains('con-puerta')) return;
+  if (!globo || !b || document.body.classList.contains('con-puerta') || !panel().hidden) return;
   const r = b.getBoundingClientRect();
-  globo.textContent = t('willaq.globo');
+  pintarGlobo();
   globo.hidden = false;
   const aLaIzquierda = r.left + r.width / 2 < innerWidth / 2;
   globo.classList.toggle('a-la-izquierda', aLaIzquierda);
@@ -41,7 +68,8 @@ function mostrarGlobo(intentos = 0) {
     left: aLaIzquierda ? `${Math.max(8, r.left)}px` : 'auto', right: aLaIzquierda ? 'auto' : `${Math.max(8, innerWidth - r.right)}px` });
   b.classList.add('saludando');
   clearTimeout(globoTimer);
-  globoTimer = setTimeout(ocultarGlobo, 5000);
+  globoTimer = setTimeout(ocultarGlobo, globoRegreso ? DURACION_GLOBO_MS : 5000);
+  momentoGlobo = Date.now();
 }
 
 // Con la guía de bienvenida por abrirse, el globito espera a que se cierre (tope de 15 s si no llega a abrirse).
@@ -61,7 +89,25 @@ function evaluarGlobo() {
   const llave = `ly:willaq-presentado:${u.id ?? u.correo ?? u.nombre}`;
   let nuevo = false;
   try { nuevo = !localStorage.getItem(llave); localStorage.setItem(llave, '1'); } catch { /* sin almacenamiento */ }
-  if (saludoPendiente || nuevo) { saludoPendiente = false; programarGlobo(u); }
+  if (nuevo) { saludoPendiente = false; globoRegreso = null; programarGlobo(u); }
+  else if (saludoPendiente) { saludoPendiente = false; prepararSaludoRegreso(u); programarGlobo(u); }
+}
+
+// Cuenta recurrente: saludo por franja con el primer nombre y una pregunta al azar de esa franja.
+function prepararSaludoRegreso(u) {
+  const franja = franjaDeHora(new Date());
+  globoRegreso = { franja, nombre: primerNombre(u), claveQ: elegirClavePregunta(franja) };
+}
+
+// Al volver a la pestaña tras más de 6 h sin actividad, un saludo breve (sin molestar si ya hay algo abierto).
+function alVolverALaPestana() {
+  if (document.visibilityState !== 'visible') return;
+  const ahora = Date.now();
+  const toca = debeSaludarAlVolver(ultimaActividad, ahora);
+  ultimaActividad = ahora;
+  if (!toca || !estado.usuario || !panel().hidden || !globo.hidden) return;
+  prepararSaludoRegreso(estado.usuario);
+  programarGlobo(estado.usuario);
 }
 
 // ---------------------------------------------------------------- Conversación
@@ -154,9 +200,13 @@ async function saludar() {
   anotarConversacion();
   if (tipo === 'presentacion') return presentarse();
   if (tipo === 'regreso') {
-    const nombre = estado.usuario ? `, ${estado.usuario.nombre.split(' ')[0]}` : '';
-    mensaje('bot saludo', el('p', {}, t('willaq.regreso', { saludo: saludoPorHora(ahora), nombre })),
-      el('p', {}, t('willaq.seguimos')));
+    const n = primerNombre(estado.usuario);
+    const nombre = n ? `, ${n}` : '';
+    // Si el globito acaba de saludar, el chat no repite el saludo.
+    if (!saludoReciente(momentoGlobo, ahora.getTime())) {
+      mensaje('bot saludo', el('p', {}, t('willaq.regreso', { saludo: saludoPorHora(ahora), nombre })),
+        el('p', {}, t('willaq.seguimos')));
+    }
   }
   sugerencias([t('willaq.sug1'), t('willaq.sug2'), t('willaq.sug4')]);
 }
@@ -166,10 +216,12 @@ async function presentarse() {
   let p = null;
   try { p = await api.presentacionWillaq(); } catch { p = null; }
   const parrafos = p ? p.parrafos : [t('willaq.pres.p0')];
-  const saludo = t('willaq.pres.saludo', { saludo: saludoPorHora(new Date()), nombre: estado.usuario ? `, ${estado.usuario.nombre.split(' ')[0]}` : '' });
+  const n = primerNombre(estado.usuario);
+  const saludo = globoRegreso && saludoReciente(momentoGlobo, Date.now()) ? ''
+    : t('willaq.pres.saludo', { saludo: saludoPorHora(new Date()), nombre: n ? `, ${n}` : '' });
   lista().append(el('article', { class: 'presentacion' },
     el('img', { src: 'img/asistente-inca.png', alt: t('willaq.retrato'), width: 96, height: 96 }),
-    el('p', { class: 'presentacion-saludo' }, saludo),
+    saludo ? el('p', { class: 'presentacion-saludo' }, saludo) : null,
     el('h3', {}, t('willaq.soy')),
     el('p', { class: 'presentacion-rol' }, t('willaq.rol')),
     parrafos.slice(1).map(texto => el('p', {}, texto)),
@@ -203,6 +255,8 @@ export async function preguntar(texto) {
   texto = String(texto || '').trim().slice(0, 500);
   if (!texto) return;
   if (!estado.usuario) { pedirAcceso(t('willaq.pedir_conversar')); return; }
+  // Si el chat se acaba de abrir, la presentación o el saludo van antes que la pregunta.
+  if (saludando) { await saludando; saludando = null; }
   mensaje('yo', el('p', {}, texto));
   anotarConversacion();
   const pensando = mensaje('bot pensando', el('p', {}, t('willaq.pensando')));
@@ -303,7 +357,7 @@ export function abrir() {
   ubicarPanel();
   burbujaBoton().setAttribute('aria-expanded', 'true');
   burbujaBoton().classList.add('abierta');
-  if (!presentado) saludar();
+  if (!presentado) saludando = saludar();
   actualizarAcceso();
   if (estado.usuario) p.querySelector('input').focus({ preventScroll: true });
 }
@@ -320,7 +374,12 @@ export function cerrar() {
 }
 
 export function iniciarWillaq() {
-  globo = el('div', { class: 'willaq-globo', role: 'status', 'aria-live': 'polite', hidden: true, onclick: ocultarGlobo });
+  globo = el('div', { class: 'willaq-globo', role: 'status', 'aria-live': 'polite', hidden: true,
+    onclick: () => { if (!globo.classList.contains('con-chips')) ocultarGlobo(); } });
+  // Si la persona interactúa con el saludo (ratón, toque o teclado), ya no se cierra solo.
+  for (const ev of ['pointerenter', 'focusin', 'pointerdown']) globo.addEventListener(ev, () => { if (globoRegreso) clearTimeout(globoTimer); });
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { ultimaActividad = Date.now(); }, { passive: true });
+  document.addEventListener('visibilitychange', alVolverALaPestana);
   document.body.append(globo);
   alCambiarSesion(evaluarGlobo);
   // Si se abre un diálogo con el globito a la vista, se oculta y vuelve cuando no haya ninguno abierto.
@@ -351,5 +410,9 @@ export function iniciarWillaq() {
     presentado = false;
     if (!panel().hidden) { presentado = true; presentarse(); }
   });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !panel().hidden) cerrar(); });
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    if (!panel().hidden) cerrar();
+    else if (!globo.hidden) cerrarGloboConFoco();
+  });
 }

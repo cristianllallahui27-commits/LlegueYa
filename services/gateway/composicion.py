@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from services.asistente.aplicacion import Experiencia, TopeDiario, WillaqUma
 from services.asistente.infraestructura import crear_redactor
 from services.asistente.presentacion import crear_router as router_asistente
-from services.catalogo.composicion import crear_almacen_catalogo, crear_catalogo, crear_terminales
+from services.catalogo.composicion import crear_ajustes, crear_almacen_catalogo, crear_catalogo, crear_terminales
 from services.catalogo.presentacion import crear_router as router_catalogo
 from services.compartido.almacen import crear_almacen
 from services.compartido.cache import CacheTTL
@@ -65,6 +65,7 @@ def crear_app(configuracion=None, reloj=None):
     publicidad = Publicidad(crear_repositorio_publicidad(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
                             notificador=notificaciones, ttl_planes=float(os.getenv('PUBLICIDAD_PLANES_TTL', '30')),
                             pasarela=pasarela, origen=origin,
+                            avisar_admins=notificaciones.avisar_admins,   # un pago reportado con Link de Pago avisa a administración
                             **({'reloj': reloj} if reloj else {}))
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
                           negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
@@ -79,7 +80,7 @@ def crear_app(configuracion=None, reloj=None):
     google_activo = os.getenv('SUPABASE_GOOGLE_ACTIVO', 'false').lower() == 'true'
     instalar_salud(app, calcular_salud(os.environ, almacen_catalogo, origin))
     app.include_router(router_identidad(acceso, origin, es_admin, google_activo), tags=['Identidad'])
-    app.include_router(router_catalogo(catalogo, verificar, terminales, almacen_catalogo), tags=['Catálogo'])
+    app.include_router(router_catalogo(catalogo, verificar, terminales, almacen_catalogo, crear_ajustes(os.getenv('DB_CATALOGO_DSN', ''))), tags=['Catálogo'])
     app.include_router(router_comunidad(comunidad, verificar), tags=['Comunidad'])
     app.include_router(router_eventos(calendario, verificar), tags=['Eventos'])
     app.include_router(router_asistente(asistente, verificar), tags=['Asistente'])

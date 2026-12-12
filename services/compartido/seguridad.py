@@ -20,7 +20,7 @@ IMAGENES_EXTERNAS = ('https://commons.wikimedia.org https://upload.wikimedia.org
 
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; "
-    f"img-src 'self' data: blob: {IMAGENES_EXTERNAS}; connect-src 'self'; "
+    f"img-src 'self' data: blob: {IMAGENES_EXTERNAS}; connect-src 'self'; media-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; "
     "form-action 'self' https://*.supabase.co https://accounts.google.com https://secure.micuentaweb.pe"
 )

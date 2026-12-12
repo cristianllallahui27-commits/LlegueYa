@@ -140,7 +140,10 @@ test('Límite de tamaño: 64 KB en JSON y 6 MB en subidas de foto, rechazo 413 e
   assert.equal((await borde.fetch(con('/api/v1/perfil/foto', 'PUT', 6 * 1024 * 1024 + 1), env)).status, 413);
   assert.equal((await borde.fetch(con('/api/v1/perfil/foto', 'PUT', 5 * 1024 * 1024), env)).status, 200);
   assert.equal((await borde.fetch(con('/api/v1/catalogo/admin/fotos', 'POST', 7_000_000), env)).status, 413);
-  assert.equal(llamadas.length, 2);
+  // Música de bienvenida: hasta 20 MB (+ margen del multipart); pasa de 6 MB pero no de 21 MB.
+  assert.equal((await borde.fetch(con('/api/v1/catalogo/admin/musica', 'POST', 15_000_000), env)).status, 200);
+  assert.equal((await borde.fetch(con('/api/v1/catalogo/admin/musica', 'POST', 22 * 1024 * 1024), env)).status, 413);
+  assert.equal(llamadas.length, 3);
   const r = await borde.fetch(con('/api/v1/comunidad/likes', 'POST', 100_000), env);
   assert.match((await r.json()).detail, /supera el máximo/);
 });
@@ -207,6 +210,29 @@ test('Nunca se cachea lo privado, con Set-Cookie, parcial o que no es foto públ
   // Los GET del catálogo con sesión siguen sin pasar por la caché compartida.
   await borde.fetch(pet('/api/v1/catalogo/lugares', { headers: { cookie: 'ly_session=s' } }), env);
   assert.equal(cache.m.size, 0);
+});
+
+// ---- 5b. Caché de la música de bienvenida ----
+test('Música de bienvenida: se guarda entera sin Range y los Range salen de la caché', async () => {
+  const { esMusicaCatalogo } = await import('../../../infra/cloudflare/borde/src/logica.js');
+  const MUS = '/api/v1/catalogo/musica/' + 'a'.repeat(32) + '.mp3';
+  assert.ok(esMusicaCatalogo('GET', MUS));
+  assert.ok(!esMusicaCatalogo('GET', '/api/v1/catalogo/musica'));
+  assert.ok(!esMusicaCatalogo('GET', '/api/v1/catalogo/musica/'));
+  assert.ok(!esMusicaCatalogo('POST', MUS));
+  const cache = cacheMemoria();
+  const vistos = [];
+  const pedir = async (url, init) => { vistos.push(new Headers(init.headers).get('range')); return new Response('AUDIO', { status: 200, headers: { 'cache-control': 'public, max-age=31536000, immutable', 'content-type': 'audio/mpeg' } }); };
+  const borde = crearBorde({ fetch: pedir, cache, esperar: sinEspera });
+  const r1 = await borde.fetch(pet(MUS, { headers: { range: 'bytes=0-' } }), env);   // el primer Range llega con la caché vacía
+  assert.equal(r1.headers.get('x-cache-borde'), 'MISS');
+  assert.deepEqual(vistos, [null]);                                                   // al origen se pidió SIN Range
+  assert.equal(cache.m.size, 1);
+  const r2 = await borde.fetch(pet(MUS, { headers: { range: 'bytes=2-3' } }), env);
+  assert.equal(r2.headers.get('x-cache-borde'), 'HIT');
+  const r3 = await borde.fetch(pet(MUS), env);
+  assert.equal(r3.headers.get('x-cache-borde'), 'HIT');
+  assert.equal(vistos.length, 1);
 });
 
 // ---- 6. Cabeceras de seguridad ----

@@ -11,8 +11,9 @@ export function sonidoActivo() {
 }
 
 export function cambiarSonido(activo) {
+  // El sonido de avisos hereda el valor antiguo una sola vez: antes de cambiar el de navegación se fija el actual.
+  try { if (localStorage.getItem(CLAVE_AVISO) === null) guardarBool(CLAVE_AVISO, sonidoActivo()); } catch { /* sin almacenamiento */ }
   try { localStorage.setItem(CLAVE, activo ? '1' : '0'); } catch { /* sin almacenamiento */ }
-  if (!activo) detenerChaski();
 }
 
 export function sonar(indice = 0) {
@@ -51,63 +52,61 @@ export function sonar(indice = 0) {
   } catch { /* el audio es un adorno: si falla, no pasa nada */ }
 }
 
-// ---------------------------------------------------------------- Chaski: música «Breath of the Andes»
-// Dos tramos de la misma pista (recortados en apps/web/sonidos): al iniciar sesión suena 0:01 → 0:18 y, en cada aviso nuevo, 0:15 → 0:52.
-// Si llega un aviso mientras suena el de inicio de sesión, no se corta ni se superpone: sigue la misma pista hasta 0:52.
-const ENTRADA = { archivo: 'sonidos/chaski-entrada.mp3', desde: 1 };   // segundo de la pista donde empieza cada archivo
-const AVISO = { archivo: 'sonidos/chaski-aviso.mp3', desde: 15 };
-const FIN_ENTRADA = 18;
+// ---------------------------------------------------------------- Chaski: sonido y vibración de las notificaciones
+// El sonido lo define administración (Administración → Sonidos; si no hay, suena chaski-aviso.mp3 de la web). Cada persona solo puede
+// silenciarlo o apagar la vibración: son preferencias propias de este dispositivo, separadas de las notas de navegación («ly:sonido»).
+// Cómo suena y vibra de verdad lo resuelve avisos-dispositivo.js (mañana, Capacitor).
+import { api } from './api.js';
+import { PATRON_VIBRACION, debeVibrar, detener, sonar as sonarArchivo, soportaVibracion, vibrar } from './avisos-dispositivo.js';
 
-// ¿Se puede pasar ya del archivo de entrada al de aviso? `pos` = segundos reproducidos del archivo de entrada.
-// ya: sí, y `offset` es el segundo del archivo de aviso que corresponde a ese mismo punto de la pista; si no, `falta` segundos.
-export function traspasoAviso(pos) {
-  const t = ENTRADA.desde + pos;
-  return t >= AVISO.desde ? { ya: true, offset: t - AVISO.desde } : { ya: false, falta: AVISO.desde - t };
+export const URL_AVISO_ORIGINAL = '/sonidos/chaski-aviso.mp3';
+const CLAVE_AVISO = 'ly:sonido-aviso';
+const CLAVE_VIBRACION = 'ly:vibracion';
+const leerBool = (clave, defecto) => { try { const v = localStorage.getItem(clave); return v === null ? defecto : v !== '0'; } catch { return defecto; } };
+const guardarBool = (clave, v) => { try { localStorage.setItem(clave, v ? '1' : '0'); } catch { /* sin almacenamiento */ } };
+
+// ¿Suena el aviso? Mientras la persona no lo haya elegido, hereda el valor del interruptor general anterior («ly:sonido»).
+export const sonidoAvisoActivo = () => leerBool(CLAVE_AVISO, sonidoActivo());
+export function cambiarSonidoAviso(activo) { guardarBool(CLAVE_AVISO, activo); if (!activo) detenerChaski(); avisarCambio(); }
+export const vibracionActiva = () => leerBool(CLAVE_VIBRACION, true);
+export const cambiarVibracion = activo => { guardarBool(CLAVE_VIBRACION, activo); avisarCambio(); };
+// La campana y «Mi cuenta» se mantienen sincronizadas escuchando este evento.
+export const EVENTO_PREFERENCIAS = 'ly:sonido-aviso';
+function avisarCambio() { if (typeof document !== 'undefined') document.dispatchEvent(new Event(EVENTO_PREFERENCIAS)); }
+
+// Solo se aceptan URLs del propio sitio (la original o un archivo del backend); cualquier otra cosa cae a la original.
+export const urlAvisoSegura = r => (r && typeof r.url === 'string' && /^\/(sonidos|api\/v1\/catalogo\/musica)\/[A-Za-z0-9._-]+$/.test(r.url) ? r.url : URL_AVISO_ORIGINAL);
+
+// La URL vigente se pide una sola vez (tiempo límite de 1,5 s en api.js); si falla se usa la original y se reintenta pasado un minuto.
+let promesaUrl = null, urlConocida = null;
+export function precargarSonidoAviso() {
+  if (promesaUrl) return promesaUrl;
+  const p = promesaUrl = api.sonidoAviso().then(urlAvisoSegura, () => {
+    const reintento = setTimeout(() => { if (promesaUrl === p) { promesaUrl = null; urlConocida = null; } }, 60_000);
+    if (reintento && reintento.unref) reintento.unref();
+    return URL_AVISO_ORIGINAL;
+  });
+  p.then(u => { if (promesaUrl === p) urlConocida = u; });
+  return p;
 }
+// Administración cambió el sonido: la próxima vez se vuelve a pedir.
+export function olvidarSonidoAviso() { promesaUrl = null; urlConocida = null; detener(); }
 
-// ¿Esta carga de la app es un inicio de sesión real? Las marcas («ly_saludo» al entrar por la puerta, «?estado=bienvenido» al volver de
-// Google) se consumen una sola vez, así que recargar o cambiar de vista no vuelve a sonar; renovar la sesión en silencio no deja marca.
-export const esInicioDeSesion = ({ saludo, estadoUrl, hayUsuario }) => Boolean(hayUsuario) && (Boolean(saludo) || estadoUrl === 'bienvenido');
-
-const pistas = {};
-const pista = (clave, def) => {
-  if (!pistas[clave]) { const a = new Audio(def.archivo); a.preload = 'none'; a.volume = 0.85; pistas[clave] = a; }   // se descarga al primer uso
-  return pistas[clave];
-};
-let extender = false;       // llegó un aviso cuando la entrada aún no pasaba de 0:15
 let esperando = [];         // peticiones que el navegador rechazó por falta de gesto
 let oyenteGesto = false;
 
-const jugar = (a, desde = 0) => { try { a.currentTime = desde; } catch { /* aún sin metadatos: empieza desde el inicio */ } return Promise.resolve(a.play()).then(() => true, () => false); };
-
-function traspasar(offset) {
-  extender = false;
-  pista('entrada', ENTRADA).pause();
-  return jugar(pista('aviso', AVISO), Math.max(0, offset));
+// Con la URL ya conocida se reproduce sin esperar (así el sonido queda dentro del gesto de la persona).
+// Si el archivo configurado no se puede reproducir (no es un bloqueo por falta de gesto), se olvida y se prueba UNA vez con el original.
+export async function reproducirConRespaldo(url, sonarFn, olvidar) {
+  const r = await sonarFn(url);
+  if (r !== 'error') return r === true;
+  if (url === URL_AVISO_ORIGINAL) return false;
+  olvidar();
+  return (await sonarFn(URL_AVISO_ORIGINAL)) === true;
 }
-
-function reproducir(tipo) {
-  const entrada = pista('entrada', ENTRADA), aviso = pista('aviso', AVISO);
-    if (tipo === 'aviso') {
-    if (!aviso.paused) return Promise.resolve(true);        // ya suena
-    if (!entrada.paused) {                                  // suena la entrada: la misma pista continúa hasta 0:52
-      const p = traspasoAviso(entrada.currentTime);
-      if (p.ya) return traspasar(p.offset);
-      extender = true;                                      // se traspasa al llegar a 0:15
-      return Promise.resolve(true);
-    }
-    return jugar(aviso);
-  }
-  if (!entrada.paused || !aviso.paused) return Promise.resolve(true);
-  return jugar(entrada);
-}
-
-let enlazado = false;
-function enlazarEntrada() {
-  if (enlazado) return; enlazado = true;
-  const entrada = pista('entrada', ENTRADA);
-  entrada.addEventListener('timeupdate', () => { if (extender && !entrada.paused) { const p = traspasoAviso(entrada.currentTime); if (p.ya) traspasar(p.offset); } });
-  entrada.addEventListener('ended', () => { if (extender) traspasar(FIN_ENTRADA - AVISO.desde); });
+async function reproducir() {
+  const url = urlConocida || await precargarSonidoAviso();
+  return reproducirConRespaldo(url, sonarArchivo, olvidarSonidoAviso);
 }
 
 // El navegador solo permite audio tras un clic o una tecla: lo rechazado queda pendiente con un único oyente.
@@ -118,40 +117,40 @@ function pedirGesto() {
     document.removeEventListener('click', ir); document.removeEventListener('keydown', ir);
     oyenteGesto = false;
     const todas = esperando; esperando = [];
-    const lista = todas.filter(x => x.forzar || sonidoActivo());   // si mientras tanto se apagó el sonido, lo pendiente no suena
+    const lista = todas.filter(x => x.forzar || sonidoAvisoActivo());   // si mientras tanto se silenció, lo pendiente no suena
     todas.filter(x => !lista.includes(x)).forEach(x => x.resolver(false));
     if (!lista.length) return;
-    const tipo = lista.some(x => x.tipo === 'aviso') ? 'aviso' : 'entrada';   // el aviso cubre a la entrada: nunca dos audios
-    reproducir(tipo).then(ok => lista.forEach(x => x.resolver(ok)));
+    reproducir().then(ok => lista.forEach(x => x.resolver(ok)));
   };
   document.addEventListener('click', ir, { once: true });
   document.addEventListener('keydown', ir, { once: true });
 }
 
-function solicitar(tipo, forzar) {
-  if ((!forzar && !sonidoActivo()) || typeof document === 'undefined' || document.hidden || typeof Audio === 'undefined') return Promise.resolve(false);
-  enlazarEntrada();
-  const previa = esperando.find(x => x.tipo === tipo);   // ya hay una petición igual pendiente: se comparte, no se acumulan
+function solicitar(forzar) {
+  if ((!forzar && !sonidoAvisoActivo()) || typeof document === 'undefined' || document.hidden || typeof Audio === 'undefined') return Promise.resolve(false);
+  const previa = esperando[0];   // ya hay una petición igual pendiente: se comparte, no se acumulan
   if (previa) { previa.forzar = previa.forzar || forzar; return previa.promesa; }
-  const pendiente = { tipo, forzar };
+  const pendiente = { forzar };
   pendiente.promesa = new Promise(resolver => {
     pendiente.resolver = resolver;
-    reproducir(tipo).then(ok => { if (ok) resolver(true); else { esperando.push(pendiente); pedirGesto(); } });
+    reproducir().then(ok => { if (ok) resolver(true); else { esperando.push(pendiente); pedirGesto(); } });
   });
   return pendiente.promesa;
 }
 
-// Música de un aviso nuevo (0:15 → 0:52). Devuelve una promesa: true cuando suena (si el navegador la bloqueó, espera al primer clic o tecla).
-// El texto ya no se usa (antes lo decía una voz); se conserva la firma. `forzar` (botón «Probar») ignora la preferencia de sonido apagado.
-export function sonarChaski(texto, { forzar = false } = {}) { return solicitar('aviso', forzar); }
+// Sonido de un aviso nuevo. Devuelve una promesa: true cuando suena (si el navegador lo bloqueó, espera al primer clic o tecla).
+// El texto ya no se usa (antes lo decía una voz); se conserva la firma. `forzar` (botón «Probar») ignora el silencio.
+export function sonarChaski(texto, { forzar = false } = {}) { return solicitar(forzar); }
 
-// Música al iniciar sesión (0:01 → 0:18).
-export function sonarEntrada() { return solicitar('entrada', false); }
+// Vibración de un aviso nuevo (iOS Safari no la tiene: no pasa nada). Aunque el sonido esté bloqueado o silenciado, vibra si la preferencia está activa.
+export function vibrarAviso({ forzar = false } = {}) {
+  const visible = typeof document === 'undefined' || !document.hidden;
+  return debeVibrar({ activa: forzar || vibracionActiva(), soporta: soportaVibracion(), visible }) ? vibrar(PATRON_VIBRACION) : false;
+}
 
-// Apagar el sonido detiene la música que esté sonando y descarta lo que esperaba un gesto.
+// Silenciar el sonido detiene lo que esté sonando y descarta lo que esperaba un gesto.
 export function detenerChaski() {
-  extender = false;
-  Object.values(pistas).forEach(a => a.pause());
+  detener();
   const l = esperando; esperando = [];
   l.forEach(x => x.resolver(false));
 }

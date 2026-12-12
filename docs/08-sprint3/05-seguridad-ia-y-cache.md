@@ -66,7 +66,7 @@ Implementada en `services/compartido/cache.py` (`CacheTTL`) y usada por `WillaqU
 
 - Las respuestas del asistente requieren sesión y se calculan sobre contenido que cambia; una caché compartida de CDN podría servir una respuesta a quien no tiene cuenta o un contenido desactualizado.
 - El Worker solo cachea lecturas **públicas** del catálogo y sin sesión (`/api/v1/catalogo/lugares`, `/mapa`, `/destinos`) y solo si el backend las declara públicas; el asistente queda fuera por diseño.
-- Además, la Cache API del Worker no actúa en `*.workers.dev`; solo lo haría con dominio propio.
+- La Cache API del Worker sí funciona (se verificó `X-Cache-Borde: HIT`), también en el dominio propio `llegueya.lat`.
 - La caché del proceso es suficiente para un solo backend. Con varias réplicas habría que compartirla (por ejemplo con un almacén externo) o aceptar una caché por réplica.
 
 Otras capas de caché de la plataforma (navegador, proceso del catálogo con TTL y ETag): [Sprint 2, Doc. 4 §4.3](../07-sprint2/04-base-de-datos-y-cache.md#43-estrategia-de-caché-cuatro-niveles).

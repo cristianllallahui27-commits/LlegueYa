@@ -41,8 +41,11 @@ const RUTAS_ACCESO = new Set(['entrar', 'registro', 'recuperar', 'recuperar/conf
 export const RUTAS_SUBIDA = [
   { metodos: ['POST'], ruta: '/api/v1/catalogo/admin/fotos' },
   { metodos: ['POST'], ruta: '/api/v1/publicidad/fotos' },
+  { metodos: ['POST'], ruta: '/api/v1/publicidad/cartas', limite: 9 * 1024 * 1024 },   // carta en PDF o imagen: 8 MB + margen del multipart
   { metodos: ['PUT'],  ruta: '/api/v1/perfil/foto' },
   { metodos: ['POST'], ruta: '/api/v1/comunidad/publicaciones' },   // multipart con foto opcional
+  { metodos: ['POST'], ruta: '/api/v1/catalogo/admin/musica', limite: 21 * 1024 * 1024 },   // música de bienvenida: audio o video de hasta 20 MB
+  { metodos: ['POST'], ruta: '/api/v1/catalogo/admin/sonido-aviso' },   // sonido de notificaciones: hasta 5 MB (cabe en el límite de subida)
 ];
 export const esSubida = (metodo, ruta) => RUTAS_SUBIDA.some(r => r.ruta === ruta && r.metodos.includes(metodo));
 
@@ -92,7 +95,8 @@ export function limitarCuerpo(cuerpo, tope, medidas) {
 export const LIMITE_JSON_BYTES = 64 * 1024;
 export const LIMITE_SUBIDA_BYTES = 6 * 1024 * 1024;   // el backend acepta 5 MB de foto; el resto es margen del multipart
 export function limiteDeCuerpo(metodo, ruta) {
-  return esSubida(metodo, ruta) ? LIMITE_SUBIDA_BYTES : LIMITE_JSON_BYTES;
+  const r = RUTAS_SUBIDA.find(x => x.ruta === ruta && x.metodos.includes(metodo));
+  return r ? (r.limite || LIMITE_SUBIDA_BYTES) : LIMITE_JSON_BYTES;
 }
 
 // ---------- 4. Identificador de petición ----------
@@ -103,6 +107,8 @@ export function idDePeticion(cabecera, generar = () => crypto.randomUUID()) {
 
 // ---------- 5. Caché de fotos públicas del catálogo ----------
 export const PREFIJO_FOTOS_CATALOGO = '/api/v1/catalogo/fotos/';
+export const PREFIJO_MUSICA_CATALOGO = '/api/v1/catalogo/musica/';   // archivo único (uuid): inmutable, se guarda entero y el borde responde los Range
+export const esMusicaCatalogo = (metodo, ruta) => metodo === 'GET' && ruta.startsWith(PREFIJO_MUSICA_CATALOGO) && ruta.length > PREFIJO_MUSICA_CATALOGO.length;
 export const esFotoCatalogo = (metodo, ruta) => metodo === 'GET' && ruta.startsWith(PREFIJO_FOTOS_CATALOGO) && ruta.length > PREFIJO_FOTOS_CATALOGO.length;
 
 // ---------- 6. Cabeceras de seguridad uniformes ----------

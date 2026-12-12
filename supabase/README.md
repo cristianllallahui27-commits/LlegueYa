@@ -1,6 +1,6 @@
 # Base de datos de LlegueYa
 
-Una base Supabase PostgreSQL con **ocho esquemas privados**, uno por servicio (`identidad`, `catalogo`, `comunidad`, `eventos`, `publicidad`, `recomendaciones`, `asistente`, `notificaciones`): **75 tablas**, todas con RLS habilitado y forzado, y **42 políticas** de acceso. Incluye además objetos, auditoría, inbox y outbox locales. No crea usuarios reales, contraseñas ni planes de pago.
+Una base Supabase PostgreSQL con **ocho esquemas privados**, uno por servicio (`identidad`, `catalogo`, `comunidad`, `eventos`, `publicidad`, `recomendaciones`, `asistente`, `notificaciones`): **78 tablas**, todas con RLS habilitado y forzado, y **44 políticas** de acceso. Incluye además objetos, auditoría, inbox y outbox locales. No crea usuarios reales, contraseñas ni planes de pago.
 
 Proyecto Supabase del equipo: `zbpghcmxsxjngwbdehyh`, con conexión IPv4 por Session Pooler (`aws-0-us-east-1.pooler.supabase.com:5432`).
 
@@ -26,6 +26,8 @@ Proyecto Supabase del equipo: `zbpghcmxsxjngwbdehyh`, con conexión IPv4 por Ses
 | `20261124000100_terminales` | Tabla `catalogo.terminal` (terminales y paraderos) con lectura pública y gestión de administración. |
 | `20261203000100_eventos_persistencia` | Calendario de eventos persistente: `eventos.calendario`, `calendario_suscripcion` y `calendario_siembra` (foto, historia, programa por día), con RLS y permisos para `svc_eventos`. |
 | `20261203000200_publicidad_notificaciones` | Publicidad persistente: `publicidad.plan_negocio`, `solicitud_negocio`, `referencia_pago` (única) y `foto_negocio`; y el esquema `notificaciones` con el rol `svc_notificaciones` y la tabla `aviso` (RLS por `app.usuario_id`, aviso único por usuario y clave). |
+| `20261211000100_ajustes_y_musica` | Tabla `catalogo.ajuste` (ajustes globales; las claves `musica_puerta` y `sonido_aviso` guardan la pista de la puerta de acceso y el sonido de las notificaciones) con lectura pública y escritura de administración, y el bucket `llegueya-fotos` amplía sus tipos con audio y video MP4 (hasta 20 MB). |
+| `20261211000200_carta_y_calificacion` | Publicidad: columna `carta_archivo` (carta en PDF o imagen según el rubro, Plus y Premium), tabla `calificacion_negocio` (1 a 5 estrellas, un voto por persona y negocio, con RLS para `svc_publicidad`), textos de planes sin «experiencias de clientes» y PDF permitido en el bucket `llegueya-fotos` (se unen los tipos y no baja el límite). La columna `testimonios` se conserva sin leerse. |
 
 Con Docker, `infra/docker/db-init/` aplica todas las migraciones y el seed la primera vez que se crea el volumen, y habilita el login de los cinco servicios (`svc_catalogo`, `svc_comunidad`, `svc_eventos`, `svc_publicidad` y `svc_notificaciones`) con contraseñas del entorno.
 
@@ -35,7 +37,7 @@ Con Docker, `infra/docker/db-init/` aplica todas las migraciones y el seed la pr
 2. En Supabase → SQL Editor → nueva consulta, pegar y ejecutar como propietario de migración. La transacción crea todo o revierte todo; no contiene DROP ni altera esquemas gestionados por Supabase. En un proyecto que ya tiene la base, ejecutar solo las migraciones nuevas, en orden.
 3. Ejecutar `seed/catalogo-demostracion.sql` y crear los logins de los cinco servicios (`llegueya_catalogo`, `_comunidad`, `_eventos`, `_publicidad` y `_notificaciones`): con `manual/crear-logins-servicios.sql` (poniendo tú las contraseñas) o, más simple, con `python scripts/preparar-credenciales-supabase.py --aplicar`, que genera contraseñas fuertes y deja las DSN en `tmp/dsn-render.txt` sin mostrarlas.
 4. En el `.env` local y en Render: `DB_CATALOGO_DSN`, `DB_COMUNIDAD_DSN`, `DB_EVENTOS_DSN`, `DB_PUBLICIDAD_DSN` y `DB_NOTIFICACIONES_DSN` con esos logins por el Session Pooler (no usar el transaction pooler para migraciones). `GET /api/v1/health` muestra en `persistencia` cuáles servicios usan PostgreSQL.
-5. Verificar con la consulta siguiente: 75 tablas, todas con RLS habilitado y forzado. En Table Editor, elegir cada esquema privado en el selector (no están en `public`) y no añadirlos a los expuestos por Data API.
+5. Verificar con la consulta siguiente: 78 tablas, todas con RLS habilitado y forzado. En Table Editor, elegir cada esquema privado en el selector (no están en `public`) y no añadirlos a los expuestos por Data API.
 
 ```sql
 select n.nspname as esquema,

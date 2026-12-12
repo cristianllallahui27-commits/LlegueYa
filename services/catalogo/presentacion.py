@@ -12,6 +12,8 @@ from services.compartido.almacen import AlmacenMemoria
 from services.compartido.sesion import VerificadorSesion
 from .aplicacion import Catalogo
 from .geo import crear_router_geo
+from .infraestructura import AjustesMemoria
+from .musica import AVISO_MAX_BYTES, CLAVE_SONIDO_AVISO, SONIDO_AVISO_ORIGINAL, Musica, detectar_medio, rango_bytes
 from .transporte import crear_router_transporte
 from .dominio import DatosLugarInvalidos, LugarNoEncontrado, TIPOS
 
@@ -102,8 +104,12 @@ class EstadoEntrada(BaseModel):
     publicado: bool
 
 
-def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=None, almacen=None) -> APIRouter:
+def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=None, almacen=None, ajustes=None) -> APIRouter:
     almacen = almacen if almacen is not None else AlmacenMemoria()
+    ajustes = ajustes if ajustes is not None else AjustesMemoria()
+    musica = Musica(ajustes, almacen)
+    sonido_aviso = Musica(ajustes, almacen, clave=CLAVE_SONIDO_AVISO, original=SONIDO_AVISO_ORIGINAL, max_bytes=AVISO_MAX_BYTES,
+                          nombre_por_defecto='Sonido de notificaciones', cache=musica._cache)
     router = APIRouter(prefix='/api/v1/catalogo')
 
     @router.get('/lugares')
@@ -249,5 +255,66 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
             return JSONResponse({'detail': 'Foto no disponible.'}, status_code=404)
         mime = {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}[nombre.rsplit('.', 1)[1]]
         return Response(encontrada[0], media_type=mime, headers={'Cache-Control': 'public, max-age=86400'})
+
+    # ------------------------------------------------------------ Sonidos que administración puede cambiar
+    # Dos ajustes iguales: la música de la puerta de acceso y el sonido de las notificaciones (Chaski). Comparten validación,
+    # almacén y el GET de archivos (/musica/{nombre}, con Range y caché inmutable).
+    def rutas_sonido(sonido, ruta, etiqueta, max_mb, formatos):
+        extra = {'requestBody': {'required': True, 'content': {'multipart/form-data': {'schema': {
+            'type': 'object', 'required': ['archivo'], 'properties': {'archivo': {'type': 'string', 'format': 'binary'}}}}}}}
+
+        def actual():
+            return JSONResponse(sonido.actual(), headers={'Cache-Control': 'public, max-age=30, s-maxage=30'})
+
+        async def subir(request: Request):
+            r = await solo_admin(request)   # primero el permiso: a quien no es admin no se le lee el cuerpo
+            if r:
+                return r
+            try:
+                form = await request.form()
+            except Exception:
+                return JSONResponse({'detail': 'Envía el archivo como formulario (campo «archivo»).'}, status_code=422)
+            archivo = form.get('archivo')
+            if not hasattr(archivo, 'read'):
+                return JSONResponse({'detail': 'Falta el archivo de audio o video.'}, status_code=422)
+            datos = await archivo.read(sonido.max_bytes + 1)
+            if len(datos) > sonido.max_bytes:
+                return JSONResponse({'detail': f'El archivo supera los {max_mb} MB.'}, status_code=413)
+            formato = detectar_medio(datos)
+            if formato is None:
+                return JSONResponse({'detail': formatos}, status_code=422)
+            nueva = await run_in_threadpool(sonido.reemplazar, datos, formato[0], formato[1], archivo.filename)
+            return JSONResponse(nueva, status_code=201)
+
+        async def restablecer(request: Request):
+            r = await solo_admin(request)
+            if r:
+                return r
+            return await run_in_threadpool(sonido.restablecer)
+
+        router.add_api_route(f'/{ruta}', actual, methods=['GET'], name=f'{etiqueta}_actual')
+        router.add_api_route(f'/admin/{ruta}', subir, methods=['POST'], name=f'{etiqueta}_subir', openapi_extra=extra, status_code=201)
+        router.add_api_route(f'/admin/{ruta}', restablecer, methods=['DELETE'], name=f'{etiqueta}_restablecer')
+
+    formatos = 'Solo se aceptan audio MP3, M4A, OGG o WebM, o video MP4.'
+    rutas_sonido(musica, 'musica', 'musica', 20, formatos)
+    rutas_sonido(sonido_aviso, 'sonido-aviso', 'sonido_aviso', 5, formatos)
+
+    @router.get('/musica/{nombre}')
+    def musica_archivo(nombre: str, request: Request):
+        encontrado = musica.archivo(nombre)
+        if encontrado is None:
+            return JSONResponse({'detail': 'Música no disponible.'}, status_code=404)
+        datos, mime = encontrado
+        total = len(datos)
+        cabeceras = {'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=31536000, immutable'}
+        rango = rango_bytes(request.headers.get('range', ''), total)
+        if rango == 'invalido':
+            return Response(status_code=416, headers={**cabeceras, 'Content-Range': f'bytes */{total}'})
+        if rango is None:
+            return Response(datos, media_type=mime, headers=cabeceras)
+        ini, fin = rango
+        return Response(datos[ini:fin + 1], status_code=206, media_type=mime,
+                        headers={**cabeceras, 'Content-Range': f'bytes {ini}-{fin}/{total}'})
 
     return router

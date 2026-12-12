@@ -6,11 +6,11 @@ import uuid
 from dataclasses import replace
 from typing import Protocol
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import time
-from .dominio import (LIMITES_AYACUCHO, MAX_OFERTAS, NIVELES, PLANES_INICIALES, REQUISITOS, RUBROS, ConflictoVersion,
-                      NoEncontrada, NotificacionInvalida, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
-                      ruc_valido)
+from .dominio import (LIMITES_AYACUCHO, LINKS_INICIALES, MAX_OFERTAS, NIVELES, OPERACION, PLANES_INICIALES, PREFIJO_CARTA, REQUISITOS, RUBROS, ArchivoGrande,
+                      ConflictoVersion, NoEncontrada, NotificacionInvalida, PermisoDenegado, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
+                      ruc_valido, codigo_solicitud)
 
 PRECIO_PREMIUM = Decimal('100')   # planes creados sin nivel: desde este monto (S/) cuentan como premium
 RUTA_FOTOS = '/api/v1/publicidad/fotos/'
@@ -21,7 +21,11 @@ UUID_ORDEN = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 FOTO_MAX_BYTES = 5 * 1024 * 1024
 FOTOS_POR_USUARIO = 40             # evita que una cuenta llene el disco
 NOMBRE_FOTO = re.compile(r'^[0-9a-f]{32}\.(jpg|png|webp)$')
-MIME = {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}
+MIME = {'jpg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp', 'pdf': 'application/pdf'}
+RUTA_CARTAS = '/api/v1/publicidad/cartas/'
+CARTA_MAX_BYTES = 8 * 1024 * 1024
+CARTAS_POR_USUARIO = 10            # cartas subidas y guardadas por cuenta (al reemplazar una se borra la anterior)
+NOMBRE_CARTA = re.compile(r'^' + PREFIJO_CARTA + r'[0-9a-f]{32}\.(jpg|png|webp|pdf)$')
 VIDEO = re.compile(r'^https://(www\.|m\.|vm\.)?(youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com|instagram\.com|vimeo\.com)/[^\s<>"]{1,250}$')
 
 
@@ -61,6 +65,18 @@ def formato_foto(datos: bytes):
     if datos.startswith(b'RIFF') and datos[8:12] == b'WEBP':
         return 'webp'
     return None
+
+
+def formato_carta(datos: bytes):
+    """'pdf' (empieza con %PDF-) o el formato de imagen JPG/PNG/WebP; None si no es ninguno. Se mira el contenido, no el nombre."""
+    return 'pdf' if datos.startswith(b'%PDF-') else formato_foto(datos)
+
+
+def promedio_estrellas(suma: int, total: int):
+    """Promedio con un decimal (mitad hacia arriba); None si nadie calificó."""
+    if not total:
+        return None
+    return float((Decimal(suma) / Decimal(total)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP))
 
 
 def whatsapp_valido(numero):
@@ -129,9 +145,16 @@ class RepositorioPublicidad(Protocol):
     def referencia_pago(self, referencia): ...          # -> (solicitud_id, cambio) o None
     def guardar_referencia(self, referencia, solicitud_id, cambio) -> None: ...
     def guardar_pago(self, referencia, solicitud, cambio) -> None: ...      # referencia + solicitud en UNA transacción
-    def guardar_foto(self, nombre, usuario_id) -> None: ...
+    def guardar_foto(self, nombre, usuario_id, creada=None) -> None: ...
+    def cartas_recientes(self, usuario_id, desde) -> list: ...      # nombres de las cartas subidas desde `desde`
     def dueno_foto(self, nombre): ...
     def fotos_de(self, usuario_id) -> int: ...
+    def cartas_de(self, usuario_id) -> int: ...
+    def quitar_foto(self, nombre) -> None: ...
+    def calificar(self, negocio_id, usuario_id, estrellas) -> None: ...                  # una por usuario y negocio (cambia si ya existía)
+    def quitar_calificacion(self, negocio_id, usuario_id) -> None: ...
+    def calificacion_negocio(self, negocio_id, usuario_id=None): ...                     # (suma, total, la de usuario_id o None)
+    def solicitudes_con_calificaciones(self, usuario_id=None): ...                       # (solicitudes, {id: (suma, total)}, {id: estrellas})
     def crear_orden(self, orden) -> bool: ...             # False si (día UTC, trans_id) ya existe
     def orden(self, orden_id): ...
     def guardar_orden(self, orden, estado_previo) -> bool: ...   # condicional: False si otro cambió la orden antes
@@ -154,6 +177,7 @@ class Pasarela(Protocol):
 class AlmacenFotos(Protocol):
     def guardar(self, nombre: str, datos: bytes) -> None: ...
     def leer(self, nombre: str): ...
+    def eliminar(self, nombre: str) -> None: ...
 
 
 class Notificador(Protocol):
@@ -167,12 +191,13 @@ ENLACE_NEGOCIO = '#/mi-espacio?pestana=negocio'
 
 class Publicidad:
     def __init__(self, repo: RepositorioPublicidad, reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), almacen: AlmacenFotos = None,
-                 notificador: Notificador = None, ttl_planes: float = 0, pasarela: Pasarela = None, origen: str = ''):
+                 notificador: Notificador = None, ttl_planes: float = 0, pasarela: Pasarela = None, origen: str = '', avisar_admins=None):
         """`ttl_planes`: segundos que se recuerdan los planes (0 = siempre leerlos del repositorio). Evita abrir una conexión
         por cada plan al armar el directorio; se descarta al crear o editar un plan desde esta misma aplicación."""
         self.repo, self.reloj, self.nuevo_id, self.almacen, self.notificador = repo, reloj, nuevo_id, almacen, notificador
         self.ttl_planes, self._planes_cache, self._sembrado = ttl_planes, None, False
         self.pasarela, self.origen = pasarela, origen.rstrip('/')
+        self.avisar_admins = avisar_admins     # (tipo, titulo, texto, enlace, clave) -> avisa al rol administrador
 
     def _sembrar(self):
         """Planes iniciales con los que arranca LlegueYa (ids fijos: dos procesos a la vez no los duplican). Es perezoso:
@@ -180,7 +205,7 @@ class Publicidad:
         if self._sembrado:
             return
         self.repo.sembrar_planes([Plan(nivel, nombre, descripcion, Decimal(precio).quantize(Decimal('0.01')), dias,
-                                       nivel == 'premium', True, gratis, nivel, moneda)
+                                       nivel == 'premium', True, gratis, nivel, moneda, LINKS_INICIALES.get(nivel))
                                   for nombre, descripcion, precio, moneda, dias, nivel, gratis in PLANES_INICIALES])
         self._sembrado = True
 
@@ -205,7 +230,7 @@ class Publicidad:
 
     # --- planes --------------------------------------------------------
     def crear_plan(self, nombre, descripcion, precio, duracion_dias, destacado=False, gratuidad_inicial=False, nivel=None,
-                   moneda='PEN') -> Plan:
+                   moneda='PEN', link_pago=None) -> Plan:
         try:
             monto = Decimal(str(precio)).quantize(Decimal('0.01'))
         except (InvalidOperation, ValueError):
@@ -214,7 +239,8 @@ class Publicidad:
         if nivel in (None, ''):
             nivel = 'premium' if destacado or monto >= PRECIO_PREMIUM else 'plus' if monto > 0 else 'basico'
         plan = Plan(self.nuevo_id(), texto(nombre, 60, 'Nombre del plan'), texto(descripcion, 300, 'Descripción', False),
-                    monto, int(duracion_dias), bool(destacado), True, bool(gratuidad_inicial), nivel, (moneda or 'PEN').upper())
+                    monto, int(duracion_dias), bool(destacado), True, bool(gratuidad_inicial), nivel, (moneda or 'PEN').upper(),
+                    texto(link_pago, 120, 'Link de pago', False) or None)
         self.repo.guardar_plan(plan)
         self._planes_cache = None
         return plan
@@ -222,7 +248,8 @@ class Publicidad:
     def activar_plan(self, plan_id, activo: bool) -> Plan:
         return self.editar_plan(plan_id, activo=activo)
 
-    def editar_plan(self, plan_id, activo=None, precio=None, moneda=None, duracion_dias=None, nombre=None, descripcion=None) -> Plan:
+    def editar_plan(self, plan_id, activo=None, precio=None, moneda=None, duracion_dias=None, nombre=None, descripcion=None,
+                    link_pago=None) -> Plan:
         """Administración cambia precio, moneda, duración o textos, o activa/desactiva el plan.
         Los negocios ya aprobados conservan lo que pagaron (monto y fechas quedan en su solicitud)."""
         plan = self._plan(plan_id)
@@ -244,6 +271,8 @@ class Publicidad:
             cambios['descripcion'] = texto(descripcion, 300, 'Descripción', False)
         if activo is not None:
             cambios['activo'] = bool(activo)
+        if link_pago is not None:                        # '' lo quita; el dominio valida que sea un link de Izipay
+            cambios['link_pago'] = texto(link_pago, 120, 'Link de pago', False) or None
         vars(plan).update(vars(replace(plan, **cambios)))   # replace() vuelve a validar precio, duración y moneda
         self.repo.guardar_plan(plan)
         self._planes_cache = None
@@ -276,6 +305,95 @@ class Publicidad:
         datos = self.almacen.leer(nombre)
         return (datos, MIME[nombre.rsplit('.', 1)[1]]) if datos else None
 
+    # --- carta en archivo (PDF o imagen) según el rubro ------------------------------------------------
+    def subir_carta(self, usuario_id, datos: bytes) -> dict:
+        """Guarda una carta (un PDF o una imagen JPG/PNG/WebP, hasta 8 MB) y devuelve su ruta pública y su tipo.
+        Recién se asocia a un negocio al crear la solicitud o con `cambiar_carta`, donde se revisa el plan."""
+        if self.almacen is None:
+            raise ReglaPublicidad('La subida de archivos no está disponible en este servidor.')
+        if len(datos) > CARTA_MAX_BYTES:
+            raise ArchivoGrande('El archivo supera los 8 MB.')
+        fmt = formato_carta(datos)
+        if fmt is None:
+            raise ReglaPublicidad('Sube un PDF o una imagen JPG, PNG o WebP.')
+        if self._cartas_sueltas(usuario_id) >= CARTAS_POR_USUARIO:
+            raise ReglaPublicidad('Llegaste al máximo de archivos de carta subidos. Escribe a administración.')
+        nombre = f'{PREFIJO_CARTA}{uuid.uuid4().hex}.{fmt}'
+        self.almacen.guardar(nombre, datos)
+        self.repo.guardar_foto(nombre, usuario_id, self.reloj())
+        return {'url': RUTA_CARTAS + nombre, 'tipo': MIME[fmt], 'bytes': len(datos)}
+
+    def _cartas_sueltas(self, usuario_id) -> int:
+        """Cartas subidas en las últimas 24 h que aún no están en ningún negocio: solo esas cuentan para el tope, así un
+        registro que falló no bloquea la cuenta para siempre."""
+        usadas = {s.carta_archivo['url'] for s in self.repo.solicitudes() if s.carta_archivo}
+        recientes = self.repo.cartas_recientes(usuario_id, self.reloj() - timedelta(hours=24))
+        return sum(1 for n in recientes if RUTA_CARTAS + n not in usadas)
+
+    def _carta_en_uso(self, url, excepto_id) -> bool:
+        return any(s.id != excepto_id and s.carta_archivo and s.carta_archivo.get('url') == url for s in self.repo.solicitudes())
+
+    def carta(self, nombre, usuario_id=None, es_admin=False):
+        """(bytes, mime, publica) de una carta, o None. El público solo ve la de un negocio aprobado; quien la subió y
+        administración también ven las que aún no se aprobaron (para revisarlas)."""
+        if not NOMBRE_CARTA.match(nombre or '') or self.almacen is None:
+            return None
+        dueno = self.repo.dueno_foto(nombre)
+        if dueno is None:
+            return None
+        url = RUTA_CARTAS + nombre
+        publica = any(s.estado == 'aprobada' and s.carta_archivo and s.carta_archivo.get('url') == url for s in self.repo.solicitudes())
+        if not publica and not es_admin and (usuario_id is None or usuario_id != dueno):
+            return None
+        datos = self.almacen.leer(nombre)
+        return (datos, MIME[nombre.rsplit('.', 1)[1]], publica) if datos else None
+
+    def _carta_archivo(self, usuario_id, valor, nivel, solicitud_id=''):
+        """Carta en archivo de un negocio: {url, nombre, tipo, bytes} o None. Solo Plus y Premium; el archivo debe ser uno que
+        la misma persona subió (se vuelve a mirar su contenido: tipo real y tamaño)."""
+        if valor in (None, '', {}):
+            return None
+        if not nivel.carta_archivo:
+            raise ReglaPublicidad('Carta en archivo: disponible desde el plan Plus.')
+        url = valor.get('url') if isinstance(valor, dict) else None
+        nombre = url[len(RUTA_CARTAS):] if isinstance(url, str) and url.startswith(RUTA_CARTAS) else ''
+        if not NOMBRE_CARTA.match(nombre) or self.repo.dueno_foto(nombre) != usuario_id:
+            raise ReglaPublicidad('El archivo de la carta no es válido. Vuelve a subirlo.')
+        if self._carta_en_uso(RUTA_CARTAS + nombre, solicitud_id):
+            raise ReglaPublicidad('Ese archivo de carta ya lo usa otro negocio. Sube uno nuevo.')
+        datos = self.almacen.leer(nombre) if self.almacen is not None else None
+        if not datos or formato_carta(datos) != nombre.rsplit('.', 1)[1]:
+            raise ReglaPublicidad('El archivo de la carta no es válido. Vuelve a subirlo.')
+        etiqueta = re.sub(r'[\x00-\x1f\x7f<>"/\\]', '', valor.get('nombre') if isinstance(valor.get('nombre'), str) else '').strip()[:80]
+        ext = nombre.rsplit('.', 1)[1]
+        return {'url': RUTA_CARTAS + nombre, 'nombre': etiqueta or f'carta.{ext}', 'tipo': MIME[ext], 'bytes': len(datos)}
+
+    def _borrar_carta(self, carta):
+        """Quita del almacén el archivo de una carta que ya no se usa. Si falla, el archivo huérfano no estorba."""
+        try:
+            nombre = carta['url'][len(RUTA_CARTAS):]
+            if NOMBRE_CARTA.match(nombre):
+                self.almacen.eliminar(nombre)
+                self.repo.quitar_foto(nombre)
+        except Exception:                 # noqa: BLE001 — limpieza opcional
+            registro.warning('No se pudo borrar una carta que ya no se usa.')
+
+    def cambiar_carta(self, usuario_id, solicitud_id, valor) -> Solicitud:
+        """El dueño reemplaza (valor = {url, nombre}) o quita (None) la carta en archivo de su negocio. No necesita nueva
+        aprobación, pero queda visible para administración. Solo si su plan vigente la incluye."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.usuario_id != usuario_id:
+            raise NoEncontrada(solicitud_id)
+        if s.estado == 'rechazada':
+            raise ReglaPublicidad('Este negocio fue rechazado: no se puede cambiar su carta.')
+        nueva = self._carta_archivo(usuario_id, valor, NIVELES[self.nivel(s)], s.id)
+        anterior = s.carta_archivo
+        s.carta_archivo = nueva
+        self.repo.guardar_solicitud(s)
+        if anterior and (nueva is None or nueva['url'] != anterior['url']):
+            self._borrar_carta(anterior)
+        return s
+
     def _fotos(self, usuario_id, fotos, nivel, plan):
         fotos = lista(fotos, 'Fotos')
         if len(fotos) > nivel.fotos:
@@ -298,7 +416,7 @@ class Publicidad:
     def solicitar(self, usuario_id, solicitante, negocio, rubro, descripcion, contacto, plan_id,
                   enlace='', lugar_slug=None, direccion='', lat=None, lon=None, ofertas=None, fotos=None, videos=None,
                   whatsapp='', horario='', carta=None, servicios=None, habitaciones=None, capacidad=None,
-                  testimonios=None, ruc='') -> Solicitud:
+                  ruc='', carta_archivo=None) -> Solicitud:
         if rubro not in RUBROS:
             raise ReglaPublicidad('Elige un rubro de la lista.')
         plan = self._plan(plan_id)
@@ -326,7 +444,7 @@ class Publicidad:
             direccion=direccion, ruc=ruc, lat=lat, lon=lon,
             ofertas=ofertas_validas(ofertas, nivel.ofertas))
         self._extras(s, nivel, plan, enlace, fotos, videos, whatsapp, horario, carta, servicios, habitaciones,
-                     capacidad, testimonios)
+                     capacidad, carta_archivo)
         self.repo.guardar_solicitud(s)
         return s
 
@@ -340,7 +458,7 @@ class Publicidad:
         return ruc
 
     def _extras(self, s, nivel, plan, enlace, fotos, videos, whatsapp, horario, carta, servicios, habitaciones,
-                capacidad, testimonios):
+                capacidad, carta_archivo):
         """Lo que solo muestran los planes superiores, como en los planes de un servicio en línea."""
         s.fotos = self._fotos(s.usuario_id, fotos, nivel, plan)
         videos = lista(videos, 'Videos')
@@ -364,21 +482,49 @@ class Publicidad:
         s.servicios = [texto(x, 40, 'Servicio') if isinstance(x, str) else texto(None, 40, 'Servicio') for x in servicios]
         s.habitaciones = self._por_nivel(entero(habitaciones, 'Habitaciones'), nivel.capacidad, 'Habitaciones', 'Premium')
         s.capacidad = self._por_nivel(entero(capacidad, 'Aforo'), nivel.capacidad, 'Aforo', 'Premium')
-        testimonios = lista(testimonios, 'Experiencias de clientes')
-        self._por_nivel(testimonios, nivel.testimonios, 'Experiencias de clientes', 'Premium')
-        if len(testimonios) > nivel.testimonios:
-            raise ReglaPublicidad(f'Agrega hasta {nivel.testimonios} experiencias de clientes.')
-        s.testimonios = [self._testimonio(t) for t in testimonios]
-
-    @staticmethod
-    def _testimonio(t):
-        if not isinstance(t, dict):
-            raise ReglaPublicidad('Experiencia de cliente no válida.')
-        return {'autor': texto(t.get('autor'), 60, 'Nombre del cliente'), 'texto': texto(t.get('texto'), 300, 'Experiencia del cliente')}
+        s.carta_archivo = self._carta_archivo(s.usuario_id, carta_archivo, nivel, s.id)
 
     def mis_solicitudes(self, usuario_id) -> list:
-        return sorted((self.vista(s) for s in self.repo.solicitudes() if s.usuario_id == usuario_id),
+        solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones(usuario_id)
+        return sorted((self._con_estrellas(self.vista(s), resumen, mias) for s in solicitudes if s.usuario_id == usuario_id),
                       key=lambda s: s.creada_en, reverse=True)
+
+    # --- calificación con estrellas (Plus y Premium) ---------------------------------------------------
+    def _con_estrellas(self, v: Solicitud, resumen, mias) -> Solicitud:
+        """Copia de la solicitud (ya vista al día de hoy) con su calificación, solo si hoy es Plus o Premium aprobado.
+        Un negocio que bajó a Básico conserva sus votos en la base pero ya no los muestra."""
+        if v.estado != 'aprobada' or not NIVELES[self._pl(v.plan_id).nivel].calificable:
+            return v
+        suma, total = resumen.get(v.id, (0, 0))
+        return replace(v, calificacion=(promedio_estrellas(suma, total), total), mi_calificacion=mias.get(v.id))
+
+    def _calificable(self, negocio_id, usuario_id, para_votar=True) -> Solicitud:
+        s = self.repo.solicitud(negocio_id) if isinstance(negocio_id, str) else None
+        if s is None or s.estado != 'aprobada':
+            raise NoEncontrada(negocio_id)
+        if para_votar:
+            if s.usuario_id == usuario_id:
+                raise PermisoDenegado('No puedes calificar tu propio negocio.')
+            if not NIVELES[self.nivel(s)].calificable:
+                raise ReglaPublicidad('Este negocio todavía no recibe calificaciones.')
+        return s
+
+    def _resumen_estrellas(self, negocio_id, usuario_id) -> dict:
+        suma, total, mia = self.repo.calificacion_negocio(negocio_id, usuario_id)
+        return {'promedio': promedio_estrellas(suma, total), 'total': total, 'mi_calificacion': mia}
+
+    def calificar(self, usuario_id, negocio_id, estrellas) -> dict:
+        """Una calificación de 1 a 5 por persona y negocio; votar otra vez cambia la anterior. No el dueño; solo Plus y Premium."""
+        s = self._calificable(negocio_id, usuario_id)
+        if isinstance(estrellas, bool) or not isinstance(estrellas, int) or not 1 <= estrellas <= 5:
+            raise ReglaPublicidad('Elige de 1 a 5 estrellas.')
+        self.repo.calificar(s.id, usuario_id, estrellas)
+        return self._resumen_estrellas(s.id, usuario_id)
+
+    def quitar_calificacion(self, usuario_id, negocio_id) -> dict:
+        s = self._calificable(negocio_id, usuario_id, para_votar=False)
+        self.repo.quitar_calificacion(s.id, usuario_id)
+        return self._resumen_estrellas(s.id, usuario_id)
 
     def solicitudes(self, estado=None) -> list:
         return sorted((self.vista(s) for s in self.repo.solicitudes() if estado is None or s.estado == estado),
@@ -401,7 +547,7 @@ class Publicidad:
         ref = texto(referencia, 80, 'Referencia del pago')
         if self._referencia_repetida(s, ref, 'inicial'):
             return s                                                  # reintento del mismo pago
-        s.referencia_pago, s.pago = ref, 'registrado'
+        s.referencia_pago, s.pago, s.pago_reportado = ref, 'registrado', None
         self.repo.guardar_pago(self._clave_ref(ref), s, 'inicial')
         return s
 
@@ -457,7 +603,9 @@ class Publicidad:
     def anuncios(self, limite=6) -> list:
         """Negocios con plan de pago vigente (Patrocinado en Inicio); el Básico y los planes vencidos no; los destacados primero."""
         hoy = self.reloj()
-        vigentes = [v for v in (self.vista(s) for s in self.repo.solicitudes()) if v.vigente(hoy) and self.patrocinado(v)]
+        solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones()
+        vigentes = [self._con_estrellas(v, resumen, mias) for v in (self.vista(s) for s in solicitudes)
+                    if v.vigente(hoy) and self.patrocinado(v)]
         vigentes.sort(key=lambda s: (-NIVELES[self.nivel(s)].prioridad, -s.monto, s.inicio))
         return vigentes[:limite]
 
@@ -471,13 +619,15 @@ class Publicidad:
         v = self.vista(solicitud)
         return v.vigente(self.reloj()) and self._pl(v.plan_id).nivel != 'basico'
 
-    def directorio(self, rubro=None) -> list:
+    def directorio(self, rubro=None, usuario_id=None) -> list:
         """Negocios verificados por LlegueYa (aprobados). Los patrocinados vigentes van primero.
         Cada negocio llega con su nivel vigente (un plan vencido ya cuenta como Básico)."""
         if rubro is not None and rubro not in RUBROS:
             raise ReglaPublicidad('Rubro no válido.')
         hoy = self.reloj()
-        lista = [v for v in (self.vista(s) for s in self.repo.solicitudes()) if v.estado == 'aprobada' and (rubro is None or v.rubro == rubro)]
+        solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones(usuario_id)   # una sola lectura, no una por negocio
+        lista = [self._con_estrellas(v, resumen, mias) for v in (self.vista(s) for s in solicitudes)
+                 if v.estado == 'aprobada' and (rubro is None or v.rubro == rubro)]
         return sorted(lista, key=lambda s: (not s.vigente(hoy), -NIVELES[self.nivel(s)].prioridad if s.vigente(hoy) else 0,
                                              s.negocio.lower()))
 
@@ -557,6 +707,7 @@ class Publicidad:
         plan = self._plan(s.plan_siguiente_id)
         monto = self._monto(plan, monto, moneda)
         cambio, activado = s.cambio_id, False
+        s.pago_reportado = None                                     # el pago ya se verificó: no queda nada por revisar
         if s.cambio_tipo == 'bajada':
             s.cambio_pago, s.cambio_referencia = 'registrado', ref   # el plan menor empieza al terminar el periodo actual
         else:
@@ -567,6 +718,58 @@ class Publicidad:
             self._avisar(s, 'plan_activado', f'Tu plan {plan.nombre} está activo',
                          f'«{s.negocio}» tiene el plan {plan.nombre}' + (f' hasta el {fecha_es(s.fin)}.' if s.fin else ', sin vencimiento.'),
                          clave=f'plan:{s.id}:activo:{ref}')
+        return s
+
+    # --- cobro con el Link de Pago de Izipay (sin claves de API): el dueño avisa y administración verifica ---------------
+    def reportar_pago(self, usuario_id, solicitud_id, operacion) -> Solicitud:
+        """El dueño avisa que pagó con el link de Izipay y da su número de operación. Queda «por verificar»: nada se activa
+        hasta que administración lo confirme. Un solo reporte pendiente por negocio: reportar de nuevo reemplaza el número (y avisa de nuevo)."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None:
+            raise NoEncontrada(solicitud_id)
+        if s.usuario_id != usuario_id:
+            raise PermisoDenegado('Este negocio no es tuyo.')
+        if not isinstance(operacion, str) or not OPERACION.match(operacion.strip()):
+            raise ReglaPublicidad('El número de operación son de 4 a 30 letras o números, sin espacios.')
+        operacion = operacion.strip().upper()
+        if s.estado == 'aprobada':
+            self._vencer(s)
+        if s.estado == 'pendiente' and s.pago == 'pendiente':
+            plan, cambio = self._plan(s.plan_id), 'inicial'
+        elif s.estado == 'aprobada' and s.cambio_pago == 'pendiente':
+            plan, cambio = self._plan(s.plan_siguiente_id), s.cambio_id
+        else:
+            raise ReglaPublicidad('Este negocio no tiene un pago pendiente.')
+        if not plan.link_pago:
+            raise ReglaPublicidad('Este plan no tiene pago con link. Usa otra forma de pago o escribe a administración.')
+        previo = s.pago_reportado if s.pago_reportado and s.pago_reportado.get('cambio') == cambio else None
+        nuevo = previo is None or previo.get('operacion') != operacion
+        s.pago_reportado = {'operacion': operacion, 'monto': str(plan.precio), 'moneda': plan.moneda, 'plan_id': plan.id,
+                            'cambio': cambio, 'fecha': self.reloj().isoformat()}
+        self.repo.guardar_solicitud(s)
+        if nuevo and self.avisar_admins is not None:       # un aviso por cada número de operación distinto (repetir el mismo no avisa)
+            try:
+                self.avisar_admins('pago_reportado', f'Pago por verificar: {s.negocio}'[:120],
+                                   f'Plan {plan.nombre}, código {codigo_solicitud(s.id)}. Revisa la operación en Administración.',
+                                   '#/admin', f'pago:{s.id}:{cambio}:{operacion}')
+            except Exception:                              # noqa: BLE001 — el aviso no debe romper el reporte
+                registro.warning('No se pudo avisar a administración del pago reportado.', exc_info=True)
+        return s
+
+    def rechazar_reporte(self, solicitud_id, motivo='') -> Solicitud:
+        """Administración no encontró el pago: el reporte se descarta y el dueño recibe un aviso para volver a intentarlo."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None:
+            raise NoEncontrada(solicitud_id)
+        if not s.pago_reportado:
+            raise ReglaPublicidad('Esta solicitud no tiene un pago reportado.')
+        operacion, cambio = s.pago_reportado['operacion'], s.pago_reportado.get('cambio', 'inicial')
+        motivo = texto(motivo, 200, 'Motivo', False)
+        s.pago_reportado = None
+        self.repo.guardar_solicitud(s)
+        self._avisar(s, 'pago_rechazado', 'No encontramos tu pago',
+                     f'No pudimos verificar la operación {operacion} de «{s.negocio}».' + (f' {motivo}' if motivo else '')
+                     + ' Revisa el número y vuelve a reportarlo.', clave=f'pago:{s.id}:{cambio}:{operacion}:rechazado')
         return s
 
     # --- cobro en línea (Izipay o simulador) ---------------------------------------------------------------

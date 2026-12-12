@@ -8,7 +8,7 @@ import { estado, pedirAcceso } from './estado.js';
 import { partesFecha, rangoFechas } from './util.js';
 import { t, tp } from './i18n.js';
 import { avisoFiesta, avisosNuevos, eventosDestacados, planChaski } from './portada.js';
-import { sonarChaski } from './sonido.js';
+import { EVENTO_PREFERENCIAS, cambiarSonidoAviso, precargarSonidoAviso, sonarChaski, sonidoAvisoActivo, vibrarAviso } from './sonido.js';
 
 const LLAVE = 'ly:notif-leidas';
 const leidas = () => { try { return new Set(JSON.parse(localStorage.getItem(LLAVE) || '[]')); } catch { return new Set(); } };
@@ -58,11 +58,25 @@ export function montarCampanita() {
   const marcar = el('button', { class: 'boton boton-texto', type: 'button' }, t('notif.marcar_todo'));
   const cerrar = el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('notif.cerrar') }, icono('cerrar'));
   const titulo = el('h2', {}, t('notif.titulo'));
+  // Acceso rápido: silenciar o activar el sonido de los avisos (la vibración se cambia en Mi cuenta).
+  const silenciar = el('button', { class: 'boton-icono', type: 'button', 'aria-pressed': 'true' }, icono('volumen'));
+  const pintarSilencio = () => {
+    const activo = sonidoAvisoActivo();
+    silenciar.setAttribute('aria-pressed', String(activo));
+    silenciar.setAttribute('aria-label', t('notif.sonido_etiqueta'));
+    silenciar.title = t(activo ? 'notif.silenciar' : 'notif.activar_sonido');
+    silenciar.replaceChildren(icono(activo ? 'volumen' : 'volumen-off'));
+  };
+  pintarSilencio();
+  document.addEventListener(EVENTO_PREFERENCIAS, pintarSilencio);   // cambió desde «Mi cuenta»
+  silenciar.addEventListener('click', () => { cambiarSonidoAviso(!sonidoAvisoActivo()); pintarSilencio(); avisar(t(sonidoAvisoActivo() ? 'notif.sonido_activado' : 'notif.sonido_silenciado')); });
   const panel = el('section', { class: 'notif-panel', id: 'notif-panel', role: 'dialog', 'aria-label': t('notif.titulo'), 'aria-modal': 'false', hidden: true },
-    el('header', { class: 'notif-cab' }, titulo, cerrar), lista, el('footer', { class: 'notif-pie' }, marcar));
+    el('header', { class: 'notif-cab' }, titulo, el('span', { class: 'notif-cab-acciones' }, silenciar, cerrar)), lista, el('footer', { class: 'notif-pie' }, marcar));
   const velo = el('div', { class: 'notif-velo', hidden: true });
   document.body.append(velo, panel);
   let avisos = [], abierto = false, origen = null, vistos = null, dueno = null;
+  const vibradas = new Set();   // ids que ya hicieron vibrar en esta sesión (no se repite en cada sondeo)
+  precargarSonidoAviso();   // pide ya el sonido vigente para que al sonar no haya espera
 
   const pendientes = () => { const l = leidas(); return avisos.filter(a => !esLeida(a, l)).length; };
   const pintarInsignia = () => {
@@ -118,12 +132,14 @@ export function montarCampanita() {
     const plan = planChaski({ otros: r.nuevos.filter(a => !a.id.startsWith('fi:')), fiNuevos, leida: a => esLeida(a, leidas()), activo });
     const anotar = ids => { if (ids.length) guardarSonadas(new Set([...leerSonadas(), ...ids])); };
     anotar(plan.guardar);
-    // Suena la música de Chaski. Si el navegador la bloquea (sin gesto previo), sonido.js la deja pendiente hasta el primer clic o tecla;
-    // los «fi:» solo se dan por anunciados cuando de verdad suena.
+    // Suena el sonido de Chaski y vibra el dispositivo. Si el navegador bloquea el sonido (sin gesto previo), sonido.js lo deja pendiente
+    // hasta el primer clic o tecla; los «fi:» se dan por anunciados cuando suena o cuando la persona lo silenció (así no se repiten cada minuto).
     if (plan.sonar || plan.esperar) {
       sacudir();
       const pendientes = fiNuevos.map(a => a.id);
-      sonarChaski(t('notif.voz')).then(sono => { if (sono) anotar(pendientes); });
+      const ids = [...r.nuevos.filter(a => !a.id.startsWith('fi:')), ...fiNuevos].map(a => a.id);
+      if (ids.some(id => !vibradas.has(id)) && vibrarAviso()) ids.forEach(id => vibradas.add(id));   // vibra aunque el sonido esté bloqueado o silenciado
+      sonarChaski(t('notif.voz')).then(sono => { if (sono || !sonidoAvisoActivo()) anotar(pendientes); });
     }
   };
   // Polling suave: cada minuto, con la pestaña visible y sesión iniciada.
@@ -133,6 +149,7 @@ export function montarCampanita() {
   const abrirPanel = async ev => {
     origen = ev?.currentTarget || botones[0];
     abierto = true;
+    pintarSilencio();
     panel.hidden = velo.hidden = false;
     requestAnimationFrame(() => { panel.classList.add('abierto'); velo.classList.add('abierto'); });
     botones.forEach(b => b.setAttribute('aria-expanded', 'true'));
@@ -167,6 +184,7 @@ export function montarCampanita() {
   document.addEventListener('ly:idioma', () => {
     marcar.textContent = t('notif.marcar_todo');
     cerrar.setAttribute('aria-label', t('notif.cerrar'));
+    pintarSilencio();
     panel.setAttribute('aria-label', t('notif.titulo'));
     titulo.textContent = t('notif.titulo');
     refrescar();

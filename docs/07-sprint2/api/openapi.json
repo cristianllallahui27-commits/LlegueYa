@@ -1399,6 +1399,224 @@
         "security": []
       }
     },
+    "/api/v1/catalogo/musica": {
+      "get": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Música de bienvenida vigente de la puerta de acceso (la original o la que subió administración)",
+        "operationId": "musica_actual_api_v1_catalogo_musica_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
+    "/api/v1/catalogo/admin/musica": {
+      "post": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Cambiar la música de bienvenida: audio MP3, M4A, OGG, WebM o video MP4, hasta 20 MB",
+        "operationId": "musica_subir_api_v1_catalogo_admin_musica_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "archivo": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "archivo"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Volver a la música de bienvenida original",
+        "operationId": "musica_restablecer_api_v1_catalogo_admin_musica_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogo/sonido-aviso": {
+      "get": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Sonido de las notificaciones (Chaski) vigente: el original o el que subió administración",
+        "operationId": "sonido_aviso_actual_api_v1_catalogo_sonido_aviso_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
+    "/api/v1/catalogo/admin/sonido-aviso": {
+      "post": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Cambiar el sonido de notificaciones: audio MP3, M4A, OGG, WebM o video MP4, hasta 5 MB",
+        "operationId": "sonido_aviso_subir_api_v1_catalogo_admin_sonido_aviso_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "archivo": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "archivo"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Volver al sonido de notificaciones original",
+        "operationId": "sonido_aviso_restablecer_api_v1_catalogo_admin_sonido_aviso_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogo/musica/{nombre}": {
+      "get": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Archivo de música subido por administración (admite Range)",
+        "operationId": "musica_archivo_api_v1_catalogo_musica__nombre__get",
+        "parameters": [
+          {
+            "name": "nombre",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nombre"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
     "/api/v1/comunidad/muro": {
       "get": {
         "tags": [
@@ -2434,6 +2652,93 @@
         ]
       }
     },
+    "/api/v1/publicidad/cartas": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Subir la carta de mi negocio (PDF o imagen, hasta 8 MB; desde el plan Plus)",
+        "operationId": "subir_carta_api_v1_publicidad_cartas_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_subir_carta_api_v1_publicidad_cartas_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/cartas/{nombre}": {
+      "get": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Archivo de la carta, tarifas o catálogo de un negocio",
+        "operationId": "ver_carta_api_v1_publicidad_cartas__nombre__get",
+        "parameters": [
+          {
+            "name": "nombre",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nombre"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
     "/api/v1/publicidad/fotos/{nombre}": {
       "get": {
         "tags": [
@@ -2616,6 +2921,162 @@
         ]
       }
     },
+    "/api/v1/publicidad/mis-solicitudes/{sid}/carta": {
+      "put": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Cambiar o quitar la carta en archivo de mi negocio",
+        "operationId": "cambiar_carta_api_v1_publicidad_mis_solicitudes__sid__carta_put",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CartaEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/negocios/{nid}/calificacion": {
+      "put": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Calificar un negocio Plus o Premium con 1 a 5 estrellas (un voto por persona)",
+        "operationId": "calificar_api_v1_publicidad_negocios__nid__calificacion_put",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalificacionEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Quitar mi calificación de un negocio",
+        "operationId": "quitar_calificacion_api_v1_publicidad_negocios__nid__calificacion_delete",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/publicidad/mis-solicitudes/{sid}/cambio-plan": {
       "post": {
         "tags": [
@@ -2640,6 +3101,62 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CambioPlanEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/mis-solicitudes/{sid}/pago-reportado": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Avisar que pagué con el link de Izipay (número de operación); queda por verificar",
+        "operationId": "pago_reportado_api_v1_publicidad_mis_solicitudes__sid__pago_reportado_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PagoReportadoEntrada"
               }
             }
           }
@@ -2998,6 +3515,62 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PagoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/admin/solicitudes/{sid}/pago-reportado/rechazo": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Rechazar el pago reportado con el link de Izipay y avisar al dueño",
+        "operationId": "rechazar_reporte_api_v1_publicidad_admin_solicitudes__sid__pago_reportado_rechazo_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechazoReporteEntrada"
               }
             }
           }
@@ -3901,6 +4474,20 @@
         "type": "object",
         "title": "Body_publicar_api_v1_comunidad_publicaciones_post"
       },
+      "Body_subir_carta_api_v1_publicidad_cartas_post": {
+        "properties": {
+          "archivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_subir_carta_api_v1_publicidad_cartas_post"
+      },
       "Body_subir_foto_api_v1_publicidad_fotos_post": {
         "properties": {
           "foto": {
@@ -3929,6 +4516,21 @@
         ],
         "title": "Body_subir_foto_perfil_api_v1_perfil_foto_put"
       },
+      "CalificacionEntrada": {
+        "properties": {
+          "estrellas": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Estrellas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estrellas"
+        ],
+        "title": "CalificacionEntrada"
+      },
       "CambioPlanEntrada": {
         "properties": {
           "plan_id": {
@@ -3942,6 +4544,24 @@
           "plan_id"
         ],
         "title": "CambioPlanEntrada"
+      },
+      "CartaEntrada": {
+        "properties": {
+          "carta_archivo": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carta Archivo"
+          }
+        },
+        "type": "object",
+        "title": "CartaEntrada"
       },
       "CodigoEntrada": {
         "properties": {
@@ -4468,6 +5088,20 @@
         ],
         "title": "PagoEntrada"
       },
+      "PagoReportadoEntrada": {
+        "properties": {
+          "operacion": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Operacion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operacion"
+        ],
+        "title": "PagoReportadoEntrada"
+      },
       "PlanCambio": {
         "properties": {
           "activo": {
@@ -4541,10 +5175,34 @@
               }
             ],
             "title": "Descripcion"
+          },
+          "link_pago": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Pago"
           }
         },
         "type": "object",
         "title": "PlanCambio"
+      },
+      "RechazoReporteEntrada": {
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Motivo",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "RechazoReporteEntrada"
       },
       "RecuperarConfirmarEntrada": {
         "properties": {
@@ -4802,11 +5460,17 @@
             ],
             "title": "Capacidad"
           },
-          "testimonios": {
-            "items": {},
-            "type": "array",
-            "maxItems": 6,
-            "title": "Testimonios"
+          "carta_archivo": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carta Archivo"
           }
         },
         "type": "object",
@@ -5096,6 +5760,18 @@
             "maxLength": 3,
             "title": "Moneda",
             "default": "PEN"
+          },
+          "link_pago": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Pago"
           }
         },
         "type": "object",

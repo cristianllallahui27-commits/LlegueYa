@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { el, vaciar } from './dom.js';
 import { estado, pedirAcceso, reintentarSesion } from './estado.js';
 import { t } from './i18n.js';
+import { detenerMusicaPuerta, iniciarMusicaPuerta, pausarMusicaPuerta, reanudarMusicaPuerta } from './musicapuerta.js';
 
 const $ = id => document.getElementById(id);
 let fondoListo = false, cargandoFondo = false;
@@ -63,9 +64,11 @@ export async function abrirPuerta(aviso = null, pestana = 'bienvenida') {
   pedirAcceso(t('puerta.motivo_largo'), pestana, aviso);
   pintarFondo();
   programarReintentos();
+  iniciarMusicaPuerta();   // música de fondo hasta que inicie sesión
 }
 
 export function cerrarPuerta() {
+  detenerMusicaPuerta();   // con un fundido corto
   if (!puertaActiva()) return;
   document.body.classList.remove('con-puerta', 'puerta-legal');
   $('puerta').hidden = true;
@@ -84,11 +87,12 @@ export function prepararPuerta() {
   // Privacidad y términos sí se pueden leer sin cuenta.
   dialogo.addEventListener('click', ev => {
     const a = ev.target.closest('a[href="#/legal"]');
-    if (a && puertaActiva()) { document.body.classList.add('puerta-legal'); dialogo.close(); }
+    if (a && puertaActiva()) { document.body.classList.add('puerta-legal'); pausarMusicaPuerta(); dialogo.close(); }
   });
 }
 
 export function volverDeLegal() {
   document.body.classList.remove('puerta-legal');
+  reanudarMusicaPuerta();
   location.hash = '#/inicio';
 }

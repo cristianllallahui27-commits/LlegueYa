@@ -82,7 +82,7 @@ La guía operativa, con todos los comandos y valores a copiar, es [DESPLIEGUE-RE
 1. **Supabase:** aplicar migraciones, crear los logins `llegueya_*` y anotar URL, clave publicable y cadenas del Session pooler.
 2. **Generar `BORDE_CLAVE`** una vez; se usará en Render y como secreto de GitHub (el CI la carga en el Worker).
 3. **Render:** crear el Blueprint desde `render.yaml` (rama `main`) y completar las variables ([Doc. 3 §3.1](03-configuracion.md#31-variables-de-entorno-por-entorno)). Comprobar `<URL_RENDER>/api/v1/health`.
-4. **Cloudflare desde GitHub:** crear un API token con la plantilla «Edit Cloudflare Workers» y guardar en GitHub (Settings > Environments > `produccion`) los secretos `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` y `BORDE_CLAVE`. El CI publica el Worker en `<URL_PUBLICA>` = `https://llegueya-borde.llegueya-borde.workers.dev`. Alternativa de emergencia: `wrangler login`, `wrangler secret put BORDE_CLAVE` y `wrangler deploy` desde una PC.
+4. **Cloudflare desde GitHub:** crear un API token con la plantilla «Edit Cloudflare Workers» y guardar en GitHub (Settings > Environments > `produccion`) los secretos `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` y `BORDE_CLAVE`. El CI publica el Worker en `<URL_PUBLICA>` = `https://llegueya.lat` (dominio de prueba actual; `https://llegueya-borde.llegueya-borde.workers.dev` queda como respaldo técnico). Alternativa de emergencia: `wrangler login`, `wrangler secret put BORDE_CLAVE` y `wrangler deploy` desde una PC.
 5. **Fijar `APP_ORIGIN`** en Render con la URL real del Worker (sin barra final).
 6. **Supabase Auth:** Site URL y las dos Redirect URLs ([Doc. 3 §3.2](03-configuracion.md#32-supabase)).
 7. **Google** (si se usa): origen JavaScript autorizado.
@@ -132,7 +132,7 @@ Sin cambios: balanceo con afinidad por sesión, failover entre backends, la firm
 ### Limitaciones que conviene conocer (honestidad técnica)
 
 - **Rate Limiting de Workers** (`ratelimits` en `wrangler.jsonc`, requiere wrangler 4.36 o superior; el repositorio usa 4.164): los contadores son **por ubicación** de Cloudflare y eventualmente consistentes, es decir, un atacante repartido en varias regiones puede pasar más peticiones de las indicadas. Es una protección práctica, no un límite exacto. Si el binding no existe o falla, el código usa un respaldo en memoria del aislamiento con los mismos números. La documentación oficial no confirma el plan gratuito de forma explícita: si el despliegue lo rechazara, hay que quitar el bloque `ratelimits` y quedaría solo el respaldo en memoria. Los límites de IP de Render (`X-LlegueYa-IP`) siguen siendo la segunda barrera.
-- **La Cache API no funciona en `*.workers.dev`**: Cloudflare solo la activa en dominios propios. Hoy las llamadas a la caché son inofensivas pero no guardan nada; el ahorro real de fotos y catálogo aparece cuando haya dominio.
+- **La Cache API del Worker sí funciona** (se verificó `X-Cache-Borde: HIT`) y ahora también en el dominio propio `llegueya.lat`, con lo que fotos y catálogo se sirven desde la caché del borde.
 - El tope de tamaño se verifica con `Content-Length`; si la petición viaja sin esa cabecera (*chunked*), el borde cuenta los bytes mientras pasan y corta con `413` al superar el tope. El backend vuelve a validar el contenido.
 - Para decidir ruta, límite y tamaño, el borde usa la ruta **decodificada** (`/auth/%65ntrar` cuenta como `/auth/entrar`), porque el backend también la decodifica; al backend se reenvía la ruta tal como llegó. Una ruta mal codificada recibe `400`.
 - Los números de `namespace_id` (4101 a 4103) deben ser únicos en la cuenta de Cloudflare.
@@ -146,17 +146,17 @@ Sin cambios: balanceo con afinidad por sesión, failover entre backends, la firm
 
 ### Pasos manuales en Cloudflare
 
-No hay pasos nuevos para el despliegue: el job `desplegar` de `ci.yml` ya ejecuta `wrangler deploy`, que crea los tres límites a partir de `wrangler.jsonc`. Los límites no aparecen en el panel; para ver los `429` se usa **Workers y Pages → llegueya-borde → Observabilidad (Logs)**. Para ver los tiempos, `Server-Timing` y `X-Request-Id` aparecen en las cabeceras de respuesta.
+No hay pasos nuevos para el despliegue: el job `desplegar` de `ci.yml` ya ejecuta `wrangler deploy`, que crea los cuatro límites a partir de `wrangler.jsonc`. Los límites no aparecen en el panel; para ver los `429` se usa **Workers y Pages → llegueya-borde → Observabilidad (Logs)**. Para ver los tiempos, `Server-Timing` y `X-Request-Id` aparecen en las cabeceras de respuesta.
 
-### DNS: hoy y cuando exista dominio
+### DNS: dominio de prueba actual y dominio definitivo
 
-Hoy **no hay dominio propio**: la aplicación se sirve en `https://llegueya-borde.llegueya-borde.workers.dev`, que Cloudflare gestiona por completo (no hay registros DNS que crear, el HTTPS ya es válido). Cuando se compre un dominio (por ejemplo `llegueya.pe`; es un ejemplo, no está comprado):
+Hoy la aplicación se sirve en **`https://llegueya.lat`** (dominio de prueba comprado por el dueño, con la zona en Cloudflare y los custom domains del Worker ya configurados; más adelante será un `.com`). `https://llegueya-borde.llegueya-borde.workers.dev` queda como respaldo técnico y redirige a la dirección oficial. Para pasar al dominio definitivo (la lista corta está en [DESPLIEGUE-RENDER-CLOUDFLARE.md](../06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md)):
 
 1. Añadir el dominio a Cloudflare y cambiar los *nameservers* en el registrador.
-2. Asociar el Worker al dominio: en `wrangler.jsonc` descomentar `routes` con `{ "pattern": "app.llegueya.pe", "custom_domain": true }`. Cloudflare crea el registro DNS solo; queda con **proxy activado (nube naranja)**, imprescindible para que el tráfico pase por el Worker. (Alternativa: una ruta `app.llegueya.pe/*` con un registro `A` ficticio proxied.)
-3. SSL/TLS → modo **Full (strict)** (el origen Render ya tiene certificado válido) y activar «Always Use HTTPS». Ahora la Cache API sí funciona.
+2. Asociar el Worker al dominio: en `wrangler.jsonc` cambiar `routes` (hoy `llegueya.lat` y `www.llegueya.lat`, con `"custom_domain": true`) y la var `DOMINIO_OFICIAL`. Cloudflare crea el registro DNS solo; queda con **proxy activado (nube naranja)**, imprescindible para que el tráfico pase por el Worker. (Alternativa: una ruta `app.llegueya.pe/*` con un registro `A` ficticio proxied.)
+3. SSL/TLS → modo **Full (strict)** (el origen Render ya tiene certificado válido) y activar «Always Use HTTPS». La Cache API funciona.
 4. Cambiar variables y paneles externos para que apunten al dominio nuevo:
-   - Render: `APP_ORIGIN=https://app.llegueya.pe` (cabecera `Origin`, redirecciones y HSTS).
+   - Render: `APP_ORIGIN=https://<dominio-nuevo>` (cabecera `Origin`, redirecciones y HSTS).
    - Supabase → Authentication → URL Configuration: *Site URL* y *Redirect URLs* (`/api/v1/auth/callback` y `/recuperacion`).
    - Google Cloud → cliente OAuth «LlegueYa web»: orígenes y URI de redirección autorizados, y la página principal y política de privacidad de la pantalla de consentimiento.
    - Documentación y evidencias que citen `<URL_PUBLICA>`.

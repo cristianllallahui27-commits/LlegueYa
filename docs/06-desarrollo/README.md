@@ -7,7 +7,7 @@ El SDD describe el producto objetivo; esta carpeta registra lo que funciona en l
 | Servicio | Qué hace | Datos |
 |---|---|---|
 | Identidad (I) | Registro con correo y código de verificación de 6 dígitos, acceso con correo y clave o con Google (Supabase, PKCE), recuperación de clave, sesión HttpOnly renovada con *refresh token* (7 días). Límite de intentos por IP y bloqueo de 15 min por cuenta tras 5 claves incorrectas. | Supabase Auth; sesiones en memoria del proceso. |
-| Catálogo (C) | Lugares con fotos y atribución, vista previa sin cuenta y ficha completa con sesión, entrada (costo y dónde comprarla), mapa con capas, destinos, favoritos, terminales y paraderos, transporte público por destino, búsqueda de sitios y rutas a pie o en auto. Caché TTL + ETag + `Cache-Control` para CDN. | PostgreSQL (`DB_CATALOGO_DSN`) o datos de demostración en memoria. |
+| Catálogo (C) | Lugares con fotos y atribución, vista previa sin cuenta y ficha completa con sesión, entrada (costo y dónde comprarla), mapa con capas, destinos, favoritos, terminales y paraderos, transporte público por destino, búsqueda de sitios y rutas a pie o en auto. **Música de bienvenida**: la puerta de acceso suena con «Stone of the Sun» (`apps/web/sonidos/fondo-stone-of-the-sun-v1.mp3`) hasta que alguien inicia sesión, con un botón para silenciarla (se recuerda en el dispositivo). Administración → «Sonidos» cambia (audio MP3, M4A, OGG, WebM o video MP4, del que solo suena el audio) o restablece dos sonidos: la música de bienvenida (hasta 20 MB) y el sonido de las notificaciones Chaski (hasta 5 MB, corto); los ajustes viven en `catalogo.ajuste` (`musica_puerta`, `sonido_aviso`). Cada persona solo puede silenciar el sonido de avisos y apagar la vibración (Mi cuenta o el icono de altavoz de la campana). Caché TTL + ETag + `Cache-Control` para CDN. | PostgreSQL (`DB_CATALOGO_DSN`) o datos de demostración en memoria. |
 | Comunidad (M) | Muro tipo red social ordenado por interés, publicaciones con foto, me gusta, comentarios y respuestas en hilo, guardados, reportes, destacados y reputación de autores. Moderación previa por defecto. | PostgreSQL (`DB_COMUNIDAD_DSN`) o memoria. Fotos en disco local detrás del puerto `AlmacenFotos`. |
 | Eventos (E) | Calendario de fiestas con foto y «Avísame»; administración crea, edita y elimina eventos. Las fechas tradicionales se marcan como referenciales. | Memoria. |
 | Publicidad (P) | Negocios turísticos (hospedaje, restaurante, movilidad, agencias/paquetes, artesanía) eligen un plan **Básico**, **Plus** o **Premium**; administración verifica requisitos por rubro, registra el pago manual y aprueba. Cada nivel define cuántas fotos, videos y datos de contacto se muestran. | Memoria; fotos de negocios en `data/fotos/negocios`. |
@@ -56,7 +56,7 @@ $env:APP_ORIGIN="http://127.0.0.1:8010"; .\.venv\Scripts\python.exe -m uvicorn t
 | Unitarias, integración HTTP y arquitectura (pytest) | `python -m coverage run -m pytest tests -q` | 384 pruebas correctas y 6 omitidas; las 6 de PostgreSQL real se ejecutan con `TEST_DATABASE_URL` (en CI, PostgreSQL 16) |
 | Puerta de cobertura | `python -m coverage json` y `python scripts/comprobar-cobertura.py` | Los 9 paquetes de `services/` ≥ 90 % de líneas y de ramas |
 | Lógica web, borde y API (Jest) | `npm run test:cobertura` | 30 pruebas unitarias y 59 de API; 100 % de líneas en `util.js` y `logica.js` |
-| Contrato OpenAPI | `python scripts/exportar-openapi.py --check` | 79 operaciones, al día con el código |
+| Contrato OpenAPI | `python scripts/exportar-openapi.py --check` | 107 operaciones, al día con el código |
 | End to End (Playwright) | servidor de pruebas en 8010 + `node tests/web-navegador.mjs` | 21 recorridos en Chromium, incluida la vista móvil |
 | Carga (k6) | `k6 run -e BASE_URL=http://127.0.0.1:8010 -e PERFIL=escalabilidad tests/carga/k6-plataforma.js` | Hasta 2 000 usuarios sin errores ([resultados](../07-sprint2/07-validacion-atributos-calidad.md)) |
 | Base de datos | `node supabase/tests/validar-base.mjs` | Migraciones, RLS y permisos validados |
@@ -77,6 +77,10 @@ La primera versión se publica con **Cloudflare Workers** (entrada pública y we
 - **Google:** origen JavaScript autorizado con la URL pública; la pantalla de consentimiento sigue en modo Prueba.
 
 Paso a paso: [Publicar en Render y Cloudflare](DESPLIEGUE-RENDER-CLOUDFLARE.md). Variables por entorno, arquitectura implementada y flujo CI/CD: [Sprint 3](../08-sprint3/README.md). La alternativa con dominio propio está en [DNS, CDN y despliegue](DESPLIEGUE-DNS-CDN.md).
+
+## App móvil (Play Store / App Store)
+
+Todo lo que depende del dispositivo en los avisos (sonar y vibrar) está aislado en `apps/web/js/avisos-dispositivo.js` (`sonar(url)`, `vibrar(patron)`, `soportaVibracion()`). Hoy usa HTMLAudio y `navigator.vibrate` (iOS Safari no lo tiene; se protege con `if`). Al publicar en tiendas, ese archivo se reemplaza por Capacitor (`Haptics` para vibrar y `LocalNotifications` o un plugin de audio para el sonido) sin tocar `notificaciones.js` ni `sonido.js`. Para llegar a las tiendas habría que: (1) empaquetar la web como PWA con TWA en Android o con Capacitor en Android e iOS (el manifiesto `site.webmanifest` ya existe; hay que servir los íconos y registrar un service worker); (2) pedir permiso de notificaciones y configurar notificaciones push (Firebase Cloud Messaging en Android y APNs en iOS) para avisar con la app cerrada; (3) crear el cliente OAuth tipo Android (con el SHA-1 de la firma) en Google Cloud y sumar su ID en Supabase, como ya anota `CLAUDE.md`; y (4) revisar que `APP_ORIGIN`, la CSP (`connect-src 'self'`) y las URLs de retorno de OAuth acepten el esquema de la app.
 
 ## Siguiente iteración
 

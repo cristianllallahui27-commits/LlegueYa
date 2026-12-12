@@ -37,13 +37,16 @@ def aprobar(pub, s):
 def test_planes_iniciales_y_beneficios_crecientes(pub):
     planes = pub.planes()
     assert [(p.nombre, p.nivel, str(p.precio)) for p in planes] == [
-        ('Básico', 'basico', '0.00'), ('Plus', 'plus', '20.00'), ('Premium', 'premium', '59.00')]
+        ('Básico', 'basico', '0.00'), ('Plus', 'plus', '25.00'), ('Premium', 'premium', '59.00')]
     assert [p.duracion_dias for p in planes] == [30, 30, 365] and pub.crear_plan('Plus USD', '', '6', 30, moneda='usd').moneda == 'USD'
     with pytest.raises(ReglaPublicidad):
         pub.crear_plan('Euros', '', '6', 30, moneda='EUR')
     b, p, m = NIVELES['basico'], NIVELES['plus'], NIVELES['premium']
     assert (b.fotos, p.fotos, m.fotos) == (2, 4, 10) and (b.videos, p.videos) == (0, 1)
-    assert not b.contacto and p.contacto and m.carta and m.capacidad and m.testimonios and not p.carta
+    assert not b.contacto and p.contacto and m.carta and m.capacidad and not p.carta
+    assert (b.carta_archivo, p.carta_archivo, m.carta_archivo) == (False, True, True)     # carta en archivo: desde Plus
+    assert (b.calificable, p.calificable, m.calificable) == (False, True, True)           # estrellas: desde Plus
+    assert not hasattr(m, 'testimonios') and not any('experiencias de clientes' in x for x in m.beneficios())
     assert len(b.beneficios()) < len(p.beneficios()) < len(m.beneficios())
     with pytest.raises(ReglaPublicidad):
         pub.crear_plan('Raro', '', '10', 30, nivel='oro')
@@ -72,7 +75,7 @@ def test_fotos_propias_y_limite_por_nivel(pub):
     ('plus', {'horario': '8 a 18'}, 'Premium'),
     ('plus', {'carta': [{'nombre': 'Puca picante', 'precio_desde': '15'}]}, 'Premium'),
     ('plus', {'habitaciones': 8}, 'Premium'),
-    ('plus', {'testimonios': [{'autor': 'Ana', 'texto': 'Muy rico'}]}, 'Premium'),
+    ('basico', {'carta_archivo': {'url': '/api/v1/publicidad/cartas/carta-' + 'a' * 32 + '.pdf'}}, 'disponible desde el plan Plus'),
     ('plus', {'videos': ['https://youtu.be/a', 'https://youtu.be/b']}, '1 video'),
     ('plus', {'videos': ['https://malo.com/v']}, 'YouTube'),
     ('plus', {'whatsapp': '12345'}, '9 dígitos'),
@@ -85,12 +88,12 @@ def test_cada_nivel_limita_lo_que_se_muestra(pub, nivel, extra, mensaje):
         pub.solicitar(**{**datos, **extra})
 
 
-def test_premium_muestra_carta_servicios_capacidad_y_experiencias(pub):
+def test_premium_muestra_carta_servicios_y_capacidad(pub):
     app_pub = pub
     s = app_pub.solicitar('u1', 'Rosa', 'Hotel Plaza', 'hospedaje', 'Frente a la plaza', '966 111 222', plan(pub, 'premium').id,
                           **ubic(0), whatsapp='+51 966 111 222', horario='Recepción 24 h', videos=['https://www.youtube.com/watch?v=x'],
                           carta=[{'nombre': 'Habitación doble', 'precio_desde': '120'}], servicios=['Wifi', 'Desayuno'],
-                          habitaciones=24, capacidad=60, testimonios=[{'autor': 'Lucía (Lima)', 'texto': 'Atención excelente'}])
+                          habitaciones=24, capacidad=60)
     aprobar(pub, s)
     assert s.whatsapp == '51966111222' and s.habitaciones == 24 and s.servicios == ['Wifi', 'Desayuno']
     assert pub.directorio()[0].id == s.id and pub.nivel(s) == 'premium'

@@ -103,8 +103,8 @@ def test_iniciar_pago_arma_el_formulario_firmado_con_el_precio_del_plan(m):
     s = m.solicitud('plus')
     r = m.pub.iniciar_pago('u1', s.id)
     c = r['campos']
-    assert r['accion'] == 'https://pago.test/' and r['simulado'] is False and (r['monto'], r['moneda']) == ('20.00', 'PEN')
-    assert c['vads_amount'] == '2000' and c['vads_currency'] == '604' and c['vads_site_id'] == 'TIENDA1' and c['vads_ctx_mode'] == 'TEST'
+    assert r['accion'] == 'https://pago.test/' and r['simulado'] is False and (r['monto'], r['moneda']) == ('25.00', 'PEN')
+    assert c['vads_amount'] == '2500' and c['vads_currency'] == '604' and c['vads_site_id'] == 'TIENDA1' and c['vads_ctx_mode'] == 'TEST'
     assert c['vads_trans_date'] == '20261207150000' and re.fullmatch(r'[0-8]\d{5}', c['vads_trans_id'])
     assert c['vads_order_id'] == r['orden_id'] and c['vads_return_mode'] == 'GET' and c['vads_page_action'] == 'PAYMENT'
     assert c['vads_url_return'] == 'https://llegueya.test/api/v1/pagos/retorno' and c['vads_url_check'] == 'https://llegueya.test/api/v1/pagos/izipay/ipn'
@@ -312,11 +312,11 @@ def test_http_simulador_de_punta_a_punta(monkeypatch, tmp_path):
     assert admin.post(url, headers=H).status_code == 404                        # no es su negocio
     ini = dueno.post(url, headers=H).json()
     assert set(ini) == {'orden_id', 'accion', 'campos', 'simulado', 'monto', 'moneda'}
-    assert ini['accion'] == '/api/v1/pagos/simulador' and ini['simulado'] is True and ini['campos']['vads_amount'] == '2000'
+    assert ini['accion'] == '/api/v1/pagos/simulador' and ini['simulado'] is True and ini['campos']['vads_amount'] == '2500'
     assert ini['campos']['vads_url_check'] == ORIGIN + '/api/v1/pagos/izipay/ipn'
     # La página del simulador (la abre el navegador con el formulario firmado).
     pagina = dueno.post(ini['accion'], data=ini['campos'], headers=H)
-    assert pagina.status_code == 200 and 'Izipay — modo simulador · no se cobra dinero' in pagina.text and 'S/ 20.00' in pagina.text
+    assert pagina.status_code == 200 and 'Izipay — modo simulador · no se cobra dinero' in pagina.text and 'S/ 25.00' in pagina.text
     assert 'Pagar (aprobar)' in pagina.text and 'Rechazar' in pagina.text and 'style=' not in pagina.text and '<script' not in pagina.text
     assert pagina.headers['content-security-policy'].count("style-src 'self'") == 1
     assert dueno.get('/css/pago-simulado.css').status_code == 200
@@ -339,11 +339,11 @@ def test_http_simulador_de_punta_a_punta(monkeypatch, tmp_path):
     ret = anon.get(r.headers['location'])
     assert ret.status_code == 303 and ret.headers['location'] == f"{ORIGIN}/#/mi-espacio?pestana=negocio&pago={ini['orden_id']}"
     est = dueno.get(f"/api/v1/publicidad/pagos/{ini['orden_id']}").json()
-    assert est['estado'] == 'pagada' and est['tipo'] == 'inicial' and est['simulado'] is True and est['monto'] == '20.00'
+    assert est['estado'] == 'pagada' and est['tipo'] == 'inicial' and est['simulado'] is True and est['monto'] == '25.00'
     assert admin.get(f"/api/v1/publicidad/pagos/{ini['orden_id']}").status_code == 404     # solo el dueño
     assert anon.get(f"/api/v1/publicidad/pagos/{ini['orden_id']}").status_code == 401
     mia = dueno.get('/api/v1/publicidad/mis-solicitudes').json()['items'][0]
-    assert mia['pago'] == 'registrado' and mia['monto'] == '20.00' and 'referencia_pago' not in mia   # la referencia solo la ve admin
+    assert mia['pago'] == 'registrado' and mia['monto'] == '25.00' and 'referencia_pago' not in mia   # la referencia solo la ve admin
     assert admin.get('/api/v1/publicidad/admin/solicitudes').json()['items'][0]['referencia_pago'].startswith('SIM-')
     assert dueno.post(url, headers=H).status_code == 422                        # ya no hay pago pendiente
 
@@ -412,7 +412,7 @@ def test_http_contrato_publico_y_simulador_fuera_del_esquema(monkeypatch, tmp_pa
     assert 'post' in rutas['/api/v1/publicidad/mis-solicitudes/{sid}/pago'] and 'get' in rutas['/api/v1/publicidad/pagos/{orden_id}']
     assert not any('simulador' in r for r in rutas)
     assert 'secure.micuentaweb.pe' in anon.get('/api/v1/health').headers['content-security-policy']
-    assert Decimal('20.00') == Decimal(dueno.get('/api/v1/publicidad/planes').json()['planes'][1]['precio'])
+    assert Decimal('25.00') == Decimal(dueno.get('/api/v1/publicidad/planes').json()['planes'][1]['precio'])
 
 
 # ------------------------------------------------------------------ carreras, https, claves

@@ -16,9 +16,9 @@ try{
   const sql=await fs.readFile(path.join(root,'supabase/migrations',f),'utf8');
   await test('Aplicar '+f,()=>db.exec(sql));
  }
- await test('75 tablas con RLS activado y forzado',async()=>{
+ await test('78 tablas con RLS activado y forzado',async()=>{
   const {rows}=await db.query(`select count(*)::int as total, count(*) filter(where c.relrowsecurity and c.relforcerowsecurity)::int as rls from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind='r' and ${scope}`);
-  assert.deepEqual(rows[0],{total:75,rls:75});
+  assert.deepEqual(rows[0],{total:78,rls:78});
  });
  await test('Ninguna FK cruza servicios',async()=>{
   const {rows}=await db.query(`select count(*)::int as total from pg_constraint c join pg_class t on t.oid=c.conrelid join pg_class f on f.oid=c.confrelid join pg_namespace n on n.oid=t.relnamespace where c.contype='f' and t.relnamespace<>f.relnamespace and ${scope}`);
@@ -83,9 +83,9 @@ try{
    const sql=await fs.readFile(path.join(root,'reports/instalar-supabase.sql'),'utf8');
    await initial.exec(sql);
    const query=`select count(*)::int as total from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind='r' and ${scope}`;
-   assert.equal((await initial.query(query)).rows[0].total,75);
+   assert.equal((await initial.query(query)).rows[0].total,78);
    let rejected=false;try{await initial.exec(sql);}catch(e){rejected=true;await initial.exec('rollback');}
-   assert.ok(rejected);assert.equal((await initial.query(query)).rows[0].total,75);
+   assert.ok(rejected);assert.equal((await initial.query(query)).rows[0].total,78);
   }finally{await initial.close();}
  });
  const report={date:new Date().toISOString(),engine:'PGlite PostgreSQL embebido, no Supabase remoto',passed:results.length,results,remoteApplied:false};

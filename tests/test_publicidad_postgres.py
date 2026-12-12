@@ -84,7 +84,7 @@ class Servidor:
     def negocio(self, usuario, nivel='premium', i=0, nombre=None, fotos=None):
         p = self.plan(nivel)
         # Lo extra solo existe desde Premium; Plus admite WhatsApp y un video.
-        extras = dict(horario='8 a 18', servicios=['Wifi'], habitaciones=3, capacidad=40, testimonios=[{'autor': 'Ana', 'texto': 'Muy rico'}],
+        extras = dict(horario='8 a 18', servicios=['Wifi'], habitaciones=3, capacidad=40,
                       carta=[{'nombre': 'Qapchi', 'precio_desde': '8.50', 'detalle': 'Con papa'}]) if nivel == 'premium' else {}
         s = self.pub.solicitar(usuario, 'Dueño', nombre or f'Negocio {usuario}', 'restaurante', 'Comida ayacuchana ' * (30 if nivel == 'premium' else 3), '066 312 000', p.id,
                                whatsapp='987654321' if nivel != 'basico' else '', fotos=fotos, ofertas=[{'nombre': 'Menú', 'precio_desde': '12'}],
@@ -116,7 +116,6 @@ def test_negocio_con_fotos_plan_y_planes_editados_sobreviven_al_reinicio(dsn):
     assert v.fin == s.fin and v.inicio == s.inicio and v.plan_id == premium.id
     assert v.carta[0]['precio_desde'] == Decimal('8.50') and v.ofertas[0]['precio_desde'] == Decimal('12.00')
     assert (v.servicios, v.habitaciones, v.capacidad, v.whatsapp, v.horario) == (['Wifi'], 3, 40, '51987654321', '8 a 18')
-    assert v.testimonios == [{'autor': 'Ana', 'texto': 'Muy rico'}]
     assert v.requisitos == s.requisitos and v.requisitos_completos and v.pago == 'registrado'
     assert [d.id for d in b.pub.directorio()] == [s.id]
     # La foto sigue teniendo dueño (antes daba 404) y cuenta para el tope por usuario.
@@ -343,3 +342,36 @@ def test_ordenes_de_pago_izipay_persisten_y_trans_id_es_unico_por_dia(dsn):
     assert s2.pago == 'registrado' and s2.referencia_pago == 'IZP-pg-0001'
     assert b.repo.referencia_pago('IZP-PG-0001') == (s.id, 'inicial')
     assert b.pub.estado_orden('p1', orden.id).trans_uuid == 'pg-0001'
+
+
+def test_carta_calificacion_y_pago_reportado_sobreviven_al_reinicio(dsn):
+    a = Servidor(dsn)
+    pdf = b'%PDF-1.4' + b'0' * 50
+    c = a.pub.subir_carta('uc1', pdf)
+    s = a.negocio('uc1', 'plus', nombre='Con carta', carta_archivo={'url': c['url'], 'nombre': 'Carta.pdf'})
+    assert a.repo.cartas_de('uc1') == 1 and a.repo.fotos_de('uc1') == 0
+    a.pub.calificar('v1', s.id, 5)
+    a.pub.calificar('v2', s.id, 4)
+    a.pub.calificar('v1', s.id, 3)                                  # cambia el voto (upsert), no suma otro
+    assert a.repo.calificacion_negocio(s.id, 'v1') == (7, 2, 3)
+    b = a.reiniciar(dsn)
+    [d] = [x for x in b.pub.directorio(usuario_id='v1') if x.id == s.id]
+    assert d.carta_archivo == {'url': c['url'], 'nombre': 'Carta.pdf', 'tipo': 'application/pdf', 'bytes': len(pdf)}
+    assert d.calificacion == (3.5, 2) and d.mi_calificacion == 3
+    assert b.pub.quitar_calificacion('v1', s.id)['total'] == 1
+    assert b.pub.cambiar_carta('uc1', s.id, None).carta_archivo is None and b.repo.solicitud(s.id).carta_archivo is None
+    # pago reportado con el link de Izipay
+    plus = b.plan('plus')
+    assert plus.link_pago
+    t = b.pub.solicitar('up1', 'Dueño', 'Con link', 'restaurante', 'Comida', '066', plus.id, **ub())
+    b.pub.reportar_pago('up1', t.id, 'OP123456')
+    assert b.reiniciar(dsn).repo.solicitud(t.id).pago_reportado['operacion'] == 'OP123456'
+    b.pub.activar_pago(t.id, 'LINK-OP123456', None)
+    assert b.repo.solicitud(t.id).pago_reportado is None and b.repo.solicitud(t.id).pago == 'registrado'
+    # el negocio borrado se lleva sus calificaciones (on delete cascade)
+    import psycopg
+    with psycopg.connect(dsn['publicidad']) as con, con.cursor() as cur:
+        cur.execute('set local role svc_publicidad')
+        cur.execute('delete from publicidad.solicitud_negocio where id = %s', (s.id,))
+        cur.execute('select count(*) from publicidad.calificacion_negocio where negocio_id = %s', (s.id,))
+        assert cur.fetchone()[0] == 0

@@ -92,7 +92,7 @@ Detalle: [Google y Supabase](../06-desarrollo/GOOGLE-SUPABASE.md).
 | Worker | `name: llegueya-borde`, `main: src/borde.js`, activos desde `apps/web` con `run_worker_first` para `/api/*` y `/__borde/*`, `observability` activado |
 | Publicación | `npx wrangler deploy` desde `infra/cloudflare/borde`; imprime `<URL_PUBLICA>` |
 | Secreto | `npx wrangler secret put BORDE_CLAVE` |
-| Dominio | Se publica en `*.workers.dev`. Con dominio propio se descomenta `routes` en `wrangler.jsonc` y se actualiza `APP_ORIGIN` en Render; entonces la Cache API del Worker también actúa |
+| Dominio | Dominio de prueba actual `https://llegueya.lat` (custom domains declarados en `routes` de `wrangler.jsonc`; `DOMINIO_OFICIAL` es la var del Worker y `APP_ORIGIN` la de Render). `*.workers.dev` queda como respaldo técnico y redirige. La Cache API del Worker actúa en ambos. Para el `.com` definitivo: [DESPLIEGUE-RENDER-CLOUDFLARE.md](../06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md#dominio-llegueyalat-dominio-de-prueba-actual) |
 
 ## 3.5 Render
 

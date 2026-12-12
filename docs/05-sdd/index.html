@@ -1517,7 +1517,7 @@
 <p><strong>Estado:</strong> este capítulo se actualizó en el Sprint 3 con el despliegue implementado (§9.1 a §9.6). La topología propuesta originalmente (Nginx, siete procesos, RabbitMQ, Storage) se conserva en §9.7 como evolución prevista. Documentación del sprint: <a href="../08-sprint3/README.md">Sprint 3</a>.</p>
 </blockquote>
 <h2>9.1 Topología implementada</h2>
-<p>El navegador entra por un <strong>Worker de Cloudflare</strong> (<code>llegueya-borde</code>, en <code>*.workers.dev</code>) que sirve <code>apps/web</code> como activos estáticos y reenvía <code>/api/*</code> con una cabecera firmada (<code>X-LlegueYa-Borde</code>, más <code>X-LlegueYa-IP</code> con la IP real) al <strong>backend Docker en Render</strong> (servicio <code>llegueya-api</code>, plan free, región Virginia): un gateway FastAPI que ejecuta los siete servicios en un solo proceso. Los datos y la autenticación están en <strong>Supabase</strong> (PostgreSQL por <em>Session pooler</em> y Auth con correo, código y Google). <strong>Google Gemini</strong> es externo y opcional: solo redacta, y únicamente desde el backend. El proveedor de teselas es externo y lo consulta el navegador.</p>
+<p>El navegador entra por un <strong>Worker de Cloudflare</strong> (<code>llegueya-borde</code>, en <code>https://llegueya.lat</code>, dominio de prueba actual; <code>*.workers.dev</code> queda como respaldo técnico) que sirve <code>apps/web</code> como activos estáticos y reenvía <code>/api/*</code> con una cabecera firmada (<code>X-LlegueYa-Borde</code>, más <code>X-LlegueYa-IP</code> con la IP real) al <strong>backend Docker en Render</strong> (servicio <code>llegueya-api</code>, plan free, región Virginia): un gateway FastAPI que ejecuta los siete servicios en un solo proceso. Los datos y la autenticación están en <strong>Supabase</strong> (PostgreSQL por <em>Session pooler</em> y Auth con correo, código y Google). <strong>Google Gemini</strong> es externo y opcional: solo redacta, y únicamente desde el backend. El proveedor de teselas es externo y lo consulta el navegador.</p>
 <p><a href="../../modelo-c4/Despliegue-e-infraestructura.md">Vista de despliegue canónica</a>. La distribución física no cambia la propiedad por esquema ni la regla de dependencia interior. Arquitectura as-built y decisiones: <a href="../08-sprint3/01-arquitectura-implementada.md">Sprint 3, Doc. 1</a>.</p>
 <h2>9.2 Unidades de despliegue y configuración</h2>
 <div class="table-wrap"><table>
@@ -1567,7 +1567,7 @@
 </tr>
 <tr>
 <td>Lecturas públicas del catálogo (<code>/api/v1/catalogo/lugares</code>, <code>/mapa</code>, <code>/destinos</code>)</td>
-<td>Cacheables en el borde solo sin sesión y si el backend declara <code>Cache-Control</code> público. En <code>*.workers.dev</code> la Cache API del Worker no actúa; solo lo haría con dominio propio</td>
+<td>Cacheables en el borde solo sin sesión y si el backend declara <code>Cache-Control</code> público. La Cache API del Worker funciona (se verificó <code>X-Cache-Borde: HIT</code>), también en el dominio propio</td>
 </tr>
 <tr>
 <td>API privada, sesiones, perfil y asistente</td>

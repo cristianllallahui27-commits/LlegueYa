@@ -25,7 +25,7 @@ Qué cumple cada pieza:
 
 | Criterio | Dónde está |
 |---|---|
-| DNS y subdominio | Cloudflare DNS (`app.tudominio`) o `llegueya-borde.<cuenta>.workers.dev` si aún no hay dominio |
+| DNS y subdominio | Cloudflare DNS con el dominio de prueba actual `llegueya.lat` (luego será un `.com`); `llegueya-borde.<cuenta>.workers.dev` queda como respaldo técnico y redirige a la oficial |
 | CDN | La web se sirve como *static assets* del Worker en toda la red de Cloudflare |
 | Caché | 3 niveles: caché del borde (Worker), caché en proceso del catálogo (`RepositorioEnCache`) y `ETag`/`304` |
 | Balanceador | El Worker reparte `/api` entre `ORIGENES`, con afinidad por cookie y failover pasivo (30 s) |
@@ -33,7 +33,7 @@ Qué cumple cada pieza:
 
 ¿Por qué un Worker y no el *Load Balancer* de Cloudflare? El Load Balancing es un complemento de pago (desde 5 USD al mes); el Worker hace el mismo trabajo para dos backends dentro del plan gratuito, y además nos deja controlar qué se cachea. Si el proyecto crece, se puede contratar el Load Balancer y dejar el Worker solo para la caché.
 
-Límites del plan gratuito que nos importan: 100 000 peticiones al día al Worker (solo cuentan las de `/api`, porque los estáticos son gratis e ilimitados) y 10 ms de CPU por petición, que alcanza de sobra porque el Worker solo reenvía.
+Límites del plan gratuito que nos importan: 100 000 peticiones al día al Worker (cuentan las de `/api` y las de la portada `/` e `/index.html`, que el Worker redirige si llegan por `workers.dev` o `www`; los demás estáticos son gratis e ilimitados) y 10 ms de CPU por petición, que alcanza de sobra porque el Worker solo reenvía.
 
 ## 2. Backends
 
@@ -57,16 +57,16 @@ npx wrangler secret put BORDE_CLAVE      # pega la clave (paso 5); no va en Git
 npx wrangler deploy
 ```
 
-Sin dominio propio queda en `https://llegueya-borde.<tu-cuenta>.workers.dev`. Con dominio:
+Además de `https://llegueya-borde.<tu-cuenta>.workers.dev` (respaldo técnico), el Worker atiende el dominio de prueba actual `https://llegueya.lat` y `www.llegueya.lat`, ya declarados en `routes`. Para otro dominio (por ejemplo el `.com` definitivo; lista completa en DESPLIEGUE-RENDER-CLOUDFLARE.md, «Cambiar al dominio definitivo»):
 
 1. Agrega el dominio a Cloudflare (plan Free) y cambia los nameservers en tu registrador.
-2. En `wrangler.jsonc` descomenta `routes` con `"pattern": "app.tudominio.pe", "custom_domain": true` y vuelve a desplegar: Cloudflare crea el registro DNS y el certificado.
+2. En `wrangler.jsonc` cambia `routes` (`"pattern": "<dominio>", "custom_domain": true`) y la var `DOMINIO_OFICIAL`, y vuelve a desplegar: Cloudflare crea el registro DNS y el certificado.
 3. SSL/TLS → **Full (strict)** y **Always Use HTTPS**.
 
 ## 4. Reglas en el panel de Cloudflare (con dominio)
 
 - **Security → WAF → Rate limiting rules** (1 regla gratis): ruta `/api/v1/auth/*`, 20 peticiones por 10 s por IP → bloquear 10 s. Complementa el `LimiteSimple` del backend.
-- **Security → Bots**: activar *Bot Fight Mode*.
+- **Security → Bots**: **no actives *Bot Fight Mode* sin excepciones**: puede bloquear la tarea diaria de GitHub y la IPN de Izipay. Esas llamadas de servidor a servidor van por `workers.dev`, fuera de la seguridad de la zona.
 - **Caching → Configuration**: Browser Cache TTL «Respect existing headers». El Worker y `_headers` ya marcan qué se cachea.
 
 ## 5. Variables
@@ -75,7 +75,7 @@ En cada backend (panel del hosting, nunca en Git):
 
 | Variable | Valor |
 |---|---|
-| `APP_ORIGIN` | `https://app.tudominio.pe` o la URL `workers.dev` |
+| `APP_ORIGIN` | `https://llegueya.lat` (dominio de prueba actual; debe coincidir con `DOMINIO_OFICIAL` del Worker) |
 | `SUPABASE_PROJECT_URL`, `SUPABASE_PUBLISHABLE_KEY` | las mismas del `.env` local |
 | `SUPABASE_GOOGLE_ACTIVO` | `true` cuando Google esté configurado en Supabase |
 | `ADMIN_CORREOS` | correos de administración, separados por comas |

@@ -6,7 +6,9 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { actualizarUsuario, estado, pedirAcceso } from '../estado.js';
 import { precioPlan } from '../util.js';
 import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
-import { cambiarSonido, sonar, sonarChaski, sonidoActivo } from '../sonido.js';
+import { gestionCarta } from '../negocio-extra.js';
+import { cambiarSonido, cambiarSonidoAviso, cambiarVibracion, sonar, sonarChaski, sonidoActivo, sonidoAvisoActivo, vibracionActiva, vibrarAviso, EVENTO_PREFERENCIAS } from '../sonido.js';
+import { soportaVibracion } from '../avisos-dispositivo.js';
 import { abrirGuia } from '../guia.js';
 import { borrarIntereses, tieneIntereses } from '../preferencias.js';
 import { PERSONAS, dataUrlABlob, dibujoPersona, fotoAntigua, guardarAvatar, leerAvatar, reducirFoto, tieneFotoSubida } from '../avatarlocal.js';
@@ -39,9 +41,10 @@ function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
       galeria(s.fotos, s.negocio),
       el('p', { class: 'nota' }, t('negocio.plan_precio', { plan: s.plan.nombre, precio: precioPlan(s.plan) }),
         s.pago === 'pendiente' && s.estado === 'pendiente' ? ` · ${t('negocio.pago_pendiente')}` : ''),
-      s.pago === 'pendiente' && s.estado === 'pendiente' ? el('div', { class: 'post-pie' }, botonPagar(s, s.plan)) : null,
+      s.pago === 'pendiente' && s.estado === 'pendiente' ? el('div', { class: 'post-pie' }, botonPagar(s, s.plan, recargar)) : null,
       s.motivo ? el('p', { class: 'nota' }, t('negocio.motivo', { motivo: s.motivo })) : null,
-      resumenSuscripcion(s, true),
+      resumenSuscripcion(s, recargar),
+      gestionCarta(s, niveles, recargar),
       s.estado === 'aprobada' ? el('div', { class: 'post-pie' }, el('button', { class: 'boton boton-borde', type: 'button',
         onclick: () => ventanaCambioPlan(s, planes.filter(p => p.activo !== false), niveles, recargar) }, icono('estrella'), t('negocio.cambiar_plan'))) : null)),
     formularioNegocio(rubros, planes, niveles, recargar),
@@ -107,11 +110,33 @@ function miCuenta(u) {
     if (activo) sonar(2);
     avisar(activo ? t('perfil.sonido_activado') : t('perfil.sonido_apagado'));
   });
+  // Avisos de Chaski (campana): el sonido lo elige administración; aquí cada persona solo lo silencia o apaga la vibración.
+  const interruptor = (activo, titulo, on, off, guardar, avisoOn, avisoOff, extra) => {
+    const c = el('input', { type: 'checkbox', checked: activo() || null });
+    c.addEventListener('change', async () => {
+      const v = c.checked;
+      if (!(await confirmar({ titulo, mensaje: v ? on : off, aceptar: t('btn.guardar_cambios') }))) { c.checked = !v; return; }
+      guardar(v);
+      if (v && extra) extra();
+      avisar(v ? avisoOn : avisoOff);
+    });
+    // Si la campana cambia la preferencia, la casilla la sigue (y deja de escuchar cuando la vista ya no está).
+    const sincronizar = () => { if (!c.isConnected) { document.removeEventListener(EVENTO_PREFERENCIAS, sincronizar); return; } c.checked = activo(); };
+    document.addEventListener(EVENTO_PREFERENCIAS, sincronizar);
+    return c;
+  };
+  const casillaAviso = interruptor(sonidoAvisoActivo, t('perfil.aviso_titulo'), t('perfil.aviso_on'), t('perfil.aviso_off'), cambiarSonidoAviso,
+    t('perfil.sonido_activado'), t('perfil.sonido_apagado'), () => sonarChaski(t('notif.voz'), { forzar: true }));
+  const casillaVibracion = interruptor(vibracionActiva, t('perfil.vibracion_titulo'), t('perfil.vibracion_on'), t('perfil.vibracion_off'), cambiarVibracion,
+    t('perfil.vibracion_activada'), t('perfil.vibracion_apagada'), () => vibrarAviso({ forzar: true }));
   const preferencias = el('section', { class: 'tarjeta form-plan' },
     el('h3', { class: 'titulo-bloque' }, t('perfil.preferencias')),
     el('label', { class: 'casilla' }, casillaSonido, t('perfil.sonido_etiqueta')),
     el('p', { class: 'nota' }, t('perfil.sonido_nota')),
-    el('button', { class: 'boton boton-borde', type: 'button', onclick: () => sonarChaski(t('notif.voz'), { forzar: true }) }, icono('campana'), t('perfil.sonido_probar')),
+    el('label', { class: 'casilla' }, casillaAviso, t('perfil.aviso_etiqueta')),
+    el('label', { class: 'casilla' }, casillaVibracion, t('perfil.vibracion_etiqueta')),
+    el('p', { class: 'nota' }, soportaVibracion() ? t('perfil.avisos_nota') : t('perfil.vibracion_no_soportada')),
+    el('button', { class: 'boton boton-borde', type: 'button', onclick: () => { sonarChaski(t('notif.voz'), { forzar: true }); vibrarAviso({ forzar: true }); } }, icono('campana'), t('perfil.sonido_probar')),
     el('button', { class: 'boton boton-borde', type: 'button', onclick: () => abrirGuia(u) }, icono('explorar'), t('perfil.ver_guia')),
     el('p', { class: 'nota' }, t('perfil.intereses_nota')),
     el('button', { class: 'boton boton-texto', type: 'button', onclick: async () => {

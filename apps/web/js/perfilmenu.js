@@ -34,7 +34,6 @@ function llenar() {
       el('div', {}, el('strong', {}, u.nombre), el('span', {}, u.admin ? t('nav.admin') : t('perfil.viajero')))),
     el('a', { class: 'perfil-menu-item', href: '#/mi-espacio' }, icono('perfil'), t('perfil.mi_espacio')),
     el('a', { class: 'perfil-menu-item', href: '#/mi-espacio?pestana=cuenta' }, icono('foto'), t('perfil.cambiar_foto')),
-    el('button', { class: 'perfil-menu-item perfil-menu-idioma', type: 'button', 'data-idioma-abrir': '' }, icono('idioma'), t('idioma.cambiar')),
     el('p', { class: 'pie-enlaces' }, el('a', { href: '#/legal' }, t('legal.privacidad')), ' ', el('a', { href: '#/legal' }, t('legal.cookies')), ' ', el('a', { href: '#/legal' }, t('legal.terminos'))));
 }
 

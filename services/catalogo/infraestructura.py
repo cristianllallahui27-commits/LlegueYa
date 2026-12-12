@@ -289,3 +289,54 @@ class TerminalesPostgres:
 
     def eliminar(self, terminal_id):
         self._con(lambda cur: cur.execute('delete from catalogo.terminal where id = %s', (terminal_id,)), admin=True)
+
+
+# ------------------------------------------------------------------ Ajustes globales (música de bienvenida, etc.)
+class AjustesMemoria:
+    def __init__(self):
+        self._datos = {}
+
+    def leer(self, clave):
+        v = self._datos.get(clave)
+        return None if v is None else dict(v)
+
+    def guardar(self, clave, valor):
+        self._datos[clave] = dict(valor)
+
+    def eliminar(self, clave):
+        self._datos.pop(clave, None)
+
+
+class AjustesPostgres:
+    """Tabla catalogo.ajuste (clave, valor jsonb). Leer es público; escribir exige app.es_admin."""
+
+    def __init__(self, dsn, conectar=None):
+        self.dsn = dsn
+        if conectar is None:
+            import psycopg
+            conectar = psycopg.connect
+        self.conectar = conectar
+
+    def _con(self, fn, admin=False):
+        with self.conectar(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute('set local role svc_catalogo')
+            if admin:
+                cur.execute("select set_config('app.es_admin', 'true', true)")
+            return fn(cur)
+
+    def leer(self, clave):
+        def q(cur):
+            cur.execute('select valor from catalogo.ajuste where clave = %s', (clave,))
+            fila = cur.fetchone()
+            return None if fila is None else fila[0]
+        return self._con(q)
+
+    def guardar(self, clave, valor):
+        import json
+        self._con(lambda cur: cur.execute(
+            """insert into catalogo.ajuste(clave, valor, actualizado) values (%s, %s::jsonb, now())
+               on conflict (clave) do update set valor = excluded.valor, actualizado = now()""",
+            (clave, json.dumps(valor, ensure_ascii=False))), admin=True)
+
+    def eliminar(self, clave):
+        self._con(lambda cur: cur.execute('delete from catalogo.ajuste where clave = %s', (clave,)), admin=True)

@@ -6,6 +6,7 @@ import { estado, pedirAcceso } from '../estado.js';
 import { TIPOS, hrefSeguro } from '../util.js';
 import { ordenarPorInteres } from '../preferencias.js';
 import { t } from '../i18n.js';
+import { lecturaEstrellas } from '../negocio-extra.js';
 import { TIEMPOS_FIESTA, cuentaRegresiva, eventosDestacados, fechaFiesta, primeraTipografia, siguienteFiesta, siguienteTipografia, textoPortada } from '../portada.js';
 
 function historias(destinos) {
@@ -120,6 +121,7 @@ function patrocinado(a) {
     a.foto ? el('div', { class: 'post-media' }, el('img', { src: a.foto, alt: a.negocio, loading: 'lazy', class: 'foto-anuncio' })) : null,
     el('div', { class: 'post-cuerpo' },
       el('p', { class: 'post-texto' }, a.descripcion),
+      lecturaEstrellas(a.calificacion),
       ofertas.length ? el('ul', { class: 'ofertas' }, ofertas.map(o =>
         el('li', {}, el('span', {}, o.nombre), o.precio_desde ? el('b', {}, SOLES(o.precio_desde)) : null))) : null,
       el('div', { class: 'post-pie' },

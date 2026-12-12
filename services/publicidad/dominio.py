@@ -4,6 +4,8 @@ Un negocio pide promocionarse; LlegueYa verifica sus requisitos, registra el
 pago (en línea con Izipay o manual) y recién entonces se publica como
 «Patrocinado». Pagar no garantiza aprobación (SDD).
 """
+import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -17,6 +19,21 @@ RUBROS = {
     'operador': 'Agencia y paquetes turísticos',
     'artesania': 'Artesanía',
     'otro': 'Otro servicio turístico',
+}
+
+# Rótulo de la carta en archivo según el rubro (es, en, pt, qu, zh). El quechua es el chanka, sin apóstrofos.
+ROTULO_CARTA = {
+    'restaurante': {'es': 'Carta', 'en': 'Menu', 'pt': 'Cardápio', 'qu': 'Carta', 'zh': '菜单'},
+    'hospedaje': {'es': 'Tarifas y habitaciones', 'en': 'Rates and rooms', 'pt': 'Tarifas e quartos',
+                  'qu': 'Chaninkuna hinallataq puñunakuna', 'zh': '房价与客房'},
+    'operador': {'es': 'Itinerarios y paquetes', 'en': 'Itineraries and packages', 'pt': 'Roteiros e pacotes',
+                 'qu': 'Purinakuna hinallataq paquetekuna', 'zh': '行程与套餐'},
+    'transporte': {'es': 'Rutas y tarifas', 'en': 'Routes and fares', 'pt': 'Rotas e tarifas',
+                   'qu': 'Ñankuna hinallataq chaninkuna', 'zh': '路线与票价'},
+    'artesania': {'es': 'Catálogo de productos', 'en': 'Product catalog', 'pt': 'Catálogo de produtos',
+                  'qu': 'Rurunakuna catalogo', 'zh': '产品目录'},
+    'otro': {'es': 'Lista de precios', 'en': 'Price list', 'pt': 'Lista de preços',
+             'qu': 'Chaninkuna qillqa', 'zh': '价目表'},
 }
 
 # Lista de verificación por rubro. Es configurable y debe revisarse con la
@@ -57,6 +74,7 @@ def ruc_publico(ruc: str) -> str:
     return ruc if ruc.startswith('20') else ruc[:2] + '•' * (len(ruc) - 4) + ruc[-2:]
 
 
+PREFIJO_CARTA = 'carta-'   # las cartas subidas viven en el mismo almacén que las fotos, con este prefijo en el nombre
 MONEDAS = {'PEN': 'S/', 'USD': 'US$'}
 MAX_OFERTAS = 20   # tope absoluto; cada nivel tiene el suyo
 
@@ -73,8 +91,9 @@ class Nivel:
     descripcion: int          # caracteres
     contacto: bool            # botón de WhatsApp visible al viajero (Plus y Premium)
     completo: bool            # además teléfono, horario y página web (solo Premium)
-    carta: int                # platos o productos de la carta / tarifario
-    testimonios: int          # experiencias de clientes
+    carta: int                # platos o productos de la carta / tarifario (ítems destacados con precio)
+    carta_archivo: bool       # carta completa en un archivo PDF o imagen, según el rubro (Plus y Premium)
+    calificable: bool         # los viajeros pueden calificar el negocio con estrellas (Plus y Premium)
     servicios: int            # servicios incluidos (wifi, desayuno, guía bilingüe…)
     capacidad: bool           # habitaciones y aforo
     prioridad: int            # orden en Inicio y Servicios
@@ -94,8 +113,10 @@ class Nivel:
             b.append('Servicios que incluyes (wifi, desayuno, guía, estacionamiento…)')
         if self.capacidad:
             b.append('Habitaciones y aforo')
-        if self.testimonios:
-            b.append(f'Hasta {self.testimonios} experiencias de clientes')
+        if self.carta_archivo:
+            b.append('Tu carta, tarifas o catálogo en un archivo PDF o imagen, según tu rubro')
+        if self.calificable:
+            b.append('Calificación con estrellas de los viajeros')
         b.append({0: 'Aparece en el directorio de LlegueYa', 1: 'Patrocinado en Inicio mientras dure el plan',
                   2: 'Destacado arriba de todos en Inicio y Servicios'}[self.prioridad])
         b.append({0: 'Willaq Uma te menciona con tu dirección', 1: 'Willaq Uma te recomienda antes y comparte tu WhatsApp',
@@ -106,22 +127,40 @@ class Nivel:
 NIVELES = {
     'basico': Nivel('basico', 'Básico', 'Para empezar: tu negocio verificado en el directorio.',
                     fotos=2, videos=0, ofertas=3, descripcion=300, contacto=False, completo=False,
-                    carta=0, testimonios=0, servicios=0, capacidad=False, prioridad=0),
-    'plus': Nivel('plus', 'Plus', 'Más fotos, un video y que te escriban por WhatsApp.',
+                    carta=0, carta_archivo=False, calificable=False, servicios=0, capacidad=False, prioridad=0),
+    'plus': Nivel('plus', 'Plus', 'Más fotos, un video, tu carta en archivo, calificación con estrellas y que te escriban por WhatsApp.',
                   fotos=4, videos=1, ofertas=8, descripcion=800, contacto=True, completo=False,
-                  carta=0, testimonios=0, servicios=0, capacidad=False, prioridad=1),
-    'premium': Nivel('premium', 'Premium', 'Tu vitrina completa: carta, servicios, capacidad y experiencias de clientes.',
+                  carta=0, carta_archivo=True, calificable=True, servicios=0, capacidad=False, prioridad=1),
+    'premium': Nivel('premium', 'Premium', 'Tu vitrina completa: carta, servicios, capacidad y calificación con estrellas.',
                      fotos=10, videos=3, ofertas=20, descripcion=2000, contacto=True, completo=True,
-                     carta=40, testimonios=6, servicios=20, capacidad=True, prioridad=2),
+                     carta=40, carta_archivo=True, calificable=True, servicios=20, capacidad=True, prioridad=2),
 }
 
 # Planes con los que arranca la plataforma (administración puede crear otros o desactivarlos).
 # (nombre, descripción, precio, moneda, días, nivel, gratuidad inicial)
 PLANES_INICIALES = (
     ('Básico', 'Gratis. Tu negocio verificado con dirección, mapa y 2 fotos.', '0', 'PEN', 30, 'basico', True),
-    ('Plus', 'Mensual. Más fotos, un video, tu WhatsApp y presencia en Inicio.', '20', 'PEN', 30, 'plus', False),
-    ('Premium', 'Anual. Todo completo: teléfono, horario, web, carta, servicios, habitaciones y experiencias de clientes.', '59', 'PEN', 365, 'premium', False),
+    ('Plus', 'Mensual. Más fotos, un video, tu WhatsApp, tu carta en archivo, calificación con estrellas y presencia en Inicio.', '25', 'PEN', 30, 'plus', False),
+    ('Premium', 'Anual. Todo completo: teléfono, horario, web, carta, servicios, habitaciones, carta en archivo y calificación con estrellas.', '59', 'PEN', 365, 'premium', False),
 )
+
+
+# Cobro con «Link de Pago» de Izipay (sin claves de API): cada plan de pago puede traer su link de monto fijo. Vence cada 180 días
+# como máximo: administración crea otro en panel.izipay.pe y lo pega en Administración → Planes.
+LINK_PAGO = re.compile(r'^https://checkout\.izipay\.pe/link/[A-Za-z0-9]{1,40}$')
+LINKS_INICIALES = {'plus': 'https://checkout.izipay.pe/link/2b3fe0rw4wqium', 'premium': 'https://checkout.izipay.pe/link/2b3fe0e9xjbdt2'}
+OPERACION = re.compile(r'^[A-Za-z0-9]{4,30}$')   # número de operación de Izipay que reporta el dueño
+_ALFABETO_CODIGO = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'   # sin 0, 1, I, L ni O: se dicta o copia sin confundir
+
+
+def codigo_solicitud(solicitud_id: str) -> str:
+    """Código corto y estable que el dueño pega en el campo «Codigo de solicitud LlegueYa» del link de Izipay: LY- y 6 caracteres."""
+    n = int.from_bytes(hashlib.sha256(solicitud_id.encode()).digest()[:8], 'big')
+    letras = []
+    for _ in range(6):
+        n, r = divmod(n, len(_ALFABETO_CODIGO))
+        letras.append(_ALFABETO_CODIGO[r])
+    return 'LY-' + ''.join(letras)
 
 
 class ReglaPublicidad(ValueError):
@@ -133,6 +172,14 @@ class ConflictoVersion(ReglaPublicidad):
 
     def __init__(self):
         super().__init__('Otro cambio se aplicó al mismo tiempo en este negocio. Vuelve a intentarlo.')
+
+
+class PermisoDenegado(ReglaPublicidad):
+    """La persona no puede hacer esto en este negocio (p. ej. calificar el propio)."""
+
+
+class ArchivoGrande(ReglaPublicidad):
+    """El archivo supera el tamaño permitido (413)."""
 
 
 class NoEncontrada(LookupError):
@@ -151,8 +198,12 @@ class Plan:
     gratuidad_inicial: bool = False   # solo una vez por usuario
     nivel: str = 'basico'             # basico | plus | premium (ver NIVELES)
     moneda: str = 'PEN'               # PEN (soles) o USD (dólares)
+    link_pago: Optional[str] = None   # link de monto fijo de Izipay (https://checkout.izipay.pe/link/…); su monto debe ser el precio del plan
 
     def __post_init__(self):
+        self.link_pago = (self.link_pago or '').strip() or None
+        if self.link_pago is not None and not LINK_PAGO.match(self.link_pago):
+            raise ReglaPublicidad('El link de pago debe ser de Izipay: https://checkout.izipay.pe/link/… (o déjalo vacío).')
         if self.nivel not in NIVELES:
             raise ReglaPublicidad('Nivel de plan no válido.')
         if self.moneda not in MONEDAS:
@@ -198,7 +249,9 @@ class Solicitud:
     servicios: list = field(default_factory=list)    # ['Wifi', 'Desayuno', …]
     habitaciones: Optional[int] = None
     capacidad: Optional[int] = None                  # aforo o personas
-    testimonios: list = field(default_factory=list)  # [{autor, texto}] contados por el negocio y revisados por admin
+    carta_archivo: Optional[dict] = None             # {url, nombre, tipo, bytes}: carta completa (PDF o imagen), Plus y Premium
+    # Pago hecho con el link de Izipay que el dueño avisó y administración aún debe verificar: {operacion, monto, moneda, fecha, cambio, plan_id}
+    pago_reportado: Optional[dict] = None
     nivel: str = 'basico'                            # nivel del plan vigente del negocio (lo usa Willaq Uma)
     # Cambio de plan en curso (ver solicitar_cambio_plan): subida y renovación esperan el pago; bajada se aplica al fin.
     plan_siguiente_id: Optional[str] = None
@@ -212,6 +265,9 @@ class Solicitud:
     vencido_en: Optional[datetime] = None
     # Número de versión guardado en la base (0 = aún no guardada). Lo maneja el repositorio; no cuenta para comparar.
     version: int = field(default=0, compare=False, repr=False)
+    # Solo para mostrar (no se guardan en la solicitud): calificación con estrellas que arma el directorio.
+    calificacion: Optional[tuple] = field(default=None, compare=False, repr=False)   # (promedio, total)
+    mi_calificacion: Optional[int] = field(default=None, compare=False, repr=False)  # lo que votó quien consulta
 
     @property
     def requisitos_completos(self) -> bool:
@@ -224,6 +280,7 @@ class Solicitud:
     def limpiar_cambio(self):
         self.plan_siguiente_id, self.cambio_tipo, self.cambio_pago, self.cambio_referencia, self.aplica_desde = None, '', '', '', None
         self.cambio_id = ''
+        self.pago_reportado = None          # un reporte de pago pertenece a un cambio: sin cambio, no queda reporte
 
 
 class NotificacionInvalida(ValueError):

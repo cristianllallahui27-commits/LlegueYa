@@ -43,7 +43,7 @@ _EN = [
     _r(r'\barchaeolog\w*\b', ' arqueologia '), _r(r'\bculture\b', ' cultura '), _r(r'\bfamily\b', ' familia '),
     _r(r'\bchurch(?:es)?\b', ' iglesias '), _r(r'\b(?:handicrafts?|crafts)\b', ' artesania '),
     _r(r'\blandscapes?\b', ' paisajes '), _r(r'\b(?:hiking|walking)\b', ' caminata '),
-    _r(r'\brestaurants?\b', ' restaurantes '), _r(r'\b(?:where\s+to\s+eat|food|dining|dinner|lunch)\b', ' comer '),
+    _r(r'\brestaurants?\b', ' restaurantes '), _r(r'\b(?:where\s+to\s+eat|where\s+(?:can|could|should)\s+i\s+eat|food|dining|dinner|lunch)\b', ' comer '),
     _r(r'\bhotels?\b', ' hoteles '), _r(r'\b(?:lodgings?|accommodations?|where\s+to\s+stay|hostels?)\b', ' hospedaje '),
     _r(r'\b(?:packages?|tours?|agenc(?:y|ies))\b', ' paquetes agencias '),
     _r(r'\bhow\s+much\b|\bprices?\b|\bcosts?\b', ' cuanto cuesta '),

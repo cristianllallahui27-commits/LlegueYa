@@ -11,7 +11,7 @@ flowchart LR
     B["Navegador del usuario<br/>Aplicación WEB (JavaScript ESM)"]
     GH["GitHub<br/>Repositorio y Actions CI/CD"]
     subgraph CF["Cloudflare — plan gratuito"]
-      W["Worker llegueya-borde (*.workers.dev)<br/>Activos estáticos de apps/web<br/>Proxy /api/* con X-LlegueYa-Borde"]
+      W["Worker llegueya-borde (llegueya.lat)<br/>Activos estáticos de apps/web<br/>Proxy /api/* con X-LlegueYa-Borde"]
     end
     subgraph RN["Render — Web Service Docker, plan free, región Virginia"]
       API["llegueya-api<br/>Gateway FastAPI con los servicios I, C, M, E, P, R y A<br/>Un proceso, puerto $PORT, healthcheck /api/v1/health"]
@@ -42,12 +42,12 @@ El Worker solo ejecuta código para `/api/*` y `/__borde/*`; el resto lo sirve C
 
 ## Decisiones que explican esta vista
 
-Render ejecuta la misma imagen Docker del repositorio y redespliega cuando el CI pasa. El Worker da HTTPS y URL pública sin dominio propio y descarga a Render de servir archivos. Un solo backend reduce operación y coste en esta etapa; el borde ya sabe balancear entre varios orígenes (`ORIGENES`) cuando se agreguen. Supabase concentra PostgreSQL, Auth y Storage (fotos) gestionados. Gemini es opcional: sin clave, Willaq Uma responde con su motor de reglas. Razones y consecuencias: [arquitectura implementada](../docs/08-sprint3/01-arquitectura-implementada.md).
+Render ejecuta la misma imagen Docker del repositorio y redespliega cuando el CI pasa. El Worker da HTTPS y la URL pública (dominio de prueba actual `https://llegueya.lat`; `workers.dev` queda como respaldo técnico) y descarga a Render de servir archivos. Un solo backend reduce operación y coste en esta etapa; el borde ya sabe balancear entre varios orígenes (`ORIGENES`) cuando se agreguen. Supabase concentra PostgreSQL, Auth y Storage (fotos) gestionados. Gemini es opcional: sin clave, Willaq Uma responde con su motor de reglas. Razones y consecuencias: [arquitectura implementada](../docs/08-sprint3/01-arquitectura-implementada.md).
 
-Limitaciones del plan gratuito: Render se duerme tras unos 15 minutos sin tráfico y al despertar pierde el estado en memoria (las fotos no, porque están en Storage); la Cache API del Worker no actúa en `workers.dev`; Supabase Free se pausa tras 7 días sin actividad; Google OAuth está en modo Prueba.
+Limitaciones del plan gratuito: Render se duerme tras unos 15 minutos sin tráfico y al despertar pierde el estado en memoria (las fotos no, porque están en Storage); la Cache API del Worker sí funciona (se verificó `X-Cache-Borde: HIT`), también en el dominio propio; Supabase Free se pausa tras 7 días sin actividad; Google OAuth está en modo Prueba.
 
 ## Evolución prevista (no implementada)
 
-La propuesta original del Sprint 1 sigue siendo el objetivo de crecimiento y **no** forma parte del despliegue actual: Nginx como entrada API y publicación de archivos (queda `infra/nginx/` como referencia), siete procesos independientes con réplicas, mensajería durable RabbitMQ con ejecutores en Eventos y Publicidad, evolución de Storage: originales y derivados con retiro de EXIF, evidencias privadas y CDN solo para derivados públicos (hoy hay un único bucket privado de fotos servido por el backend), observabilidad de procesos y solicitudes, y copias de seguridad cifradas con RPO/RTO validados. El SDD detalla topología y controles en sus capítulos [09](../docs/05-sdd/09-despliegue-y-operacion.md) y [10](../docs/05-sdd/10-trazabilidad-y-validacion.md). El archivo Draw.io conserva la vista de despliegue propuesta original hasta que se actualice.
+La propuesta original del Sprint 1 sigue siendo el objetivo de crecimiento y **no** forma parte del despliegue actual: Nginx como entrada API y publicación de archivos (queda `infra/nginx/` como referencia: **no está adoptado en producción**, es una alternativa para Docker o un VPS), siete procesos independientes con réplicas, mensajería durable RabbitMQ con ejecutores en Eventos y Publicidad, evolución de Storage: originales y derivados con retiro de EXIF, evidencias privadas y CDN solo para derivados públicos (hoy hay un único bucket privado de fotos servido por el backend), observabilidad de procesos y solicitudes, y copias de seguridad cifradas con RPO/RTO validados. El SDD detalla topología y controles en sus capítulos [09](../docs/05-sdd/09-despliegue-y-operacion.md) y [10](../docs/05-sdd/10-trazabilidad-y-validacion.md). El archivo Draw.io conserva la vista de despliegue propuesta original hasta que se actualice.
 
 [Diseño operativo y límites de caché](../docs/05-sdd/09-despliegue-y-operacion.md).

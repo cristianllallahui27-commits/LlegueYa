@@ -269,7 +269,7 @@ def test_vencido_se_muestra_basico_sin_proceso_y_los_datos_vuelven_al_renovar(m)
     d = m.pub.directorio()[0]
     ficha = negocio_json(d, m.pub, True)
     assert ficha['nivel'] == 'basico' and not ficha['patrocinado'] and ficha['contacto'] is None
-    for oculto in ('horario', 'carta', 'whatsapp', 'servicios', 'testimonios'):
+    for oculto in ('horario', 'carta', 'carta_archivo', 'whatsapp', 'servicios'):
         assert oculto not in ficha
     assert len(ficha['descripcion']) <= 300 and anuncio_json(d, m.pub)['nivel'] == 'basico' and m.pub.anuncios() == []
     assert anuncio_json(d, m.pub)['whatsapp'] is None
@@ -453,8 +453,8 @@ def test_referencia_del_pago_inicial_y_validacion_de_monto_y_moneda(m):
     with pytest.raises(ReglaPublicidad, match='no cubre'):
         m.pub.activar_pago(a.id, 'YP-1', '5')
     with pytest.raises(ReglaPublicidad, match='moneda'):
-        m.pub.activar_pago(a.id, 'YP-1', '20', 'USD')
-    assert m.pub.activar_pago(a.id, 'YP-1', '20', 'PEN').pago == 'registrado'
+        m.pub.activar_pago(a.id, 'YP-1', '25', 'USD')
+    assert m.pub.activar_pago(a.id, 'YP-1', '25', 'PEN').pago == 'registrado'
     assert m.pub.activar_pago(a.id, 'YP-1').referencia_pago == 'YP-1'          # reintento
     with pytest.raises(ReglaPublicidad, match='ya se usó'):
         m.pub.activar_pago(b.id, 'yp-1')

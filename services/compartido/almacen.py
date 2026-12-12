@@ -21,7 +21,9 @@ URL_SUPABASE = re.compile(r'^[a-z0-9-]+\.supabase\.co$')
 BUCKET_VALIDO = re.compile(r'^[a-z0-9][a-z0-9._-]{1,62}$')
 BUCKET_POR_DEFECTO = 'llegueya-fotos'
 registro = logging.getLogger(__name__)
-MIME_POR_EXTENSION = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'}
+MIME_POR_EXTENSION = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp',
+                     'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'mp4': 'video/mp4', 'ogg': 'audio/ogg', 'webm': 'audio/webm',
+                     'pdf': 'application/pdf'}
 
 
 class AlmacenObjetos(Protocol):
@@ -153,7 +155,7 @@ class AlmacenSupabase:
             registro.warning('Supabase Storage: lectura respondió %s', r.status_code)
             raise AlmacenNoDisponible('No se pudo leer la foto.')
         mime = r.headers.get('content-type', '').split(';')[0].strip()
-        return r.content, mime if mime.startswith('image/') else mime_de_clave(clave)
+        return r.content, mime if mime.startswith(('image/', 'audio/', 'video/')) or mime == 'application/pdf' else mime_de_clave(clave)
 
     def eliminar(self, clave):
         url = self._url(clave)

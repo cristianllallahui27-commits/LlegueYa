@@ -1,6 +1,6 @@
 # Publicar LlegueYa: Render + Supabase + Cloudflare Workers
 
-Arquitectura: el navegador entra al Worker `llegueya-borde` (`https://llegueya-borde.llegueya-borde.workers.dev`), que sirve `apps/web` como estáticos y reenvía `/api/*` al backend Docker en Render (`llegueya-api`). El backend usa PostgreSQL de Supabase. Archivos: `render.yaml`, `Dockerfile`, `infra/cloudflare/borde/`.
+Arquitectura: el navegador entra al Worker `llegueya-borde` (`https://llegueya.lat`, dominio de prueba actual; `workers.dev` queda como respaldo técnico), que sirve `apps/web` como estáticos y reenvía `/api/*` al backend Docker en Render (`llegueya-api`). El backend usa PostgreSQL de Supabase. Archivos: `render.yaml`, `Dockerfile`, `infra/cloudflare/borde/`.
 
 ## Orden de pasos
 
@@ -22,7 +22,7 @@ Genera un valor aleatorio largo y guárdalo (lo usarás dos veces: en Render y e
 
 | Variable | Valor / de dónde sale |
 |---|---|
-| `APP_ORIGIN` | `https://llegueya-borde.llegueya-borde.workers.dev` (URL ya reservada; se confirma en el paso 5). |
+| `APP_ORIGIN` | `https://llegueya.lat` (dominio de prueba actual; sin barra final). |
 | `BORDE_CLAVE` | El valor generado en el paso 2. |
 | `SUPABASE_PROJECT_URL` | Supabase > Project Settings > API > Project URL. |
 | `SUPABASE_PUBLISHABLE_KEY` | Supabase > Project Settings > API Keys > publishable. |
@@ -49,23 +49,23 @@ El Worker lo publica el CI (job `desplegar` de `.github/workflows/ci.yml`); no h
    - `CLOUDFLARE_ACCOUNT_ID`: el Account ID.
    - `BORDE_CLAVE`: el mismo valor del paso 2 (el CI lo sube como secreto del Worker).
 3. **Render** conectado al repositorio con el Blueprint (paso 3).
-4. **Desplegar:** haz push a `main`, o en GitHub abre Actions > CI/CD > **Run workflow** (rama `main`). El CI ejecuta todas las pruebas y, si pasan, publica el Worker en `https://llegueya-borde.llegueya-borde.workers.dev`; Render despliega el backend cuando los checks quedan en verde (`autoDeployTrigger: checksPass`).
+4. **Desplegar:** haz push a `main`, o en GitHub abre Actions > CI/CD > **Run workflow** (rama `main`). El CI ejecuta todas las pruebas y, si pasan, publica el Worker (atiende `https://llegueya.lat` y, como respaldo técnico, `https://llegueya-borde.llegueya-borde.workers.dev`); Render despliega el backend cuando los checks quedan en verde (`autoDeployTrigger: checksPass`).
 
    Aviso: «Run workflow» solo vuelve a publicar el Worker. Render solo despliega con un commit nuevo en `main` cuyos checks pasan. Para redesplegar el backend sin commit nuevo, usa en Render **Manual Deploy > Deploy latest commit** (o haz un push).
 
 Si hay token de Cloudflare pero falta `BORDE_CLAVE` (o el Account ID), el job falla con un mensaje claro en lugar de publicar un Worker sin firma, porque el backend respondería 403 a todo. Sin token de Cloudflare, la publicación del Worker se omite con un aviso. Los secretos nunca se imprimen en el registro. (No configures `DEPLOY_HOOK_URL` en GitHub: `render.yaml` ya redespliega y un hook causaría doble despliegue.)
 
 ### 5. Fijar APP_ORIGIN
-Si la URL real del `workers.dev` difiere de `https://llegueya-borde.llegueya-borde.workers.dev`, actualiza `APP_ORIGIN` en Render (sin barra final) y deja que redespliegue. Las escrituras exigen que el `Origin` coincida exactamente con este valor.
+`APP_ORIGIN` es `https://llegueya.lat` (sin barra final). Si cambias de dominio, actualízalo en Render y deja que redespliegue. Las escrituras exigen que el `Origin` coincida exactamente con este valor; por eso quien entre por `workers.dev` o `www` es redirigido a la dirección oficial.
 
 ### 6. Supabase Auth
-Authentication > URL Configuration: **Site URL** = la URL raíz del Worker (`https://llegueya-borde.llegueya-borde.workers.dev`); en **Redirect URLs** agrega literalmente esta (el comodín `*` de Supabase no cruza `/`; la recuperación de clave usa un código de 6 dígitos y no necesita otra URL):
-- `https://llegueya-borde.llegueya-borde.workers.dev/api/v1/auth/callback`
+Authentication > URL Configuration: **Site URL** = `https://llegueya.lat`; en **Redirect URLs** agrega literalmente esta (el comodín `*` de Supabase no cruza `/`; la recuperación de clave usa un código de 6 dígitos y no necesita otra URL):
+- `https://llegueya.lat/api/v1/auth/callback`
 
 Authentication > Emails: configura el SMTP propio y las plantillas «Confirmar registro» y «Reset password» con `{{ .Token }}` (código de 6 dígitos), y deja **Email OTP Length** en 6. Detalle en [CORREO-VERIFICACION.md](CORREO-VERIFICACION.md).
 
 ### 7. Google (solo si usas el acceso con Google)
-Google Cloud Console > Credenciales > cliente OAuth: en **Orígenes JavaScript autorizados** agrega la URL del Worker. El URI de redirección sigue siendo el de Supabase (`https://<ref>.supabase.co/auth/v1/callback`).
+Google Cloud Console > Credenciales > cliente OAuth: en **Orígenes JavaScript autorizados** agrega `https://llegueya.lat` (y, para salir del modo Prueba, el dominio autorizado y las URLs de privacidad y términos: ver «Dominio llegueya.lat»). El URI de redirección sigue siendo el de Supabase (`https://<ref>.supabase.co/auth/v1/callback`).
 
 ### 8. TAREAS_CLAVE (tarea diaria de vencimientos de planes)
 Cada día a las 6:00 (hora de Lima) el workflow **Tareas diarias** (`.github/workflows/tareas.yml`) llama a `POST /api/v1/tareas/vencimientos` a través del Worker: pasa a Básico los negocios cuyo plan venció y avisa a sus dueños 7 días antes, 3 días antes, el día que vence y al vencer. La ruta no usa sesión: exige la cabecera `X-LlegueYa-Tareas` igual a `TAREAS_CLAVE`; sin la variable configurada responde 503.
@@ -94,22 +94,64 @@ Pasar a Izipay real es solo configuración (Render > `llegueya-api` > Environmen
 Con `PAGOS_PROVEEDOR=izipay` y sin `IZIPAY_SITE_ID` o `IZIPAY_CLAVE`, el servidor **no arranca** (error claro en el log): no cae en silencio al simulador.
 
 1. **Migración:** aplica `20261207000100_orden_pago` (tabla `publicidad.orden_pago`; ver el paso de migraciones más abajo). Sin ella, el cobro falla con PostgreSQL.
-2. **URL de notificación (IPN)** en el back office de Izipay: Configuración > Reglas de notificaciones > «URL de notificación al final del pago» (y la de rechazo) = `https://<tu-worker>/api/v1/pagos/izipay/ipn`. Izipay la llama de servidor a servidor con los datos firmados; solo esa ruta queda sin comprobación de origen, porque la acepta la **firma** (HMAC-SHA256 con tu clave). El Worker no limita esa ruta (Izipay reintenta).
-3. **Retorno del navegador:** `https://<tu-worker>/api/v1/pagos/retorno` (la app la envía en cada pago). No activa nada: solo lleva a la persona a `#/mi-espacio?pestana=negocio&pago=<orden>` para ver el estado.
+2. **URL de notificación (IPN)** en el back office de Izipay: Configuración > Reglas de notificaciones > «URL de notificación al final del pago» (y la de rechazo) = `https://llegueya-borde.llegueya-borde.workers.dev/api/v1/pagos/izipay/ipn` (por `workers.dev` a propósito: es servidor a servidor y no debe pasar por la seguridad de la zona). Izipay la llama de servidor a servidor con los datos firmados; solo esa ruta queda sin comprobación de origen, porque la acepta la **firma** (HMAC-SHA256 con tu clave). El Worker no limita esa ruta (Izipay reintenta).
+3. **Retorno del navegador:** `https://llegueya.lat/api/v1/pagos/retorno` (la app la envía en cada pago). No activa nada: solo lleva a la persona a `#/mi-espacio?pestana=negocio&pago=<orden>` para ver el estado.
 4. **Probar** primero con la clave de TEST y las tarjetas de prueba de Izipay; pasa a `PRODUCTION` con la clave de producción solo después.
 5. Un cobro que Izipay confirma pero que ya no corresponde al negocio (cambió de plan, ya estaba pagado a mano) queda con la orden en estado `revisar` y un error en el log: administración debe resolverlo o reembolsar.
 6. El Worker tiene un límite para el retorno y el simulador (`LIMITE_PAGOS`, binding nuevo en `wrangler.jsonc`): vuelve a desplegar el Worker.
 
 > Los detalles del protocolo (campos `vads_*`, firma, estados, trans_id de 6 dígitos) se tomaron de la documentación de Lyra y de los repositorios oficiales de Izipay (izipay-pe). **Confírmalos con tu asesor de Izipay** al recibir la cuenta, en especial si exigen otra versión de la API o campos adicionales.
 
+#### Cobro con Link de Pago de Izipay (sin claves)
+
+Si tu cuenta de Izipay es de **Link de Pago** (panel.izipay.pe) y no tiene claves de API, los planes se cobran con un link de monto fijo por plan. No hace falta ninguna variable de entorno.
+
+1. **Cómo funciona.** En «Mi negocio», el botón «Pagar con Izipay (Yape, Plin, QR o tarjeta)» muestra un código de solicitud (`LY-` y 6 caracteres, estable por negocio) con botón «Copiar» y abre el link del plan en una pestaña nueva. El comprador pega ese código en el campo obligatorio «Codigo de solicitud LlegueYa» de Izipay, paga, vuelve y toca «Ya pagué» con su número de operación. El negocio queda como «Pago reportado, en verificación» y los administradores reciben un aviso en la campana.
+2. **Verificar y activar.** En Administración → Negocios, la tarjeta muestra «Pago reportado: operación, monto, fecha, código». Compara en panel.izipay.pe (monto y código de solicitud) y pulsa «Confirmar pago» (activa el plan, igual que el pago manual) o «Rechazar reporte» (avisa al dueño).
+3. **Crear un link nuevo** (cuando venza, **como máximo cada 180 días**, o cuando cambie el precio de un plan): en panel.izipay.pe crea un link general de **monto fijo** con el precio exacto del plan, métodos Tarjeta, QR, Yape y Plin, y el campo obligatorio «Codigo de solicitud LlegueYa». Copia la URL (`https://checkout.izipay.pe/link/…`).
+4. **Pegarlo en LlegueYa:** Administración → Planes → en el plan, campo «Link de pago de Izipay» → «Guardar link» (pide confirmación). Solo se aceptan links `https://checkout.izipay.pe/link/…`; vacío quita el link. **El monto del link debe coincidir con el precio del plan**: LlegueYa no lo comprueba.
+5. **Vigentes hoy:** Plus S/ 25.00 (30 días) y Premium S/ 59.00 (365 días), con links que vencen el 31/05/2027. La migración `20261211000200` los carga solo en planes que aún no tienen link.
+6. El simulador («Simular pago (demostración)») sigue como opción secundaria solo si el servidor lo permite (`PAGOS_SIMULADOR_PERMITIDO`). El cobro con claves (`vads_*`) de arriba no cambia.
+
+## Dominio llegueya.lat (dominio de prueba actual)
+
+La web oficial es **https://llegueya.lat** (comprado por el dueño; es un dominio de prueba y más adelante se cambiará a un `.com`). `www.llegueya.lat` y `*.workers.dev` redirigen a la oficial (301 desde el Worker para `/` e `/index.html`, y `apps/web/js/oficial.js` en el navegador). `/api/*` en `workers.dev` sigue respondiendo y **queda para las llamadas de servidor a servidor**: la tarea diaria de GitHub y la IPN de Izipay entran por ahí (`https://llegueya-borde.llegueya-borde.workers.dev`), sin pasar por la seguridad de la zona (WAF, Bot Fight Mode), que podría bloquearlas. `workers.dev` es además el **respaldo técnico**.
+
+**Ya configurado**
+- Cloudflare: la zona `llegueya.lat` con los NS `ali.ns.cloudflare.com` e `ishaan.ns.cloudflare.com`, y el certificado SSL universal.
+- Custom domains del Worker `llegueya-borde` para `llegueya.lat` y `www.llegueya.lat` (también declarados en `routes` de `wrangler.jsonc`, para que el despliegue de CD no los pierda). Con dominio propio la Cache API del Worker actúa (se verificó `X-Cache-Borde: HIT`).
+- Render: `APP_ORIGIN=https://llegueya.lat`.
+- Supabase: Site URL y Redirect URLs con `https://llegueya.lat`. El inicio de sesión con Google ya funciona en el dominio.
+- El dominio oficial sale de un solo lugar por capa: `DOMINIO_OFICIAL` en `wrangler.jsonc` (Worker), la constante de `apps/web/js/dominio.js` (navegador) y `APP_ORIGIN` (backend).
+- Páginas legales públicas `/privacidad.html` y `/terminos.html` (estáticas, con rutas relativas), para Google OAuth.
+
+**Falta**
+- Google OAuth (para salir del modo «Prueba»): agregar `llegueya.lat` como dominio autorizado, y en la pantalla de consentimiento la página principal (`https://llegueya.lat/`), la política de privacidad (`https://llegueya.lat/privacidad.html`) y los términos (`https://llegueya.lat/terminos.html`).
+- Email Routing de Cloudflare (opcional): un correo del dominio que reenvíe a tu bandeja.
+- WAF gratis en Cloudflare (reglas de límite o reto solo para rutas de la web; no para `/api/v1/tareas/*` ni `/api/v1/pagos/izipay/ipn`). **No actives Bot Fight Mode** sin excepciones: puede bloquear la tarea diaria de GitHub y la IPN de Izipay (por eso estas dos usan `workers.dev`, que queda fuera de la seguridad de la zona).
+- Renovación de la `.lat`: US$25,88 al año.
+
+### Cambiar al dominio definitivo (.com)
+1. Cloudflare: agrega la zona del nuevo dominio y cambia los NS en el registrador.
+2. `infra/cloudflare/borde/wrangler.jsonc`: reemplaza los patrones de `routes` y la var `DOMINIO_OFICIAL`, y despliega.
+3. `apps/web/js/dominio.js`: cambia `DOMINIO_OFICIAL` y pon el dominio de prueba en `DOMINIOS_ANTERIORES` (p. ej. `['llegueya.lat']`: redirige al nuevo, en el Worker y en el navegador; mantén sus custom domains en `routes` mientras quieras que redirija, o quítalos si no). Además: `canonical`, `og:*` y JSON-LD de `index.html`, `robots.txt`, `sitemap.xml` y la constante `URL` de `tests/test_seo.py`. `URL_TAREA` de `tareas.yml` y la IPN de Izipay siguen por `workers.dev` (no cambian).
+4. Render: `APP_ORIGIN=https://<nuevo-dominio>` (sin barra final).
+5. Supabase Auth: Site URL y Redirect URLs (`/api/v1/auth/callback`).
+6. Google OAuth: dominio autorizado y las URLs de privacidad y términos.
+7. Izipay: la URL de retorno del navegador (`https://<nuevo-dominio>/api/v1/pagos/retorno`; la IPN sigue por `workers.dev`).
+8. Pruebas: `tests/test_seo.py` (constante `URL`); `dominio-oficial.test.mjs` ya usa la constante `DOMINIO_OFICIAL`, no cambia.
+9. Email Routing en la nueva zona (si lo usas).
+10. Qué hacer con la `.lat`: déjala como redirección (`DOMINIOS_ANTERIORES`) mientras haya enlaces compartidos, o deja que venza (renovación US$25,88 al año) y quítala de `routes`.
+
 ## Verificación
 ```
 curl -i https://llegueya-api.onrender.com/api/v1/health          # 200
-curl -i https://llegueya-borde.llegueya-borde.workers.dev/api/v1/health   # 200 vía el borde
-curl -i https://llegueya-borde.llegueya-borde.workers.dev/__borde/salud   # {"estado":"ok"}
+curl -i https://llegueya.lat/api/v1/health   # 200 vía el borde (también en https://llegueya-borde.llegueya-borde.workers.dev)
+curl -i https://llegueya.lat/__borde/salud   # {"estado":"ok"}
+curl -sI https://llegueya-borde.llegueya-borde.workers.dev/ | findstr /i location   # 301 a https://llegueya.lat/
 curl -i https://llegueya-api.onrender.com/api/v1/catalogo/lugares       # 403: el candado funciona (ajusta la ruta a una real)
 ```
-Abre la URL del Worker en el navegador e inicia sesión.
+Abre https://llegueya.lat en el navegador e inicia sesión.
 
 ## Que nada se pierda al reiniciar (Catálogo, Comunidad, Eventos, Negocios y Avisos en Supabase)
 
@@ -151,7 +193,10 @@ docker compose --env-file .env.docker up -d --build
 ## Avisos (plan gratuito)
 - **Render Free se duerme** tras ~15 min sin tráfico; la primera petición tarda ~1 minuto en despertar. Dormirse equivale a un reinicio: se cierran todas las sesiones (viven en memoria), y lo mismo ocurre en cada redespliegue. Los eventos, los negocios (planes, fotos, pagos) y los avisos de la campana **sí se conservan** si configuraste las cinco DSN de la sección «Que nada se pierda al reiniciar»; sin ellas viven en memoria y se pierden. Las **fotos no se pierden** si `SUPABASE_SECRET_KEY` está puesta (van a Supabase Storage); aun así, las fotos de un negocio o evento perdido quedan huérfanas en el bucket. Con las cinco DSN ya no quedan huérfanas las fotos de los negocios.
 - **Consejo para la demo:** abre la URL 1-2 minutos antes y carga los datos de demo justo antes de presentar.
-- La Cache API del Worker no actúa en `*.workers.dev` (solo en dominios propios), así que la caché del borde no se verá en esta demo.
+- La Cache API del Worker **sí funciona** (se verificó `X-Cache-Borde: HIT`) y ahora también en el dominio propio `llegueya.lat`.
+- **Respaldo en KV (gratis):** el namespace «llegueya-respaldo» ya está enlazado (`kv_namespaces` en `wrangler.jsonc`); el Worker guarda la última respuesta de solo 7 URL exactas que pide la web sin sesión (lugares con `limite=48` y `limite=12`, mapa, destinos, eventos, música y sonido de aviso; como mucho una escritura cada 10 min por clave, solo si cambió, con tope diario por aislamiento) y la sirve con `X-Respaldo-Borde: KV` si Render no responde. Sin el binding todo funciona igual.
+- Rate Limiting del Worker: son **4** límites (`LIMITE_ACCESO`, `LIMITE_ASISTENTE`, `LIMITE_SUBIDAS` y `LIMITE_PAGOS`).
+- `infra/nginx/` **no está adoptado en producción**: es una alternativa para Docker o un VPS; en producción el borde es el Worker.
 - La app OAuth de Google está en modo Prueba: solo entran los usuarios de prueba registrados.
 - **Supabase Free pausa el proyecto tras 7 días sin actividad**; se reactiva desde el panel.
 - El borde no ofrece balanceo real con un solo backend: el failover queda inactivo hasta añadir otro en `ORIGENES`.

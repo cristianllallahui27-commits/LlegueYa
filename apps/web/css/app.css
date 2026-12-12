@@ -869,6 +869,8 @@ img { height: auto; }
 .notif-panel.abierto { opacity: 1; transform: none; }
 .notif-cab { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 8px 18px; }
 .notif-cab h2 { margin: 0; font-size: 1.15rem; }
+.notif-cab-acciones { display: inline-flex; align-items: center; gap: 4px; }
+.notif-cab-acciones .boton-icono[aria-pressed="false"] { color: var(--texto-2); }
 .notif-lista { list-style: none; margin: 0; padding: 4px 8px; overflow-y: auto; flex: 1; }
 .notif-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 10px; border-radius: 12px; text-decoration: none; color: inherit; min-height: 56px; }
 .notif-item:hover { background: var(--verde-suave); }
@@ -1203,10 +1205,6 @@ button, .perfil-boton, .riel a, .post-media, .marca, img, svg { -webkit-user-sel
 .chips-servicios { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0; }
 .chips-servicios li { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--verde-suave); font-size: .84rem; }
 .negocio-carta summary { cursor: pointer; font-weight: 700; color: var(--verde); margin: 8px 0; }
-.testimonios h3 { font: 700 1rem/1.2 var(--display); margin: 12px 0 6px; }
-.testimonios blockquote { margin: 0 0 8px; padding: 10px 14px; border-left: 4px solid var(--mostaza); background: var(--crema); border-radius: 0 12px 12px 0; }
-.testimonios blockquote p { margin: 0 0 4px; font-style: italic; }
-.testimonios cite { font-size: .84rem; color: var(--texto-2); font-style: normal; }
 .negocio-videos { display: flex; flex-wrap: wrap; gap: 8px; }
 .boton-whatsapp { background: #1F8A4C; color: #fff; border: 0; }
 .boton-whatsapp:hover { background: #18703d; }
@@ -1936,13 +1934,20 @@ details.terminal[open] .terminal-flecha { transform: rotate(90deg); }
 body.con-puerta .dialogo-acceso .puerta-idioma { display: inline-flex; }
 body.con-puerta .dialogo-acceso .puerta-idioma { top: 8px; right: 8px; min-height: 36px; padding: 4px 12px; font-size: .85rem; box-shadow: 0 2px 8px rgba(20, 40, 30, .18); }
 .puerta-idioma:hover { background: #fff; }
+/* Botón de música de la puerta: dentro del diálogo (el diálogo modal deja inerte todo lo de afuera). */
+.puerta-musica { position: absolute; top: 8px; left: 8px; z-index: 5; display: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--texto); cursor: pointer; box-shadow: 0 2px 8px rgba(20, 40, 30, .18); }
+.puerta-musica:hover { background: #fff; }
+.puerta-musica:focus-visible { outline: 3px solid rgba(62, 123, 46, .55); outline-offset: 2px; }
+.puerta-musica .ico { width: 22px; height: 22px; }
+.puerta-musica[aria-pressed="false"] { color: var(--texto-2); }
+body.con-puerta .dialogo-acceso .puerta-musica:not([hidden]) { display: inline-flex; }
+.acceso-volver:not([hidden]) ~ .puerta-musica { left: 60px; }
 .puerta-idioma .ico { width: 20px; height: 20px; }
 .perfil-flotante .perfil-idioma { order: 0; display: inline-flex; align-items: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: #fff; color: var(--cafe, #5A3825); cursor: pointer; box-shadow: 0 6px 16px rgba(60, 35, 20, .22); font: 700 .78rem/1 var(--display); }
 .perfil-flotante .perfil-idioma:hover { background: var(--verde-suave, #DDEBD3); }
 .perfil-flotante .perfil-idioma .ico { width: 20px; height: 20px; }
 .boton-idioma { width: auto; gap: 3px; padding: 0 6px; font: 700 .68rem/1 var(--display); }
 .boton-idioma .ico { width: 20px; height: 20px; }
-.perfil-menu-idioma { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; }
 
 /* Pago en línea: aviso mientras se verifica y botón de pago */
 .aviso-pago { background: var(--verde-suave); color: var(--verde); border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-weight: 600; }
@@ -2008,3 +2013,42 @@ body.con-puerta .dialogo-acceso .puerta-idioma { top: 8px; right: 8px; min-heigh
 .portada-turistica.con-fondo::after { background: linear-gradient(to top, rgba(18, 46, 32, .6) 0%, rgba(18, 46, 32, .34) 34%, rgba(18, 46, 32, 0) 64%); }
 /* En escritorio los botones flotantes (idioma, campana, perfil, salir) ocupan la esquina de arriba: el contenido empieza debajo. */
 @media (min-width: 721px) { .portada-turistica.con-fondo .portada-contenido { padding-top: 92px; } }
+
+/* Saludo de Willaq Uma al volver: globito con saludo por hora, pregunta y accesos rápidos. */
+.willaq-globo.con-chips { max-width: min(300px, calc(100vw - 24px)); padding: 12px 38px 12px 14px; cursor: default; }
+.willaq-globo.con-chips p { margin: 0; }
+.willaq-globo .globo-saludo { font-weight: 700; font-size: 1rem; }
+.willaq-globo .globo-pregunta { margin-top: 2px; font-weight: 500; color: var(--cafe); }
+.willaq-globo .globo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.willaq-globo .globo-chips .chip { white-space: nowrap; font-size: .82rem; padding: 6px 11px; cursor: pointer; }
+.willaq-globo .globo-cerrar { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: transparent; color: var(--cafe-oscuro); cursor: pointer; }
+.willaq-globo .globo-cerrar:hover, .willaq-globo .globo-cerrar:focus-visible { background: rgba(94, 62, 36, .14); }
+
+/* Calificación con estrellas, carta en archivo y cobro con el link de Izipay */
+.calificacion-negocio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 0; }
+.estrellas-lectura { font-weight: 700; color: var(--cafe, #5a3d2b); }
+.estrellas-voto-bloque { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.estrellas-voto { display: inline-flex; gap: 2px; }
+.estrella-btn { background: none; border: 0; padding: 4px; cursor: pointer; color: var(--mostaza); line-height: 0; border-radius: 8px; }
+.estrella-btn .ico { width: 26px; height: 26px; }
+.estrella-btn.llena .ico { fill: currentColor; }
+.estrella-btn:hover .ico, .estrella-btn:focus-visible .ico { fill: currentColor; opacity: .75; }
+.estrella-btn:focus-visible { outline: 3px solid var(--verde); outline-offset: 1px; }
+.negocio-carta-archivo { margin: 8px 0; }
+.carta-vista:empty { display: none; }
+.carta-archivo-fila { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--borde, #e6dccb); border-radius: 12px; background: var(--crema); }
+.carta-archivo-fila small { display: block; color: var(--texto-2); }
+.carta-miniatura { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.gestion-carta { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--borde, #e6dccb); border-radius: 12px; }
+.pago-codigo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.pago-codigo-texto { font: 700 1.4rem/1 var(--display, inherit); letter-spacing: .08em; padding: 8px 14px; border-radius: 10px; background: var(--crema); border: 1px solid var(--borde, #e6dccb); user-select: all; }
+.pago-link .confirmar-cuerpo { text-align: left; justify-items: stretch; }
+.pago-link .boton-pagar { text-align: center; text-decoration: none; }
+.pago-reportado .aviso-pago { margin: 0 0 4px; }
+.editor-link { align-items: stretch; }
+.editor-link input { width: min(100%, 340px); }
+
+/* Páginas legales estáticas (privacidad.html y terminos.html): centradas y con aire, sin estilos en línea. */
+.pagina-legal { margin: 0 auto; padding: 24px 20px 56px; }
+.legal-indice a[aria-current="page"] { background: var(--verde); color: var(--crema-2); }

@@ -46,7 +46,7 @@ flowchart LR
     NAV["Navegador del usuario<br/>apps/web (JS ESM)"]
     GH["GitHub<br/>Repositorio + Actions CI/CD"]
     subgraph CF["Cloudflare — plan gratuito"]
-      W["Worker llegueya-borde<br/>*.workers.dev<br/>Static assets + proxy /api/* y /__borde/*"]
+      W["Worker llegueya-borde<br/>llegueya.lat<br/>Static assets + proxy /api/* y /__borde/*"]
     end
     subgraph RN["Render — Web Service, plan free, región Virginia"]
       API["llegueya-api<br/>Docker: Python 3.12 + uvicorn<br/>Gateway FastAPI, 7 servicios, usuario sin root<br/>healthcheck /api/v1/health"]

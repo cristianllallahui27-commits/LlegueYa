@@ -7,7 +7,7 @@ from services.compartido.seguridad import aplicar_seguridad
 from services.compartido.sesion import VerificadorHttp, sin_sesion
 from .aplicacion import Catalogo
 from .datos_demo import LUGARES
-from .infraestructura import (FavoritosMemoria, FavoritosPostgres, RepositorioEnCache, RepositorioMemoria, RepositorioPostgres,
+from .infraestructura import (AjustesMemoria, AjustesPostgres, FavoritosMemoria, FavoritosPostgres, RepositorioEnCache, RepositorioMemoria, RepositorioPostgres,
                               TerminalesMemoria, TerminalesPostgres)
 from .terminales import Terminales
 from .transporte import TERMINALES_INICIALES
@@ -25,6 +25,11 @@ def crear_terminales(dsn: str = '') -> Terminales:
     return Terminales(TerminalesPostgres(dsn) if dsn else TerminalesMemoria(TERMINALES_INICIALES))
 
 
+def crear_ajustes(dsn: str = ''):
+    """Ajustes globales (música de bienvenida) en PostgreSQL si hay base; si no, en memoria."""
+    return AjustesPostgres(dsn) if dsn else AjustesMemoria()
+
+
 def crear_almacen_catalogo():
     carpeta = os.getenv('CATALOGO_FOTOS_DIR') or Path(__file__).resolve().parents[2] / 'data' / 'fotos' / 'catalogo'
     return crear_almacen(carpeta, 'catalogo')
@@ -38,5 +43,5 @@ def crear_app():
     aplicar_seguridad(app, origin)
     dsn = os.getenv('DB_CATALOGO_DSN', '')
     app.include_router(crear_router(crear_catalogo(dsn), VerificadorHttp(identidad) if identidad else sin_sesion,
-                                    crear_terminales(dsn), crear_almacen_catalogo()))
+                                    crear_terminales(dsn), crear_almacen_catalogo(), crear_ajustes(dsn)))
     return app

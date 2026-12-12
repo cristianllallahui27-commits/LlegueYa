@@ -263,7 +263,9 @@ def test_las_sugerencias_traducidas_se_entienden_igual_que_en_espanol(idioma, cl
     ('pt', 'quais festas estão chegando?', 'fiestas'), ('pt', 'Obrigado!', 'gracias'), ('pt', 'quanto custa o ingresso para Wari', 'entrada'),
     ('zh', '你好', 'hola'), ('zh', '谢谢', 'gracias'), ('zh', '门票多少钱', 'entrada'), ('zh', '你是谁', 'quien eres'),
     ('qu', 'Sulpayki', 'sulpayki'), ('qu', 'Tiyana wasikunata munani', 'hospedaje'), ('en', 'bye', 'bye'),
-    ('es', 'hello', 'hello')])
+    ('es', 'hello', 'hello'),
+    ('en', 'Where to eat?', 'comer'), ('en', 'Where could I eat?', 'comer'), ('en', 'Where should I eat?', 'comer'),
+    ('en', 'Plan my trip for 2 days', 'arma mi viaje')])
 def test_traductor_de_preguntas(idioma, pregunta, esperado):
     assert esperado in traducir_pregunta(pregunta, idioma)
 

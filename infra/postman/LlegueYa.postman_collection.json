@@ -1469,6 +1469,210 @@
             },
             "description": "Público."
           }
+        },
+        {
+          "name": "Música de bienvenida vigente de la puerta de acceso (la original o la que subió administración)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/musica",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "musica"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Público."
+          }
+        },
+        {
+          "name": "Cambiar la música de bienvenida: audio MP3, M4A, OGG, WebM o video MP4, hasta 20 MB",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/admin/musica",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "admin",
+                "musica"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Volver a la música de bienvenida original",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/admin/musica",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "admin",
+                "musica"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin)."
+          }
+        },
+        {
+          "name": "Sonido de las notificaciones (Chaski) vigente: el original o el que subió administración",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/sonido-aviso",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "sonido-aviso"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Público."
+          }
+        },
+        {
+          "name": "Cambiar el sonido de notificaciones: audio MP3, M4A, OGG, WebM o video MP4, hasta 5 MB",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/admin/sonido-aviso",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "admin",
+                "sonido-aviso"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Volver al sonido de notificaciones original",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/admin/sonido-aviso",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "admin",
+                "sonido-aviso"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin)."
+          }
+        },
+        {
+          "name": "Archivo de música subido por administración (admite Range)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalogo/musica/:nombre",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalogo",
+                "musica",
+                ":nombre"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "nombre",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Público."
+          }
         }
       ]
     },
@@ -2317,6 +2521,71 @@
           }
         },
         {
+          "name": "Subir la carta de mi negocio (PDF o imagen, hasta 8 MB; desde el plan Plus)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/cartas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "cartas"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "foto",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Archivo de la carta, tarifas o catálogo de un negocio",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/cartas/:nombre",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "cartas",
+                ":nombre"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "nombre",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Público."
+          }
+        },
+        {
           "name": "Foto de un negocio",
           "request": {
             "method": "GET",
@@ -2425,7 +2694,7 @@
             "description": "Requiere sesión (401 sin ella).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"negocio\": \"texto\",\n  \"rubro\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"contacto\": \"texto\",\n  \"plan_id\": \"texto\",\n  \"enlace\": \"\",\n  \"lugar_slug\": \"texto\",\n  \"ruc\": \"texto\",\n  \"direccion\": \"texto\",\n  \"lat\": -13.1588,\n  \"lon\": -74.2238,\n  \"ofertas\": [\n    \"texto\"\n  ],\n  \"fotos\": [\n    \"texto\"\n  ],\n  \"videos\": [\n    \"texto\"\n  ],\n  \"whatsapp\": \"\",\n  \"horario\": \"\",\n  \"carta\": [\n    \"texto\"\n  ],\n  \"servicios\": [\n    \"texto\"\n  ],\n  \"habitaciones\": 1,\n  \"capacidad\": 1,\n  \"testimonios\": [\n    \"texto\"\n  ]\n}",
+              "raw": "{\n  \"negocio\": \"texto\",\n  \"rubro\": \"texto\",\n  \"descripcion\": \"texto\",\n  \"contacto\": \"texto\",\n  \"plan_id\": \"texto\",\n  \"enlace\": \"\",\n  \"lugar_slug\": \"texto\",\n  \"ruc\": \"texto\",\n  \"direccion\": \"texto\",\n  \"lat\": -13.1588,\n  \"lon\": -74.2238,\n  \"ofertas\": [\n    \"texto\"\n  ],\n  \"fotos\": [\n    \"texto\"\n  ],\n  \"videos\": [\n    \"texto\"\n  ],\n  \"whatsapp\": \"\",\n  \"horario\": \"\",\n  \"carta\": [\n    \"texto\"\n  ],\n  \"servicios\": [\n    \"texto\"\n  ],\n  \"habitaciones\": 1,\n  \"capacidad\": 1,\n  \"carta_archivo\": {}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2452,6 +2721,134 @@
               ],
               "query": [],
               "variable": []
+            },
+            "description": "Requiere sesión (401 sin ella)."
+          }
+        },
+        {
+          "name": "Cambiar o quitar la carta en archivo de mi negocio",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/mis-solicitudes/:sid/carta",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "mis-solicitudes",
+                ":sid",
+                "carta"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "sid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"carta_archivo\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Calificar un negocio Plus o Premium con 1 a 5 estrellas (un voto por persona)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/negocios/:nid/calificacion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "negocios",
+                ":nid",
+                "calificacion"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "nid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estrellas\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Quitar mi calificación de un negocio",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/negocios/:nid/calificacion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "negocios",
+                ":nid",
+                "calificacion"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "nid",
+                  "value": "id"
+                }
+              ]
             },
             "description": "Requiere sesión (401 sin ella)."
           }
@@ -2495,6 +2892,53 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"plan_id\": \"texto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Avisar que pagué con el link de Izipay (número de operación); queda por verificar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/mis-solicitudes/:sid/pago-reportado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "mis-solicitudes",
+                ":sid",
+                "pago-reportado"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "sid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Requiere sesión (401 sin ella).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"operacion\": \"texto\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2626,7 +3070,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"nombre\": \"Nombre de ejemplo\",\n  \"descripcion\": \"\",\n  \"precio\": \"texto\",\n  \"duracion_dias\": 1,\n  \"destacado\": false,\n  \"nivel\": \"texto\",\n  \"moneda\": \"PEN\"\n}",
+              "raw": "{\n  \"nombre\": \"Nombre de ejemplo\",\n  \"descripcion\": \"\",\n  \"precio\": \"texto\",\n  \"duracion_dias\": 1,\n  \"destacado\": false,\n  \"nivel\": \"texto\",\n  \"moneda\": \"PEN\",\n  \"link_pago\": \"texto\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2673,7 +3117,7 @@
             "description": "Solo administración (401 sin sesión, 403 si no es admin).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"activo\": true,\n  \"precio\": \"texto\",\n  \"moneda\": \"texto\",\n  \"duracion_dias\": 1,\n  \"nombre\": \"Nombre de ejemplo\",\n  \"descripcion\": \"texto\"\n}",
+              "raw": "{\n  \"activo\": true,\n  \"precio\": \"texto\",\n  \"moneda\": \"texto\",\n  \"duracion_dias\": 1,\n  \"nombre\": \"Nombre de ejemplo\",\n  \"descripcion\": \"texto\",\n  \"link_pago\": \"texto\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2770,6 +3214,55 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"referencia\": \"texto\",\n  \"monto\": \"texto\",\n  \"moneda\": \"texto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rechazar el pago reportado con el link de Izipay y avisar al dueño",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{baseUrl}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/publicidad/admin/solicitudes/:sid/pago-reportado/rechazo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "publicidad",
+                "admin",
+                "solicitudes",
+                ":sid",
+                "pago-reportado",
+                "rechazo"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "sid",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

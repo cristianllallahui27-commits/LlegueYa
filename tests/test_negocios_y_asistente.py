@@ -69,8 +69,8 @@ def test_fotos_del_negocio_tienen_limites(pub, monkeypatch):
 
 @pytest.mark.parametrize('extra, mensaje', [
     ({'servicios': [f'Servicio {i}' for i in range(21)]}, 'hasta 20 servicios'),
-    ({'testimonios': [{'autor': 'Ana', 'texto': 'Bien'}] * 7}, 'hasta 6 experiencias'),
-    ({'testimonios': ['Muy bueno']}, 'no válida'),
+    ({'carta': [{'nombre': 'Plato', 'precio_desde': '10'}] * 41}, 'hasta 40 ítems'),
+    ({'carta': ['Muy bueno']}, 'no válido'),
 ])
 def test_premium_tambien_tiene_topes(pub, extra, mensaje):
     with pytest.raises(ReglaPublicidad, match=mensaje):

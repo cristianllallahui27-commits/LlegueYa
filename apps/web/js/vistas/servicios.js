@@ -8,6 +8,7 @@ import { enlaceComoLlegar, hrefSeguro, precioSoles } from '../util.js';
 import { crearMapa, marcarNegocio } from './mapa.js';
 import { t } from '../i18n.js';
 import { botonWhatsapp, extrasNegocio, galeria } from './negocio.js';
+import { bloqueCalificacion } from '../negocio-extra.js';
 
 const ORDEN = ['artesania', 'operador', 'transporte', 'hospedaje', 'restaurante', 'otro'];
 
@@ -38,6 +39,7 @@ export function fichaNegocio(n, alUbicar) {
       nivel !== 'basico' ? el('span', { class: `etiqueta-estado nivel-plan nivel-${nivel}` }, icono('estrella', 'ico ico-mini'), n.nivel_nombre) : null,
       el('span', { class: 'etiqueta-estado verificado' }, icono('escudo'), t('negocio.verificado_corto'))),
     el('p', {}, n.descripcion),
+    bloqueCalificacion(n),
     extrasNegocio(n),
     n.ofertas.length ? el('ul', { class: 'ofertas' }, n.ofertas.map(o => el('li', {},
       el('span', {}, el('strong', {}, o.nombre), o.detalle ? el('small', {}, o.detalle) : null),

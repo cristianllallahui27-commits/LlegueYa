@@ -24,8 +24,8 @@ import * as legal from './vistas/legal.js';
 import * as terminales from './vistas/terminales.js';
 import { montarCampanita } from './notificaciones.js';
 import { montarNavAnimada } from './navanimada.js';
-import { esInicioDeSesion, sonarEntrada } from './sonido.js';
 import { mostrarGuiaSiEsNueva } from './guia.js';
+import { precargarMusica, prepararMusicaPuerta } from './musicapuerta.js';
 import { abrirPuerta, cerrarPuerta, debeMostrarse, prepararPuerta, puertaActiva, volverDeLegal } from './puerta.js';
 
 const VISTAS = { inicio, explorar, mapa, terminales, calendario, servicios, lugar, 'mi-espacio': perfil, admin, legal };
@@ -274,6 +274,7 @@ function alCambiarIdioma() {
 }
 
 export async function iniciar() {
+  precargarMusica();   // pide ya la pista vigente de la puerta, en paralelo con todo lo demás
   // Idioma: el guardado o el del navegador. La primera vez se pide elegir uno antes de mostrar la puerta.
   const idiomaInicial = iniciarIdioma();
   iniciarSelectorIdioma();
@@ -283,6 +284,7 @@ export async function iniciar() {
   if (estadoUrl) history.replaceState(null, '', '/' + location.hash);
   prepararDialogos();
   prepararPuerta();
+  prepararMusicaPuerta();
   prepararCrear();
   prepararComentarios();
   acceso.prepararAcceso();
@@ -309,8 +311,6 @@ export async function iniciar() {
 
   let saludo = null;
   try { saludo = sessionStorage.getItem('ly_saludo'); sessionStorage.removeItem('ly_saludo'); } catch { /* */ }
-  // Inicio de sesión real (por la puerta o de vuelta de Google): suena la música de entrada una sola vez; la renovación silenciosa no deja marca.
-  if (esInicioDeSesion({ saludo, estadoUrl, hayUsuario: Boolean(estado.usuario) })) sonarEntrada();
   if (saludo && estado.usuario) avisar(saludo === 'hola_de_nuevo' ? t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }) : saludo);
   if (estadoUrl === 'bienvenido' && estado.usuario) {
     avisar(t('acc.hola', { nombre: estado.usuario.nombre.split(' ')[0] }));

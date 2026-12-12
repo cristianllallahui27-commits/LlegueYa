@@ -12,7 +12,7 @@ services:
     healthCheckPath: /api/v1/health
     autoDeployTrigger: checksPass   # redespliega en main cuando pasa el CI (no usar además DEPLOY_HOOK_URL)
     envVars:
-      # URL pública https del Worker de Cloudflare (workers.dev), sin barra final.
+      # URL pública oficial (hoy https://llegueya.lat), sin barra final.
       - key: APP_ORIGIN
         sync: false
       # Secreto compartido con el Worker (wrangler secret put BORDE_CLAVE). Mismo valor en ambos.

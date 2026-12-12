@@ -4,7 +4,7 @@ import { idioma, t } from '../i18n.js';
 
 // Correo de contacto para derechos sobre datos personales. Cámbialo por el del responsable del proyecto.
 export const CONTACTO_LEGAL = 'cristian.llallahui.27@unsch.edu.pe';
-const ACTUALIZADO = '20 de noviembre de 2026';
+const ACTUALIZADO = '11 de diciembre de 2026';
 
 const lista = items => el('ul', {}, items.map(texto => el('li', {}, texto)));
 
@@ -15,8 +15,8 @@ function privacidad() {
     el('h3', {}, 'Qué datos guardamos y para qué'),
     lista([
       'Cuenta: correo, nombre visible y foto de perfil si la agregas. Sirve para que puedas entrar, publicar y guardar lugares.',
-      'Lo que publicas: fotos, textos, comentarios y lugares guardados. Se muestran a otros viajeros solo después de la revisión de administración.',
-      'Ubicación: solo si pulsas «Mi ubicación». La usa tu navegador para dibujar tu punto en el mapa; no se guarda en tu cuenta.',
+      'Lo que publicas: fotos, textos, comentarios y lugares guardados. Se publica al instante y se muestra a otros viajeros; administración puede retirarlo si no corresponde.',
+      'Ubicación: solo si pulsas «Mi ubicación». La usa tu navegador para dibujar tu punto en el mapa y no se guarda en tu cuenta. Si pides una ruta desde ahí, se envía a nuestro servidor redondeada (unos 110 m) solo para calcularla, y no se guarda.',
       'Intereses: los lugares que abres, los tipos que filtras y los destinos que buscas se guardan solo en tu navegador para ordenar tu muro; no se envían a LlegueYa y puedes borrarlos en Mi espacio → Mi cuenta.',
       'Consultas de mapa: al buscar un sitio o pedir una ruta, nuestro servidor envía el texto buscado o las coordenadas a servicios de OpenStreetMap (Photon, Nominatim y OSRM). No les enviamos tu nombre ni tu correo.',
     ]),
@@ -40,6 +40,7 @@ function cookies() {
     el('p', {}, 'Usamos únicamente cookies necesarias para que el sitio funcione. No usamos cookies de publicidad ni de analítica de terceros.'),
     lista([
       'Cookie de sesión: mantiene tu inicio de sesión. Es HttpOnly (el código de la página no puede leerla) y se borra al cerrar sesión.',
+      'Cookie temporal de acceso (ly_flow): dura pocos minutos, es HttpOnly y solo se usa durante el inicio de sesión o el registro.',
       'Los mapas se cargan desde OpenStreetMap y Esri; esos servidores pueden registrar tu dirección IP al enviarte los mosaicos del mapa.',
     ]),
     el('p', {}, 'Como no hay cookies opcionales, no necesitas aceptar nada para usar el sitio. Puedes borrar las cookies desde la configuración de tu navegador; tendrás que volver a iniciar sesión.'),
@@ -66,6 +67,8 @@ export async function render(vista) {
     idioma() === 'es' ? null : el('p', { class: 'nota', lang: 'es' }, t('legal.solo_es')),
     el('nav', { class: 'legal-indice', 'aria-label': t('legal.secciones') },
       el('a', { href: '#privacidad', onclick: ir }, t('legal.privacidad')), el('a', { href: '#cookies', onclick: ir }, t('legal.cookies')), el('a', { href: '#terminos', onclick: ir }, t('legal.terminos'))),
+    // Versiones públicas (sin iniciar sesión): son las URLs que pide Google para publicar la app. Rutas relativas: sirven con cualquier dominio.
+    el('p', { class: 'nota' }, t('legal.publicas') + ': ', el('a', { href: 'privacidad.html' }, 'privacidad.html'), ' · ', el('a', { href: 'terminos.html' }, 'terminos.html')),
     privacidad(), cookies(), terminos()));
 }
 

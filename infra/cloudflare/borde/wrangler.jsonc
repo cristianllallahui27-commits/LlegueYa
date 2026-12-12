@@ -1,4 +1,6 @@
 // Worker «llegueya-borde»: web estática + balanceo/caché de /api hacia los backends.
+// Dirección oficial: https://llegueya.lat (dominio de prueba actual; luego será un .com: ver la lista «Cambiar al dominio definitivo»
+// en docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md). *.workers.dev y www quedan como respaldo técnico y redirigen a la oficial.
 // Desplegar:  npx wrangler deploy      (desde infra/cloudflare/borde)
 // Secreto:    npx wrangler secret put BORDE_CLAVE   (el mismo valor que BORDE_CLAVE del backend)
 {
@@ -9,17 +11,21 @@
   "assets": {
     "directory": "../../../apps/web",
     "binding": "ASSETS",
-    // Solo /api y la salud del borde ejecutan el Worker; el resto son estáticos gratuitos.
-    "run_worker_first": ["/api/*", "/__borde/*"]
+    // Ejecutan el Worker: /api, la salud del borde y la portada («/» e «/index.html», para redirigir workers.dev y www al dominio
+    // oficial con un 301; cuesta 1 invocación por carga de portada, lejos de las 100 000 al día del plan gratis). El resto son estáticos gratuitos.
+    // (js/oficial.js hace lo mismo en el navegador por si el HTML viniera de la caché.)
+    "run_worker_first": ["/api/*", "/__borde/*", "/", "/index.html"]
   },
   "vars": {
     // Backends separados por coma (sin barra final). Un solo backend: el servicio «llegueya-api» de Render.
     // Si Render te asigna otra URL (nombre ocupado), cámbiala aquí.
-    "ORIGENES": "https://llegueya-api.onrender.com"
+    "ORIGENES": "https://llegueya-api.onrender.com",
+    // Host oficial de la web (sin https://). Debe coincidir con la constante de apps/web/js/dominio.js y con APP_ORIGIN en Render.
+    "DOMINIO_OFICIAL": "llegueya.lat"
   },
   // Rate Limiting de Workers (wrangler >= 4.36). Los contadores son por ubicación de Cloudflare y eventualmente
   // consistentes. Si un binding falta, logica.js usa un respaldo en memoria con los mismos límites. namespace_id:
-  // número único dentro de tu cuenta de Cloudflare (si 4101-4103 ya están en uso, cámbialos).
+  // número único dentro de tu cuenta de Cloudflare (si 4101-4104 ya están en uso, cámbialos).
   "ratelimits": [
     { "name": "LIMITE_ACCESO",    "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },   // login, registro, recuperar, verificar
     { "name": "LIMITE_ASISTENTE", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } },   // Willaq Uma
@@ -29,8 +35,17 @@
   // Mantiene despierto el backend de Render free (se duerme tras 15 min sin tráfico): ver §4.6 del doc de integración.
   // Para desactivarlo, deja la lista vacía ("crons": []) y vuelve a desplegar.
   "triggers": { "crons": ["*/10 * * * *"] },
-  "observability": { "enabled": true }
-  // Por ahora se publica en *.workers.dev (sin dominio propio). Si más adelante compras un dominio
-  // y lo añades a Cloudflare, descomenta y ajusta (después actualiza APP_ORIGIN en Render):
-  // ,"routes": [{ "pattern": "app.tudominio.pe", "custom_domain": true }]
+  "observability": { "enabled": true },
+  // Dominios propios (zona llegueya.lat en Cloudflare, creados desde el panel). Declararlos aquí evita que un despliegue de CD los pierda.
+  // Con el dominio definitivo (.com): agrega la zona, cambia estos patrones y DOMINIO_OFICIAL, y despliega.
+  "routes": [
+    { "pattern": "llegueya.lat", "custom_domain": true },
+    { "pattern": "www.llegueya.lat", "custom_domain": true }
+  ],
+  // *.workers.dev sigue activo: es la entrada de las llamadas de servidor a servidor (tarea diaria de GitHub, IPN de Izipay) y del cron,
+  // que no deben pasar por la seguridad de la zona (WAF, Bot Fight Mode). La web ahí redirige a la dirección oficial; /api/* no.
+  "workers_dev": true,
+  // Respaldo en KV (gratis): namespace «llegueya-respaldo». Guarda la última copia de las lecturas públicas y la sirve si Render cae.
+  // Sin este binding el Worker funciona igual. Para recrearlo en otra cuenta: npx wrangler kv namespace create RESPALDO y pega el id.
+  "kv_namespaces": [{ "binding": "RESPALDO", "id": "846e4c39660e4408945860fc2ce82658" }]
 }

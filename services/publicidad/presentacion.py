@@ -8,8 +8,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from pydantic import BaseModel, Field
 from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
-from .aplicacion import FOTO_MAX_BYTES, UUID_ORDEN, Publicidad
-from .dominio import NIVELES, REQUISITOS, RUBROS, ConflictoVersion, NoEncontrada, NotificacionInvalida, ReglaPublicidad, ruc_publico
+from .aplicacion import CARTA_MAX_BYTES, FOTO_MAX_BYTES, UUID_ORDEN, Publicidad
+from .dominio import (NIVELES, REQUISITOS, ROTULO_CARTA, RUBROS, ArchivoGrande, ConflictoVersion, NoEncontrada, NotificacionInvalida,
+                      PermisoDenegado, ReglaPublicidad, codigo_solicitud, ruc_publico)
 from .pagina_simulador import pagina_error, pagina_pago
 
 registro = logging.getLogger('llegueya.pagos')
@@ -22,14 +23,15 @@ SOLO_ADMIN = {'detail': 'Solo administración puede hacer esto.'}
 def plan_json(p):
     return {'id': p.id, 'nombre': p.nombre, 'descripcion': p.descripcion, 'precio': str(p.precio), 'moneda': p.moneda,
             'duracion_dias': p.duracion_dias, 'destacado': p.destacado, 'activo': p.activo,
-            'gratuidad_inicial': p.gratuidad_inicial, 'nivel': p.nivel, 'nivel_nombre': NIVELES[p.nivel].nombre}
+            'gratuidad_inicial': p.gratuidad_inicial, 'nivel': p.nivel, 'nivel_nombre': NIVELES[p.nivel].nombre,
+            'link_pago': p.link_pago}
 
 
 def nivel_json(n):
     return {'id': n.id, 'nombre': n.nombre, 'lema': n.lema, 'beneficios': n.beneficios(),
             'limites': {'fotos': n.fotos, 'videos': n.videos, 'ofertas': n.ofertas, 'descripcion': n.descripcion,
-                        'contacto': n.contacto, 'completo': n.completo, 'carta': n.carta, 'testimonios': n.testimonios,
-                        'servicios': n.servicios, 'capacidad': n.capacidad}}
+                        'contacto': n.contacto, 'completo': n.completo, 'carta': n.carta, 'carta_archivo': n.carta_archivo,
+                        'calificable': n.calificable, 'servicios': n.servicios, 'capacidad': n.capacidad}}
 
 
 def extras_json(s, nivel, con_contacto):
@@ -45,9 +47,16 @@ def extras_json(s, nivel, con_contacto):
         data['servicios'] = s.servicios
     if nivel.capacidad:
         data.update({'habitaciones': s.habitaciones, 'capacidad': s.capacidad})
-    if nivel.testimonios:
-        data['testimonios'] = s.testimonios
+    if nivel.carta_archivo and s.carta_archivo:
+        data['carta_archivo'] = s.carta_archivo
     return data
+
+
+def calificacion_json(s, nivel):
+    """{promedio, total} de un negocio Plus o Premium (promedio con un decimal; None si aún no hay votos); None si su nivel no califica."""
+    if not nivel.calificable or s.calificacion is None:
+        return None
+    return {'promedio': s.calificacion[0], 'total': s.calificacion[1]}
 
 
 def solicitud_json(s, pub, admin=False):
@@ -59,11 +68,22 @@ def solicitud_json(s, pub, admin=False):
             'inicio': s.inicio.isoformat() if s.inicio else None, 'fin': s.fin.isoformat() if s.fin else None,
             'fotos': s.fotos, 'videos': s.videos, 'whatsapp': s.whatsapp, 'horario': s.horario,
             'carta': [oferta_json(o) for o in s.carta], 'servicios': s.servicios, 'habitaciones': s.habitaciones,
-            'capacidad': s.capacidad, 'testimonios': s.testimonios, 'nivel': pub.nivel(s),
+            'capacidad': s.capacidad, 'carta_archivo': s.carta_archivo, 'nivel': pub.nivel(s),
+            'calificacion': calificacion_json(s, NIVELES[pub.nivel(s)]),
+            'codigo_pago': codigo_solicitud(s.id), 'pago_reportado': pago_reportado_json(s),
             'suscripcion': suscripcion_json(pub.suscripcion(s))}
     if admin:
         data.update({'solicitante': s.solicitante, 'usuario_id': s.usuario_id, 'referencia_pago': s.referencia_pago})
     return data
+
+
+def pago_reportado_json(s):
+    """El pago hecho con el link de Izipay que espera verificación (dueño y administración lo ven igual)."""
+    r = s.pago_reportado
+    if not r or (r.get('cambio', 'inicial') != 'inicial' and r.get('cambio') != s.cambio_id):
+        return None                                  # el reporte era de un cambio de plan que ya no está en curso
+    return {'operacion': r['operacion'], 'monto': r['monto'], 'moneda': r['moneda'], 'fecha': r['fecha'],
+            'codigo': codigo_solicitud(s.id), 'estado': 'por_verificar'}
 
 
 def suscripcion_json(x):
@@ -85,7 +105,7 @@ def oferta_json(o):
             'detalle': o['detalle']}
 
 
-def negocio_json(s, pub, con_sesion):
+def negocio_json(s, pub, con_sesion, usuario_id=None):
     """Ficha pública según el nivel del plan. El contacto (Plus y Premium) se muestra solo con sesión (SDD)."""
     nivel = NIVELES[pub.nivel(s)]
     contacto = con_sesion and nivel.contacto
@@ -95,7 +115,9 @@ def negocio_json(s, pub, con_sesion):
             'patrocinado': pub.patrocinado(s), 'verificado': True, 'nivel': nivel.id, 'nivel_nombre': nivel.nombre,
             'contacto': s.contacto if contacto and nivel.completo else None,
             'enlace': s.enlace if contacto and nivel.completo else None,
-            'requiere_sesion': nivel.contacto and not con_sesion, **extras_json(s, nivel, contacto)}
+            'requiere_sesion': nivel.contacto and not con_sesion, 'calificacion': calificacion_json(s, nivel),
+            **({'mi_calificacion': s.mi_calificacion, 'es_mio': usuario_id is not None and s.usuario_id == usuario_id}
+               if con_sesion and nivel.calificable else {}), **extras_json(s, nivel, contacto)}
 
 
 def anuncio_json(s, pub):
@@ -105,7 +127,7 @@ def anuncio_json(s, pub):
             'contacto': s.contacto if n.completo else None, 'enlace': s.enlace if n.completo else None,
             'whatsapp': s.whatsapp if n.contacto else None, 'lugar_slug': s.lugar_slug,
             'foto': s.fotos[0] if s.fotos else None,
-            'destacado': nivel == 'premium', 'nivel': nivel, 'verificado': True}
+            'destacado': nivel == 'premium', 'nivel': nivel, 'verificado': True, 'calificacion': calificacion_json(s, n)}
     if nivel != 'basico':   # más detalle cuanto mayor es el plan
         data.update({'direccion': s.direccion, 'ofertas': [oferta_json(o) for o in s.ofertas[:n.ofertas]]})
     if nivel == 'premium':
@@ -134,7 +156,15 @@ class SolicitudEntrada(BaseModel):
     servicios: list = Field(default_factory=list, max_length=20)
     habitaciones: Optional[int] = None
     capacidad: Optional[int] = None
-    testimonios: list = Field(default_factory=list, max_length=6)
+    carta_archivo: Optional[dict] = None   # {url, nombre} de un archivo subido con POST /cartas
+
+
+class CartaEntrada(BaseModel):
+    carta_archivo: Optional[dict] = None   # None quita la carta
+
+
+class CalificacionEntrada(BaseModel):
+    estrellas: int = Field(ge=1, le=5)
 
 
 class PlanEntrada(BaseModel):
@@ -145,6 +175,7 @@ class PlanEntrada(BaseModel):
     destacado: bool = False
     nivel: Optional[str] = Field(default=None, max_length=10)
     moneda: str = Field(default='PEN', max_length=3)
+    link_pago: Optional[str] = Field(default=None, max_length=120)
 
 
 class PlanCambio(BaseModel):
@@ -154,6 +185,15 @@ class PlanCambio(BaseModel):
     duracion_dias: Optional[int] = Field(default=None, ge=1, le=365)
     nombre: Optional[str] = Field(default=None, max_length=80)
     descripcion: Optional[str] = Field(default=None, max_length=320)
+    link_pago: Optional[str] = Field(default=None, max_length=120)   # '' lo quita
+
+
+class PagoReportadoEntrada(BaseModel):
+    operacion: str = Field(max_length=40)
+
+
+class RechazoReporteEntrada(BaseModel):
+    motivo: str = Field(default='', max_length=200)
 
 
 class RequisitoEntrada(BaseModel):
@@ -188,6 +228,10 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
     def error(e):
         if isinstance(e, NoEncontrada):
             return JSONResponse({'detail': 'No encontramos ese registro.'}, status_code=404)
+        if isinstance(e, PermisoDenegado):
+            return JSONResponse({'detail': str(e)}, status_code=403)
+        if isinstance(e, ArchivoGrande):
+            return JSONResponse({'detail': str(e)}, status_code=413)
         return JSONResponse({'detail': str(e)}, status_code=422)
 
     async def admin(request):
@@ -200,11 +244,14 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
 
     @router.get('/rubros')
     def rubros():
-        return {'rubros': [{'id': k, 'nombre': v, 'requisitos': list(REQUISITOS[k])} for k, v in RUBROS.items()]}
+        return {'rubros': [{'id': k, 'nombre': v, 'requisitos': list(REQUISITOS[k]), 'rotulo_carta': ROTULO_CARTA[k]}
+                           for k, v in RUBROS.items()]}
 
     @router.get('/planes')
     def planes():
-        return {'planes': [plan_json(p) for p in pub.planes()], 'niveles': [nivel_json(n) for n in NIVELES.values()]}
+        # `pagos.simulador`: la pasarela es el simulador de demostración (solo si el servidor lo permite); la web ofrece «Simular pago».
+        return {'planes': [plan_json(p) for p in pub.planes()], 'niveles': [nivel_json(n) for n in NIVELES.values()],
+                'pagos': {'simulador': bool(pub.pasarela is not None and pub.pasarela.simulada)}}
 
     @router.post('/fotos')
     async def subir_foto(request: Request, foto: UploadFile = File(...)):
@@ -216,6 +263,28 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
         except ReglaPublicidad as ex:
             return error(ex)
         return JSONResponse({'url': url}, status_code=201)
+
+    @router.post('/cartas')
+    async def subir_carta(request: Request, archivo: UploadFile = File(...)):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            cuerpo = await run_in_threadpool(pub.subir_carta, u.id, await archivo.read(CARTA_MAX_BYTES + 1))
+        except ReglaPublicidad as ex:
+            return error(ex)
+        return JSONResponse({**cuerpo, 'nombre': (archivo.filename or '')[:80]}, status_code=201)
+
+    @router.get('/cartas/{nombre}')
+    async def ver_carta(nombre: str, request: Request):
+        u = await verificar(request)
+        r = await run_in_threadpool(pub.carta, nombre[:60], u.id if u else None, bool(u and u.admin))
+        if r is None:
+            return JSONResponse({'detail': 'Archivo no disponible.'}, status_code=404)
+        # Pública solo si es la carta de un negocio aprobado; la vista previa del dueño o de administración no se guarda en caché.
+        cache = 'public, max-age=86400' if r[2] else 'private, no-store'
+        return Response(r[0], media_type=r[1], headers={'Cache-Control': cache, 'Content-Disposition': 'inline',
+                                                        'X-Content-Type-Options': 'nosniff'})
 
     @router.get('/fotos/{nombre}')
     def ver_foto(nombre: str):
@@ -232,7 +301,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
     async def directorio(request: Request, rubro: Optional[str] = None):
         u = await verificar(request)
         try:   # la base se consulta en un hilo: no bloquea el servidor mientras responde PostgreSQL
-            cuerpo = await run_in_threadpool(lambda: {'items': [negocio_json(s, pub, u is not None) for s in pub.directorio(rubro)]})
+            cuerpo = await run_in_threadpool(lambda: {'items': [negocio_json(s, pub, u is not None, u.id if u else None) for s in pub.directorio(rubro, u.id if u else None)]})
         except ReglaPublicidad as ex:
             return error(ex)
         return JSONResponse(cuerpo, headers={'Cache-Control': 'private, no-store', 'Vary': 'Cookie'})
@@ -246,7 +315,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             cuerpo = await run_in_threadpool(lambda: solicitud_json(
                 pub.solicitar(u.id, u.nombre, e.negocio, e.rubro, e.descripcion, e.contacto, e.plan_id, e.enlace,
                               e.lugar_slug, e.direccion, e.lat, e.lon, e.ofertas, e.fotos, e.videos, e.whatsapp,
-                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, e.testimonios, e.ruc), pub))
+                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, ruc=e.ruc, carta_archivo=e.carta_archivo), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
         return JSONResponse(cuerpo, status_code=201)
@@ -258,6 +327,36 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return JSONResponse(SESION, status_code=401)
         return await run_in_threadpool(lambda: {'items': [solicitud_json(s, pub) for s in pub.mis_solicitudes(u.id)]})
 
+    @router.put('/mis-solicitudes/{sid}/carta')
+    async def cambiar_carta(sid: str, request: Request, e: CartaEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.cambiar_carta(u.id, sid[:40], e.carta_archivo), pub))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.put('/negocios/{nid}/calificacion')
+    async def calificar(nid: str, request: Request, e: CalificacionEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(pub.calificar, u.id, nid[:40], e.estrellas)
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.delete('/negocios/{nid}/calificacion')
+    async def quitar_calificacion(nid: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(pub.quitar_calificacion, u.id, nid[:40])
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
     @router.post('/mis-solicitudes/{sid}/cambio-plan')
     async def cambio_plan(sid: str, request: Request, e: CambioPlanEntrada):
         u = await verificar(request)
@@ -265,6 +364,18 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return JSONResponse(SESION, status_code=401)
         try:
             return await run_in_threadpool(lambda: solicitud_json(pub.solicitar_cambio_plan(u.id, sid[:40], e.plan_id[:40]), pub))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.post('/mis-solicitudes/{sid}/pago-reportado')
+    async def pago_reportado(sid: str, request: Request, e: PagoReportadoEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        if not limite_pago.permitir(u.id):
+            return JSONResponse({'detail': 'Vas muy rápido. Espera un minuto y vuelve a intentarlo.'}, status_code=429)
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.reportar_pago(u.id, sid[:40], e.operacion), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
@@ -305,7 +416,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
         if r:
             return r
         try:
-            plan = await run_in_threadpool(lambda: pub.crear_plan(e.nombre, e.descripcion, e.precio, e.duracion_dias, e.destacado, nivel=e.nivel, moneda=e.moneda))
+            plan = await run_in_threadpool(lambda: pub.crear_plan(e.nombre, e.descripcion, e.precio, e.duracion_dias, e.destacado, nivel=e.nivel, moneda=e.moneda, link_pago=e.link_pago))
             return JSONResponse(plan_json(plan), status_code=201)
         except ReglaPublicidad as ex:
             return error(ex)
@@ -337,6 +448,16 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return r
         try:
             return await run_in_threadpool(lambda: solicitud_json(pub.activar_pago(sid[:40], e.referencia, e.monto, e.moneda), pub, admin=True))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.post('/admin/solicitudes/{sid}/pago-reportado/rechazo')
+    async def rechazar_reporte(sid: str, request: Request, e: RechazoReporteEntrada):
+        _, r = await admin(request)
+        if r:
+            return r
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.rechazar_reporte(sid[:40], e.motivo), pub, admin=True))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 

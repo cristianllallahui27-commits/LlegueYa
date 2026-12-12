@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 8
     env:
       TAREAS_CLAVE: ${{ secrets.TAREAS_CLAVE }}
+      # Por workers.dev a propósito: las llamadas de servidor a servidor no deben pasar por la seguridad de la zona (Bot Fight Mode, WAF).
       URL_TAREA: https://llegueya-borde.llegueya-borde.workers.dev/api/v1/tareas/vencimientos
     steps:
       - name: Llamar a la tarea de vencimientos

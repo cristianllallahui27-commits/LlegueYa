@@ -7,7 +7,8 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { fechaLima, limpiarOfertas, precioPlan, precioSoles, rucValido } from '../util.js';
 import { mensajePreparando, prepararParaSubir } from '../imagen.js';
 import { t } from '../i18n.js';
-import { botonPagar, pagar } from '../pagoui.js';
+import { botonPagar, ofrecerPago } from '../pagoui.js';
+import { botonVerCarta, campoCartaArchivo, rotuloCarta } from '../negocio-extra.js';
 import { selectorUbicacion } from './mapa.js';
 
 const SERVICIOS = ['Wifi', 'Desayuno incluido', 'Agua caliente', 'Baño privado', 'Estacionamiento', 'Lavandería',
@@ -97,7 +98,9 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
   rubro.addEventListener('change', () => {
     const r = rubros.find(x => x.id === rubro.value);
     vaciar(requisitos, r ? r.requisitos.map(q => el('li', {}, q)) : []);
+    cartaArch.cambiarRubro(rubro.value);          // el rótulo de la carta cambia con el rubro
   });
+  const cartaArch = campoCartaArchivo();
 
   // Descripción con contador según el plan
   const desc = el('textarea', { id: 'neg-desc', name: 'descripcion', rows: 4, required: true, maxlength: 300 });
@@ -142,8 +145,6 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
   const carta = editorFilas({ max: () => (nivel ? nivel.limites.carta : 0), nombre: 'carta', agregarTexto: t('neg.agregar_carta'),
     campos: [{ id: 'nombre', etiqueta: 'neg.c_nombre', ayuda: 'neg.c_nombre_ej', max: 80 },
       { id: 'precio', etiqueta: 'neg.c_precio', ayuda: 'neg.c_precio_ej', tipo: 'number' }, { id: 'detalle', etiqueta: 'neg.c_desc', ayuda: 'neg.c_desc_ej', max: 200 }] });
-  const testimonios = editorFilas({ max: () => (nivel ? nivel.limites.testimonios : 0), nombre: 'testimonio', agregarTexto: t('neg.agregar_testimonio'),
-    campos: [{ id: 'autor', etiqueta: 'neg.t_autor', ayuda: 'neg.t_autor_ej', max: 60 }, { id: 'texto', etiqueta: 'neg.t_texto', ayuda: 'neg.t_texto_ej', max: 300, multilinea: true }] });
   const videos = el('div', { class: 'videos-negocio' });
   const pintarVideos = () => {
     const tope = nivel ? nivel.limites.videos : 0;
@@ -169,9 +170,7 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
       el('div', {}, el('label', { class: 'etiqueta', for: 'neg-habitaciones' }, t('neg.habitaciones')), el('input', { id: 'neg-habitaciones', name: 'habitaciones', type: 'number', min: 0, max: 5000 })),
       el('div', {}, el('label', { class: 'etiqueta', for: 'neg-capacidad' }, t('neg.aforo')), el('input', { id: 'neg-capacidad', name: 'capacidad', type: 'number', min: 0, max: 5000 }))));
   const seccionCarta = seccion(t('neg.carta'), 'Premium', el('p', { class: 'nota' }, t('neg.carta_nota')), carta.nodo);
-  const seccionTestimonios = seccion(t('neg.testimonios'), 'Premium',
-    el('p', { class: 'nota' }, t('neg.testimonios_nota')), testimonios.nodo);
-  const premium = [contactoPremium, servicios, capacidad, seccionCarta, seccionTestimonios];
+  const premium = [contactoPremium, servicios, capacidad, seccionCarta];
 
   const resumenPlan = el('p', { class: 'plan-elegido', role: 'status', 'aria-live': 'polite' }, t('neg.elige_plan_ver'));
   const detalle = el('div', { class: 'negocio-detalle', hidden: true });
@@ -187,12 +186,11 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     bloquear(servicios, l.servicios > 0);
     bloquear(capacidad, l.capacidad);
     bloquear(seccionCarta, l.carta > 0);
-    bloquear(seccionTestimonios, l.testimonios > 0);
+    bloquear(cartaArch.nodo, !!l.carta_archivo);
     pintarVideos(); pintarFotos();
-    ofertas.revisar(); carta.revisar(); testimonios.revisar();
+    ofertas.revisar(); carta.revisar();
     if (!ofertas.lista.children.length) ofertas.fila();
     if (l.carta && !carta.lista.children.length) carta.fila();
-    if (l.testimonios && !testimonios.lista.children.length) testimonios.fila();
     detalle.hidden = false;
   };
 
@@ -213,7 +211,7 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     el('input', { id: 'neg-contacto', name: 'contacto', required: true, maxlength: 120 }),
     el('p', { class: 'nota' }, t('neg.contacto_nota')),
     el('h3', { class: 'subtitulo' }, t('neg.superiores')),
-    contactoPlus, ...premium,
+    contactoPlus, cartaArch.nodo, ...premium,
     el('div', { class: 'negocio-acciones' },
       el('button', { class: 'boton boton-borde', type: 'button', onclick: alCancelar }, t('btn.cancelar')),
       el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, t('neg.enviar'))));
@@ -247,7 +245,6 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     const filas = (nombre, ids) => limpiarOfertas(leerFilas(fd, nombre, ids).map(f => ({ nombre: f.nombre, precio_desde: f.precio, detalle: f.detalle })), 40);
     d.ofertas = filas('oferta', ['nombre', 'precio', 'detalle']).slice(0, nivel.limites.ofertas);
     d.carta = nivel.limites.carta ? filas('carta', ['nombre', 'precio', 'detalle']) : [];
-    d.testimonios = nivel.limites.testimonios ? leerFilas(fd, 'testimonio', ['autor', 'texto']).filter(x => x.autor && x.texto) : [];
     d.videos = fd.getAll('video').map(v => String(v).trim()).filter(Boolean);
     d.servicios = fd.getAll('servicio');
     for (const k of ['habitaciones', 'capacidad']) if (fd.get(k)) d[k] = Number(fd.get(k));
@@ -262,20 +259,24 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
         boton.textContent = t('neg.subiendo_foto', { n: i + 1, total: archivos.length });
         d.fotos.push((await api.subirFotoNegocio(a.archivo)).url);
       }
+      if (nivel.limites.carta_archivo && cartaArch.hayArchivo()) {
+        boton.textContent = t('neg.carta_subiendo', { rotulo: rotuloCarta(d.rubro) });
+        d.carta_archivo = await cartaArch.subirSiHay();
+      }
       boton.textContent = t('neg.enviando');
       const creada = await api.solicitarPromocion(d);
       avisar(t('neg.enviada'));
       alEnviar();
-      if (creada && creada.pago === 'pendiente') await pagar(creada.id, plan.nombre);   // ofrece pagar de una vez
+      if (creada && creada.pago === 'pendiente') await ofrecerPago(creada, plan, alEnviar);   // ofrece pagar de una vez (y refresca al avisar el pago)
     } catch (e) { avisar(e.message); }
     finally { boton.disabled = false; boton.textContent = t('neg.enviar'); }
   });
 
   aplicarNivel(planInicial);
   // ¿Hay algo escrito que se perdería al cerrar? (el plan elegido no cuenta)
-  const sucio = () => archivos.length > 0 || [...form.elements].some(e => e.name && e.name !== 'plan_id' && !e.closest('.mapa-selector') && (
+  const sucio = () => archivos.length > 0 || cartaArch.hayArchivo() || [...form.elements].some(e => e.name && e.name !== 'plan_id' && !e.closest('.mapa-selector') && (
     e.type === 'checkbox' ? e.checked : e.tagName !== 'BUTTON' && String(e.value).trim() !== ''));
-  const limpiar = () => { for (const a of archivos) URL.revokeObjectURL(a.url); archivos = []; };
+  const limpiar = () => { for (const a of archivos) URL.revokeObjectURL(a.url); archivos = []; cartaArch.limpiar(); };
   return { form, sucio, limpiar };
 }
 
@@ -341,7 +342,7 @@ export function resumenSuscripcion(s, pagarCambio = false) {
     if (c.tipo === 'bajada') filas.push(el('p', { class: 'nota' }, t('neg.pasara', { plan: c.plan.nombre, fecha: fechaLima(c.aplica_desde) }),
       c.pago === 'pendiente' ? ` ${t('neg.falta_pagar', { precio: precioPlan(c.plan).split(' / ')[0] })}` : ''));
     else filas.push(el('p', { class: 'nota' }, t(c.tipo === 'renovacion' ? 'neg.pedido_renovacion' : 'neg.pedido_cambio', { plan: c.plan.nombre, precio: precioPlan(c.plan).split(' / ')[0] })));
-    if (pagarCambio && c.pago === 'pendiente') filas.push(el('div', { class: 'post-pie' }, botonPagar(s, c.plan)));
+    if (pagarCambio && c.pago === 'pendiente') filas.push(el('div', { class: 'post-pie' }, botonPagar(s, c.plan, typeof pagarCambio === 'function' ? pagarCambio : null)));
   }
   return filas;
 }
@@ -359,7 +360,7 @@ export function ventanaCambioPlan(s, planes, niveles, alTerminar) {
     let r;
     try { r = await api.cambioPlan(s.id, plan.id); d.close(); avisar(t('neg.cambio_registrado')); alTerminar(); } catch (e) { avisar(e.message); return; }
     const cambio = r && r.suscripcion && r.suscripcion.cambio;
-    if (cambio && cambio.pago === 'pendiente') await pagar(s.id, plan.nombre);   // ofrece pagar de una vez
+    if (cambio && cambio.pago === 'pendiente') await ofrecerPago(r, cambio.plan || plan, alTerminar);   // ofrece pagar de una vez
   };
   const d = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'cambio-titulo' },
     el('header', { class: 'negocio-modal-cab' }, el('h2', { id: 'cambio-titulo' }, t('negocio.cambiar_plan')),
@@ -396,12 +397,9 @@ export function extrasNegocio(n) {
     partes.push(el('p', { class: 'negocio-dato' }, [n.habitaciones ? t('neg.n_habitaciones', { n: n.habitaciones }) : null, n.capacidad ? t('neg.aforo_para', { n: n.capacidad }) : null].filter(Boolean).join(' · ')));
   }
   if (n.servicios && n.servicios.length) partes.push(el('ul', { class: 'chips-servicios' }, n.servicios.map(s => el('li', {}, icono('check', 'ico ico-mini'), s))));
+  const verCarta = botonVerCarta(n);       // la carta completa en archivo (PDF o imagen) y, aparte, los ítems destacados con precio
+  if (verCarta) partes.push(verCarta);
   if (n.carta && n.carta.length) partes.push(el('details', { class: 'negocio-carta' }, el('summary', {}, t('neg.ver_carta')), listaPrecios(n.carta)));
-  if (n.testimonios && n.testimonios.length) {
-    partes.push(el('section', { class: 'testimonios' }, el('h3', {}, t('neg.testimonios')),
-      n.testimonios.map(x => el('blockquote', {}, el('p', {}, `“${x.texto}”`), el('cite', {}, x.autor))),
-      el('p', { class: 'nota' }, t('neg.testimonios_pie'))));
-  }
   return partes;
 }
 
