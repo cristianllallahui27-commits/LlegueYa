@@ -57,3 +57,7 @@ __pycache__/
 
 # Fotos subidas en desarrollo y pruebas
 data/
+
+# Configuración local del asistente (no se publica)
+.claude/
+CLAUDE.md
