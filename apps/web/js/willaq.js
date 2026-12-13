@@ -7,6 +7,7 @@ import { alCambiarSesion, estado, pedirAcceso } from './estado.js';
 import { colocarPanel, hrefSeguro, limitarPosicion, saludoPorHora, tipoDeSaludo } from './util.js';
 import { t } from './i18n.js';
 import { guiaVista } from './guia.js';
+import { IGUAL, OPCIONES_DIAS, OPCIONES_INTERESES, alternarInteres, datosPlan, etiquetaDias, etiquetaInteres, textoPlan } from './willaq-plan.js';
 import { DURACION_GLOBO_MS, debeSaludarAlVolver, elegirClavePregunta, franjaDeHora, primerNombre, saludoReciente } from './willaq-saludo.js';
 
 const CLAVE_POSICION = 'ly_willaq_posicion';
@@ -49,7 +50,7 @@ function pintarGlobo() {
     el('p', { class: 'globo-saludo' }, saludo),
     el('p', { class: 'globo-pregunta' }, t(claveQ)),
     el('div', { class: 'globo-chips' },
-      el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.sug1') }, t('willaq.hola.chip_viaje')),
+      el('button', { class: 'chip', type: 'button', onclick: () => { ocultarGlobo(); planear(); } }, t('willaq.hola.chip_viaje')),
       el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.sug4') }, t('willaq.hola.chip_fiesta')),
       el('button', { class: 'chip', type: 'button', onclick: abrirCon('willaq.hola.q_comer') }, t('willaq.hola.chip_comer'))));
 }
@@ -120,9 +121,11 @@ function mensaje(clase, ...hijos) {
   return b;
 }
 
-function sugerencias(items) {
+function sugerencias(items, acciones) {
+  // «Arma mi viaje de 2 días» (willaq.sug1) abre las preguntas guiadas en vez de mandar un plan fijo.
+  const alPulsar = (s, n) => (acciones?.[n] === 'plan' || s === t('willaq.sug1') ? planear() : preguntar(s));
   vaciar(panel().querySelector('[data-willaq-sugerencias]'),
-    (items || []).slice(0, 4).map(s => el('button', { class: 'chip', type: 'button', onclick: () => preguntar(s) }, s)));
+    (items || []).slice(0, 4).map((s, n) => el('button', { class: 'chip', type: 'button', onclick: () => alPulsar(s, n) }, s)));
 }
 
 function citas(experiencias) {
@@ -154,7 +157,7 @@ function tarjetaPlan(plan) {
         ? el('ul', {}, d.lugares.map(l => el('li', {}, el('a', { href: `#/lugar/${l.slug}` }, l.nombre))))
         : el('p', {}, d.nota || t('willaq.dia_libre'))))),
     el('div', { class: 'plan-acciones' }, aceptar,
-      el('button', { class: 'boton boton-borde', type: 'button', onclick: () => preguntar(t('willaq.otro_plan_pregunta')) }, t('willaq.pedir_otro'))));
+      el('button', { class: 'boton boton-borde', type: 'button', onclick: () => planear() }, t('willaq.pedir_otro'))));
 }
 
 // Las fuentes vienen de datos: solo se enlazan si el esquema es seguro; si no, se muestra el nombre sin enlace.
@@ -178,7 +181,7 @@ function respuesta(r) {
     r.dato_general ? el('p', { class: 'dato-general' }, t('willaq.dato_general')) : null,
     fuentes(r.fuentes),
     r.redactado_con_ia ? el('p', { class: 'marca-ia' }, t('willaq.ia')) : null);
-  sugerencias(r.sugerencias);
+  sugerencias(r.sugerencias, r.acciones);
 }
 
 function leerRegistro() {
@@ -229,7 +232,7 @@ async function presentarse() {
       el('li', {}, icono('pin', 'ico ico-mini'), t('willaq.base1')),
       el('li', {}, icono('calendario', 'ico ico-mini'), t('willaq.base2')),
       el('li', {}, icono('comentario', 'ico ico-mini'), t('willaq.base3')))));
-  sugerencias(p ? p.sugerencias : [t('willaq.sug2')]);
+  sugerencias(p ? p.sugerencias : [t('willaq.sug2')], p?.acciones);
 }
 
 // Conversar con Willaq Uma requiere cuenta, igual que comentar o publicar.
@@ -250,7 +253,52 @@ function actualizarAcceso() {
   }
 }
 
-export async function preguntar(texto) {
+// Conversación guiada: Willaq pregunta los días y los gustos antes de armar el plan (todo con claves, en cualquier idioma).
+export async function planear() {
+  abrir();
+  if (!estado.usuario) { pedirAcceso(t('willaq.pedir_conversar')); return; }
+  if (saludando) { await saludando; saludando = null; }
+  anotarConversacion();
+  vaciar(panel().querySelector('[data-willaq-sugerencias]'));
+  cerrarGruposAnteriores();
+  const grupo = el('div', { class: 'willaq-opciones', role: 'group', 'aria-label': t('willaq.plan.grupo_dias') },
+    OPCIONES_DIAS.map(n => el('button', { class: 'chip', type: 'button', onclick: () => elegirDias(n, grupo) }, etiquetaDias(n))));
+  mensaje('bot', el('p', {}, t('willaq.plan.preg_dias')), grupo);
+  grupo.querySelector('button').focus({ preventScroll: true });
+}
+
+// Un plan nuevo deja inactivas las preguntas de planes anteriores.
+function cerrarGruposAnteriores() {
+  for (const g of lista().querySelectorAll('.willaq-opciones')) {
+    g.setAttribute('data-usado', '');
+    for (const b of g.querySelectorAll('button')) b.disabled = true;
+  }
+}
+
+function elegirDias(n, grupo) {
+  if (grupo.hasAttribute('data-usado')) return;
+  grupo.setAttribute('data-usado', '');
+  for (const b of grupo.querySelectorAll('button')) b.disabled = true;
+  mensaje('yo', el('p', {}, etiquetaDias(n)));
+  let seleccion = [];
+  const botones = [IGUAL, ...OPCIONES_INTERESES].map(id => {
+    const b = el('button', { class: 'chip', type: 'button', 'aria-pressed': 'false', 'data-interes': id,
+      onclick: () => { seleccion = alternarInteres(seleccion, id); pintar(); } }, etiquetaInteres(id));
+    return b;
+  });
+  const pintar = () => { for (const b of botones) b.setAttribute('aria-pressed', String(seleccion.includes(b.dataset.interes))); };
+  const armar = el('button', { class: 'boton boton-principal', type: 'button', onclick: () => {
+    if (opciones.hasAttribute('data-usado')) return;
+    opciones.setAttribute('data-usado', '');
+    for (const b of [...botones, armar]) b.disabled = true;
+    preguntar(textoPlan(n, seleccion), datosPlan(n, seleccion));
+  } }, t('willaq.plan.armar'));
+  const opciones = el('div', { class: 'willaq-opciones', role: 'group', 'aria-label': t('willaq.plan.grupo_gustos') }, botones, armar);
+  mensaje('bot', el('p', {}, t('willaq.plan.preg_gustos')), opciones);
+  botones[1].focus({ preventScroll: true });
+}
+
+export async function preguntar(texto, extra) {
   abrir();
   texto = String(texto || '').trim().slice(0, 500);
   if (!texto) return;
@@ -261,7 +309,7 @@ export async function preguntar(texto) {
   anotarConversacion();
   const pensando = mensaje('bot pensando', el('p', {}, t('willaq.pensando')));
   try {
-    const r = await api.preguntar(texto);
+    const r = await api.preguntar(texto, extra);
     pensando.remove();
     respuesta(r);
   } catch (e) {
@@ -401,6 +449,7 @@ export function iniciarWillaq() {
     input.value = '';
   });
   document.addEventListener('willaq:preguntar', ev => preguntar(ev.detail));
+  document.addEventListener('willaq:plan', () => planear());
   alCambiarSesion(() => { if (!panel().hidden) actualizarAcceso(); });
   // Al cambiar de idioma se renueva lo fijo del panel, se borran los mensajes (replaceChildren) y se vuelve a pedir la presentación en el idioma nuevo.
   document.addEventListener('ly:idioma', () => {

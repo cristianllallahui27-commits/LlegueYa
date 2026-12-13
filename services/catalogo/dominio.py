@@ -2,14 +2,24 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 TIPOS = ('arqueologico', 'natural', 'cultural', 'gastronomia', 'artesania', 'camping', 'aventura', 'otro')
+# Lo único que puede proponer un guía de turismo acreditado; lo demás lo gestionan los prestadores con sus planes.
+TIPOS_GUIA = ('arqueologico', 'natural')
 
 
 class LugarNoEncontrado(Exception):
     """El lugar no existe o no está publicado."""
+
+
+class GuiaNoAcreditado(PermissionError):
+    """Quien propone no es un guía de turismo acreditado (solicitud aprobada y vigente, con credencial verificada)."""
+
+
+class LimiteAportes(Exception):
+    """El guía ya hizo todas las propuestas permitidas hoy."""
 
 
 class DatosLugarInvalidos(ValueError):
@@ -19,6 +29,7 @@ class DatosLugarInvalidos(ValueError):
 # Región de Ayacucho con margen: un lugar fuera de aquí es casi seguro un error de tipeo.
 LIMITES_AYACUCHO = (-15.7, -12.0, -75.3, -73.0)
 ESTADOS_ADMIN = ('publicado', 'retirado')
+ESTADOS_APORTE = ('en_revision', 'rechazado')   # una propuesta de guía espera revisión o fue rechazada; nunca es pública
 
 
 def crear_slug(nombre: str) -> str:
@@ -64,6 +75,11 @@ class Lugar:
     entrada_costo: str = ''
     entrada_compra: str = ''
     entrada_url: str = ''
+    # Lugar aportado por un guía acreditado: quién (id interno, nunca se muestra), con qué nombre y cuándo.
+    aportado_por: Optional[str] = None
+    aportado_nombre: str = ''
+    aportado_en: Optional[datetime] = None
+    motivo_rechazo: str = ''         # por qué administración rechazó una propuesta (la ve el guía que la hizo)
 
     def __post_init__(self):
         if self.tipo not in TIPOS:

@@ -3,11 +3,12 @@ import { botonWhatsapp } from './negocio.js';
 import { avatar, credito, error, foto, iconoTipo, insigniaConfianza, postViajero, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
-import { TIPOS, hrefSeguro } from '../util.js';
+import { TIPOS, hrefSeguro, nombreRubro } from '../util.js';
 import { ordenarPorInteres } from '../preferencias.js';
 import { t } from '../i18n.js';
 import { lecturaEstrellas } from '../negocio-extra.js';
-import { TIEMPOS_FIESTA, cuentaRegresiva, eventosDestacados, fechaFiesta, primeraTipografia, siguienteFiesta, siguienteTipografia, textoPortada } from '../portada.js';
+import { DIAS_PORTADA, TIEMPOS_FIESTA, cuentaDetalle, cuentaRegresiva, eventosDestacados, fechaFiesta, primeraTipografia, siguienteFiesta, siguienteTipografia, textoCuentaDetalle, textoPortada } from '../portada.js';
+import { elegirLugarFondo, msHastaProximaFranja, partesCreditoLugar } from '../portada-fondo.js';
 
 function historias(destinos) {
   return el('nav', { class: 'historias', 'aria-label': t('inicio.destinos') },
@@ -17,26 +18,71 @@ function historias(destinos) {
       el('span', {}, d.nombre)))));
 }
 
+// Temporizadores de la portada (rotación del fondo, aviso de fiesta y reloj): se anotan aquí para cancelarlos al repintar Inicio o cambiar de vista.
+const temporizadores = new Set();
+const programar = (fn, ms) => { const id = setTimeout(() => { temporizadores.delete(id); fn(); }, ms); temporizadores.add(id); return id; };
+const repetir = (fn, ms) => { const id = setInterval(fn, ms); temporizadores.add(id); return id; };
+const detener = id => { clearTimeout(id); clearInterval(id); temporizadores.delete(id); };
+function limpiarTemporizadores() { for (const id of temporizadores) { clearTimeout(id); clearInterval(id); } temporizadores.clear(); }
+if (typeof window !== 'undefined') window.addEventListener('hashchange', limpiarTemporizadores);
+
 // Portada: una foto real del destino al fondo, titular grande y dos acciones claras.
-// Si hay fiestas cerca (en curso o a ≤ 30 días), cada una pone su foto de fondo y su aviso (insignia con la cuenta + nombre grande).
+// Prioridad: fiesta en curso o a ≤ 60 días → su foto y su cuenta regresiva; si no hay (o sin foto propia) → foto de un lugar publicado,
+// que rota por franjas de 2,5 h (todos ven la misma y cambia sola). Sin lugares con foto queda el fondo verde liso.
+// Cada fiesta cercana pone su foto de fondo y su aviso (insignia con la cuenta + nombre grande).
 // Cada aparición dura ~15 s con una tipografía distinta; con varias fiestas rotan y las que ya pasaron salen solas. También llega a la campana.
-function portada(fondoLugar, fiestas) {
+function portada(lugaresFondo, fiestas) {
   const categorias = ['arqueologico', 'natural', 'cultural', 'gastronomia', 'artesania', 'aventura'];
-  // Una capa por fiesta (precargadas, con fundido) y al final la de siempre; sin foto no se crea capa (nada de «Sin foto»).
-  const fotos = [...fiestas.map(f => f.foto || fondoLugar), fondoLugar];
-  const capaPor = f => (f ? el('div', { class: 'portada-capa' }, foto(f, 'natural', { alt: '', ancho: 1920, anchos: [1280, 1920, 2560], sizes: '(min-width: 1200px) 1180px, 100vw', carga: 'eager' })) : null);
+  const quieto = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Una capa por fiesta con foto propia (precargadas, con fundido) y al final la capa del lugar rotativo; sin foto no se crea capa (nada de «Sin foto»).
+  const imagen = f => foto(f, 'natural', { alt: '', ancho: 1920, anchos: [1280, 1920, 2560], sizes: '(min-width: 1200px) 1180px, 100vw', carga: 'eager' });
   const creditoPor = f => { const c = f ? credito(f) : null; return el('span', { class: 'portada-credito' }, c); };
-  const nodosFondo = fotos.map(capaPor), nodosCredito = fotos.map(creditoPor);
-  const activar = k => {
-    nodosFondo.forEach((n, j) => n && n.classList.toggle('activa', j === k));
-    nodosCredito.forEach((n, j) => n.classList.toggle('activa', j === k));
+  let lugar = elegirLugarFondo(lugaresFondo);
+  // Crédito del lugar: «Foto: Nombre del lugar · autor», enlazado a su ficha.
+  const creditoLugar = l => {
+    if (!l) return null;
+    const { nombre, autor, href } = partesCreditoLugar(l);
+    return el('a', { class: 'credito', href, title: autor || nombre }, t('foto.credito', { autor: nombre }) + (autor ? ` · ${autor}` : ''));
   };
+  const capaLugar = lugar ? el('div', { class: 'portada-capa portada-capa-lugar' }, imagen(lugar.portada)) : null;
+  const creditoNodoLugar = el('span', { class: 'portada-credito' }, creditoLugar(lugar));
+  const propias = fiestas.map(f => f.foto || null);
+  const nodosFondo = [...propias.map(f => (f ? el('div', { class: 'portada-capa' }, imagen(f)) : null)), capaLugar];
+  const nodosCredito = [...propias.map(creditoPor), creditoNodoLugar];
+  const ultimo = nodosFondo.length - 1;
+  const activar = k => {
+    const n = nodosFondo[k] ? k : ultimo;   // fiesta sin foto propia: se ve el lugar del momento
+    nodosFondo.forEach((x, j) => x && x.classList.toggle('activa', j === n));
+    nodosCredito.forEach((x, j) => x.classList.toggle('activa', j === n));
+  };
+  // Cambio de franja: precarga la foto del nuevo lugar fuera de pantalla y solo entonces la cruza con la actual (sin parpadeo).
+  const rotar = () => {
+    if (!capaLugar) return;
+    const siguiente = () => programar(rotar, msHastaProximaFranja());
+    if (!capaLugar.isConnected) return;   // la vista cambió: no dejar temporizadores vivos
+    const nuevo = elegirLugarFondo(lugaresFondo);
+    if (!nuevo || nuevo.slug === lugar.slug) { siguiente(); return; }
+    const img = imagen(nuevo.portada);
+    const poner = () => {
+      img.classList.add('nueva');
+      capaLugar.append(img);
+      const viejas = [...capaLugar.children].filter(x => x !== img);
+      const listo = () => { viejas.forEach(x => x.remove()); img.classList.remove('nueva'); };
+      if (quieto) { listo(); } else { requestAnimationFrame(() => requestAnimationFrame(() => { img.classList.remove('nueva'); programar(() => viejas.forEach(x => x.remove()), 1200); })); }
+      lugar = nuevo;
+      creditoNodoLugar.replaceChildren(creditoLugar(nuevo));
+    };
+    const fallo = () => siguiente();
+    const cargada = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(poner).then(siguiente);
+    if (img.complete && img.naturalWidth) cargada();
+    else { img.addEventListener('load', cargada, { once: true }); img.addEventListener('error', fallo, { once: true }); }
+  };
+  if (capaLugar) programar(rotar, msHastaProximaFranja());
   activar(0);
   let enlace = null;
   if (fiestas.length) {
     enlace = el('a', { class: 'portada-aviso fase-entra', href: '#/calendario' });
     let i = 0, tipo = primeraTipografia(fiestas[0].fiesta.evento.id);
-    const quieto = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Arma el aviso de la fiesta `i` con la tipografía `tipo`. El retraso por palabra va con CSSOM (--i): la CSP no permite style en el HTML.
     const pintar = () => {
       const { fiesta } = fiestas[i], cuenta = cuentaRegresiva(fiesta), titulo = fiesta.evento.titulo || fiesta.evento.nombre || '';
@@ -49,10 +95,22 @@ function portada(fondoLugar, fiestas) {
       enlace.className = `portada-aviso tipo-${tipo + 1} ${quieto ? 'fase-quieta' : 'fase-entra'}`;
       enlace.setAttribute('aria-label', `${textoPortada(fiesta)}. ${t('inicio.fiesta_ver')}`);
       enlace.replaceChildren(
-        el('span', { class: 'fiesta-insignia' + (llama ? ' destaca' : '') }, el('b', {}, cuenta), el('span', { class: 'fiesta-fecha' }, fechaFiesta(fiesta.evento))),
+        el('span', { class: 'fiesta-insignia' + (llama ? ' destaca' : '') }, el('b', {}, cuenta), el('span', { class: 'fiesta-reloj', 'aria-hidden': 'true' }), el('span', { class: 'fiesta-fecha' }, fechaFiesta(fiesta.evento))),
         el('span', { class: 'fiesta-titulo', 'aria-hidden': 'true' }, el('span', { class: 'fiesta-titulo-texto' }, palabras)));
+      relojear();
     };
-    const esperar = (ms, fn) => setTimeout(fn, ms);
+    // Reloj fino (días, horas, minutos): se refresca solo cada 20 s mientras el aviso esté montado; hoy/en curso no lleva reloj.
+    const relojear = () => {
+      const r = enlace.querySelector('.fiesta-reloj'), d = cuentaDetalle(fiestas[i].fiesta.evento);
+      // Para no contradecirse: a 7 días o más solo la cuenta en días de calendario; a menos de 7, solo el reloj (sin «Faltan N días»).
+      const solo = Boolean(d) && d.dias < 7, ins = enlace.querySelector('.fiesta-insignia');
+      if (r) r.textContent = solo ? textoCuentaDetalle(d) : '';
+      if (ins) ins.classList.toggle('solo-reloj', solo);
+      const b = enlace.querySelector('.fiesta-insignia b');
+      if (b) b.textContent = cuentaRegresiva(fiestas[i].fiesta);   // al pasar la medianoche pasa a «¡Hoy!» / «En curso»
+    };
+    const reloj = repetir(() => { if (enlace.isConnected) relojear(); else detener(reloj); }, 20000);
+    const esperar = (ms, fn) => programar(fn, ms);
     const detenida = () => !enlace.isConnected;   // la vista cambió: no dejar temporizadores vivos
     const aparecer = () => {
       if (detenida()) return;
@@ -71,7 +129,7 @@ function portada(fondoLugar, fiestas) {
       esperar(TIEMPOS_FIESTA.salida, () => {
         if (detenida()) return;
         const k = siguienteFiesta(i, fiestas.map(f => f.fiesta));
-        if (k < 0) { enlace.hidden = true; activar(fotos.length - 1); return; }   // ninguna vigente: vuelve el fondo de siempre
+        if (k < 0) { enlace.hidden = true; activar(ultimo); return; }   // ninguna vigente: vuelve el fondo de siempre
         i = k; tipo = siguienteTipografia(tipo);
         aparecer();
       });
@@ -116,7 +174,7 @@ function patrocinado(a) {
   const ofertas = (a.ofertas || []).slice(0, nivel === 'premium' ? 4 : 2);
   return el('article', { class: `post patrocinado nivel-${nivel}` },
     el('header', { class: 'post-cabecera' }, el('span', { class: 'avatar avatar-letra' }, icono('tienda', 'ico ico-mini')),
-      el('div', { class: 'post-autor' }, el('strong', {}, a.negocio), el('span', { class: 'post-meta' }, a.rubro, a.direccion ? ` · ${a.direccion}` : '')),
+      el('div', { class: 'post-autor' }, el('strong', {}, a.negocio), el('span', { class: 'post-meta' }, nombreRubro(a.rubro_id, a.rubro), a.direccion ? ` · ${a.direccion}` : '')),
       el('span', { class: 'etiqueta-estado patrocinio' }, nivel === 'premium' ? t('negocio.destacado') : t('negocio.patrocinado'))),
     a.foto ? el('div', { class: 'post-media' }, el('img', { src: a.foto, alt: a.negocio, loading: 'lazy', class: 'foto-anuncio' })) : null,
     el('div', { class: 'post-cuerpo' },
@@ -143,21 +201,35 @@ function compositor() {
 }
 
 export async function render(vista, ruta, ctx) {
+  limpiarTemporizadores();
   vaciar(vista, el('p', { class: 'cargando' }, t('inicio.cargando')));
   let destinos, lugares, destacados = [], anuncios = [], fiestas = [];
   try {
-    [destinos, lugares] = await Promise.all([api.destinos(), api.lugares({ limite: 12 })]);
+    [destinos, lugares] = await Promise.all([api.destinos(), api.lugares({ limite: 48 })]);
     try { destacados = (await api.destacados()).viajeros; } catch { destacados = []; }
     try { anuncios = (await api.anuncios()).anuncios; } catch { anuncios = []; }
     try {
-      const lista = eventosDestacados((await api.eventos()).items);
+      const lista = eventosDestacados((await api.eventos()).items, new Date(), DIAS_PORTADA);
       fiestas = await Promise.all(lista.map(async fiesta => ({ fiesta, foto: await fotoFiesta(fiesta.evento, lugares.items) })));
     } catch { fiestas = []; }
   } catch (e) {
     vaciar(vista, error(e.message, () => render(vista, ruta, ctx)));
     return;
   }
-  const fondo = (lugares.items.find(l => l.portada) || {}).portada || null;
+  // Más lugares para el fondo rotativo: el resto del catálogo (hasta 200) llega en segundo plano sin frenar la portada.
+  // lugares.items es la misma lista que lee la portada en cada cambio de franja.
+  (async () => {
+    try {
+      let desde = lugares.items.length;
+      const total = Math.min(Number(lugares.total) || 0, 200);
+      while (desde < total) {
+        const mas = await api.lugares({ limite: 48, desde });
+        if (!mas.items || !mas.items.length) break;
+        lugares.items.push(...mas.items.filter(x => !lugares.items.some(y => y.slug === x.slug)));
+        desde += mas.items.length;
+      }
+    } catch { /* con la primera página alcanza */ }
+  })();
   const lista = el('div', { class: 'muro' });
   const zonaMas = el('p', {});
   const zonaVacia = el('div', {});
@@ -207,7 +279,7 @@ export async function render(vista, ruta, ctx) {
     } catch (e) { vaciar(zonaVacia, error(e.message, recargar)); }
   };
 
-  vaciar(vista, el('div', {}, portada(fondo, fiestas), historias(destinos.destinos), viajerosDestacados(destacados), compositor(),
+  vaciar(vista, el('div', {}, portada(lugares.items, fiestas), historias(destinos.destinos), viajerosDestacados(destacados), compositor(),
     zonaVacia, lista, zonaMas));
   zonaMas.append(masBoton);
   masBoton.hidden = true;

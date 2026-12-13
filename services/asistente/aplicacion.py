@@ -29,6 +29,7 @@ from .dominio import (  # noqa: F401  (se reexportan para quien importe desde ap
     DIAS_EN_TEXTO,
     EXTRAS,
     GUSTOS,
+    INTERESES,
     NOTA_FAMILIA,
     PRESENTACION,
     TEMAS,
@@ -98,18 +99,21 @@ class WillaqUma:
 
     def presentacion(self, idioma: str = IDIOMA_POR_DEFECTO) -> Respuesta:
         idioma = normalizar_idioma(idioma)
-        return Respuesta(list(_op('presentacion', idioma)), sugerencias=_op('sug_presentacion', idioma))
+        sug = list(_op('sug_presentacion', idioma))
+        # La primera sugerencia es el viaje: la web abre las preguntas guiadas sin depender del idioma del texto.
+        return Respuesta(list(_op('presentacion', idioma)), sugerencias=sug, acciones=['plan'] + [None] * (len(sug) - 1))
 
     # -------------------------------------------------------------------
     def responder(self, pregunta: str, autenticado: bool, nombre: Optional[str] = None,
-                  usuario_id: Optional[str] = None, idioma: str = IDIOMA_POR_DEFECTO) -> Respuesta:
+                  usuario_id: Optional[str] = None, idioma: str = IDIOMA_POR_DEFECTO,
+                  dias: Optional[int] = None, intereses: Optional[list] = None) -> Respuesta:
         """El motor de reglas elige los datos; la IA (si hay) solo reescribe los párrafos y siempre hay respaldo.
 
         `idioma` (es, en, zh, pt, qu; otro valor = es) define en qué idioma salen las frases fijas y la redacción de la IA.
         """
         idioma = normalizar_idioma(idioma)
         pregunta = (pregunta or '').strip()[:self.MAX_PREGUNTA]
-        r = self._reglas(pregunta, autenticado, nombre, idioma)
+        r = self._reglas(pregunta, autenticado, nombre, idioma, dias, intereses)
         if es_intento_de_inyeccion(pregunta):
             return replace(r, parrafos=[_t('negativa', idioma)] + r.parrafos)
         if self.redactor is None:
@@ -164,9 +168,13 @@ class WillaqUma:
         self.cache.guardar(clave, texto)   # solo éxitos; los hechos no llevan datos personales
         return texto
 
-    def _reglas(self, pregunta: str, autenticado: bool, nombre: Optional[str], idioma: str = IDIOMA_POR_DEFECTO) -> Respuesta:
+    def _reglas(self, pregunta: str, autenticado: bool, nombre: Optional[str], idioma: str = IDIOMA_POR_DEFECTO,
+                dias: Optional[int] = None, intereses: Optional[list] = None) -> Respuesta:
         i = idioma
         elegir = self._elegidor(pregunta)
+        if dias is not None or intereses:
+            # La interfaz ya preguntó los días y los gustos: se arma el plan sin interpretar el texto.
+            return self._armar_viaje(normalizar(pregunta), [], elegir, i, dias=dias, intereses=intereses)
         # Las palabras clave de en/zh/pt/qu se pasan a su equivalente español; el motor razona igual en todos los idiomas.
         pregunta = traducir_pregunta(pregunta, i, self._nombres_conocidos() if i == 'qu' else ())
         texto = normalizar(pregunta)
@@ -401,12 +409,15 @@ class WillaqUma:
                          dato_general=extra, requiere_sesion=requiere, experiencias=citas,
                          sugerencias=_op('sug_lugar', i, nombre=principal.nombre))
 
-    def _armar_viaje(self, texto, gustos, elegir, i=IDIOMA_POR_DEFECTO):
+    def _armar_viaje(self, texto, gustos, elegir, i=IDIOMA_POR_DEFECTO, dias=None, intereses=None):
         m = re.search(r'\b(\d+|un|una|uno|dos|tres|cuatro|cinco)\s+dias?\b', texto)
-        dias = 2
-        if m:
-            dias = int(m.group(1)) if m.group(1).isdigit() else DIAS_EN_TEXTO[m.group(1)]
+        if dias is None:
+            dias = 2
+            if m:
+                dias = int(m.group(1)) if m.group(1).isdigit() else DIAS_EN_TEXTO[m.group(1)]
         dias = max(1, min(dias, 5))
+        if intereses:
+            gustos = list(dict.fromkeys(g for g in intereses if g in INTERESES))[:7]
         lugares = list(self.lugares())
         if not lugares:
             return Respuesta([_t('plan_vacio', i)], sugerencias=self._sugerencias(i))
@@ -420,7 +431,7 @@ class WillaqUma:
             destinos.setdefault(l.destino, []).append(l)
         def peso(nombre):
             ls = destinos[nombre]
-            afinidad = sum(1 for l in ls for g in gustos if GUSTOS[g][1](l))
+            afinidad = sum(1 for l in ls for g in gustos if INTERESES[g][1](l))
             return (nombre != 'Huamanga', -afinidad, -sum(conteo.get(l.slug, 0) for l in ls), -len(ls))
         orden = sorted(destinos, key=peso)
         plan = []
@@ -434,19 +445,38 @@ class WillaqUma:
             else:
                 plan.append({'numero': n + 1, 'titulo': _t('plan_libre', i), 'destino': None, 'lugares': [],
                              'nota': _t('plan_libre_nota', i)})
-        nombres_gusto = list(dict.fromkeys(nombre_gusto(GUSTOS[g][0], i) for g in gustos))
+        nombres_gusto = list(dict.fromkeys(nombre_gusto(INTERESES[g][0], i) for g in gustos))
         gusto = (' y ' if i == 'es' else _t('y', i)).join(nombres_gusto) if gustos else None
         d = _t('n_dia' if dias == 1 else 'n_dias', i, n=dias)
         parrafos = [elegir(_op('plan_intro_gusto', i, d=d, g=gusto) if gusto else _op('plan_intro', i, d=d)),
                     _t('plan_nota', i)]
         if len(orden) < dias:
             parrafos.append(_t('plan_pocos', i))
+        # «Fiestas»: solo las publicadas en el calendario que aún no terminaron (las más próximas).
+        proximas = []
+        if 'fiestas' in gustos:
+            hoy = date.today()
+            proximas = sorted((e for e in self.eventos() if e.fin >= hoy), key=lambda e: e.inicio)[:2]
+            parrafos += [self._linea_evento(e, i) for e in proximas]
         citas = [self._cita(e) for e in self._experiencias_de({l['slug'] for d in plan for l in d['lugares']})][:2]
         if citas:
             parrafos.append(_t('intro_citas', i))
         return Respuesta(parrafos, plan={'titulo': _t('plan_titulo', i, d=d), 'dias': plan},
+                         eventos=[{'id': e.id, 'titulo': e.titulo, 'inicio': e.inicio.isoformat()} for e in proximas],
                          experiencias=citas, fuentes=[{'nombre': _t('fuente_catalogo', i), 'url': '#/explorar'}],
                          sugerencias=_op('sug_plan', i))
+
+    @staticmethod
+    def _linea_evento(e, i):
+        meses = _op('meses', i)
+        m, y = meses[e.inicio.month - 1], e.inicio.year
+        if e.fin == e.inicio:
+            fecha = _t('fecha_1', i, d=e.inicio.day, m=m, y=y)
+        elif e.fin.month == e.inicio.month:
+            fecha = _t('fecha_2', i, d1=e.inicio.day, d2=e.fin.day, m=m, y=y)
+        else:
+            fecha = _t('fecha_3', i, d1=e.inicio.day, m1=m, d2=e.fin.day, m2=meses[e.fin.month - 1], y=y)
+        return _t('evento_linea', i, titulo=e.titulo, fecha=fecha, lugar=e.lugar_texto)
 
     def _eventos(self, texto, elegir, i=IDIOMA_POR_DEFECTO):
         eventos = list(self.eventos())
@@ -455,17 +485,7 @@ class WillaqUma:
         lista = (filtrados or eventos)[:3]
         if not lista:
             return Respuesta([_t('eventos_vacio', i)], sugerencias=self._sugerencias(i))
-        meses = _op('meses', i)
-        lineas = []
-        for e in lista:
-            m, y = meses[e.inicio.month - 1], e.inicio.year
-            if e.fin == e.inicio:
-                fecha = _t('fecha_1', i, d=e.inicio.day, m=m, y=y)
-            elif e.fin.month == e.inicio.month:
-                fecha = _t('fecha_2', i, d1=e.inicio.day, d2=e.fin.day, m=m, y=y)
-            else:
-                fecha = _t('fecha_3', i, d1=e.inicio.day, m1=m, d2=e.fin.day, m2=meses[e.fin.month - 1], y=y)
-            lineas.append(_t('evento_linea', i, titulo=e.titulo, fecha=fecha, lugar=e.lugar_texto))
+        lineas = [self._linea_evento(e, i) for e in lista]
         parrafos = [elegir(_op('eventos_intro', i))] + lineas
         if any(e.fecha_referencial for e in lista):
             parrafos.append(_t('fechas_tradicionales', i))

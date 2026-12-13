@@ -109,6 +109,18 @@ GUSTOS = {
     'ninos': ('viajar con niños', lambda l: l.destino == 'Huamanga'),
     'tranquilo': ('algo tranquilo', lambda l: l.destino == 'Huamanga'),
 }
+# Intereses que la interfaz envía en el campo `intereses` (lista blanca): los GUSTOS y los tipos de lugar del catálogo.
+INTERESES = {
+    **GUSTOS,
+    'arqueologico': GUSTOS['arqueologia'],
+    'natural': GUSTOS['naturaleza'],
+    'cultural': GUSTOS['cultura'],
+    'gastronomia': ('la gastronomía', lambda l: l.tipo == 'gastronomia'),
+    'camping': ('caminar', lambda l: l.tipo == 'camping'),
+    'fiestas': ('las fiestas', lambda l: False),   # las fiestas salen del calendario, no de los lugares
+}
+MAX_INTERESES = 7
+DIAS_MIN, DIAS_MAX = 1, 5
 NOTA_FAMILIA = ('Aún no tengo datos verificados de accesibilidad para niños, así que te propongo lo que está '
                 'dentro de la ciudad, sin viajes largos.')
 
@@ -129,6 +141,7 @@ class Respuesta:
     eventos: list = field(default_factory=list)      # [{id, titulo, inicio}]
     fuentes: list = field(default_factory=list)      # [{nombre, url}]
     sugerencias: list = field(default_factory=list)  # preguntas rápidas
+    acciones: list = field(default_factory=list)     # paralela a sugerencias: 'plan' abre las preguntas del viaje; None = pregunta normal
     experiencias: list = field(default_factory=list) # [{autor, texto, lugar_slug}] reales de la comunidad
     negocios: list = field(default_factory=list)     # [{nombre, rubro}] verificados en LlegueYa
     plan: Optional[dict] = None                      # propuesta de viaje que el usuario puede aceptar

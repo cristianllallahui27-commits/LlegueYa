@@ -153,6 +153,29 @@ curl -i https://llegueya-api.onrender.com/api/v1/catalogo/lugares       # 403: e
 ```
 Abre https://llegueya.lat en el navegador e inicia sesión.
 
+## SEO y buscadores
+
+**Qué hay en la web (todo estático, sin scripts ni estilos en línea)**
+- `index.html`: `title` y `description` que empiezan por «LlegueYa», `canonical`, Open Graph/Twitter, `theme-color`, `application-name` y JSON-LD (`WebSite`, `Organization`, `TouristInformationCenter`, `TouristDestination` Ayacucho; sin negocios ni reseñas inventadas). La CSP lo permite porque `application/ld+json` es un bloque de datos, no se ejecuta.
+- La «puerta» de acceso lleva en el HTML un `<h1>` visible («LlegueYa: turismo en Ayacucho»), una descripción y enlaces a `/privacidad` y `/terminos`. Es el único texto que ve un buscador sin sesión. Sin texto oculto ni cloaking: los usuarios ven lo mismo (en móvil se oculta el párrafo largo por espacio, pero el `h1` y los enlaces siguen visibles).
+- `robots.txt` (permite todo salvo `/api/`) y `sitemap.xml` con `/`, `/privacidad` y `/terminos`. Se usan las rutas sin `.html` porque Cloudflare responde 307 de `/privacidad.html` a `/privacidad`.
+- `/.well-known/security.txt` (RFC 9116, contacto `contacto@llegueya.lat`). Wrangler sí sube la carpeta `.well-known`. **Renueva `Expires` antes del 13/12/2027.**
+
+**Search Console (ya hecho por DNS)**
+1. Propiedad de dominio `llegueya.lat` verificada con el registro TXT en el DNS de Cloudflare (no hace falta ninguna etiqueta `meta` en el HTML).
+2. Sitemaps → enviar `https://llegueya.lat/sitemap.xml`.
+3. Inspección de URL → `https://llegueya.lat/` → «Solicitar indexación».
+
+**Bing Webmaster Tools**: entra con la cuenta y usa «Importar desde Google Search Console»; hereda la propiedad y el sitemap.
+
+**IndexNow**: Cloudflare lo envía solo con *Crawler Hints* (ya activado en la zona), sin tocar el código. Avisa a Bing, Yandex y otros cuando cambia el contenido.
+
+**Por qué tarda días**
+- Google debe descubrir el sitio, rastrearlo y decidir indexarlo; un dominio nuevo sin enlaces externos puede tardar de días a semanas. Buscar «LlegueYa» a secas compite con otras páginas con ese nombre; pruebe también `site:llegueya.lat` (si aparece, ya está indexado).
+- Para acelerar: enlaces desde sitios reales (redes sociales, perfil del curso/universidad) y compartir la URL.
+
+**Límite actual**: la app usa rutas por hash (`#/lugar/...`) y exige sesión, y los buscadores ignoran lo que va tras `#`. Solo la portada se puede indexar. Mejora futura: páginas públicas prerenderizadas de lugares y fiestas (por ejemplo `/lugar/<id>` con HTML estático generado desde el catálogo, JSON-LD `TouristAttraction` y entradas en el sitemap).
+
 ## Que nada se pierda al reiniciar (Catálogo, Comunidad, Eventos, Negocios y Avisos en Supabase)
 
 Render Free se reinicia seguido. Si Render no tiene las claves de conexión a la base (las variables `DB_..._DSN`), los lugares editados, las publicaciones, el calendario, los negocios (con su plan pagado) y los avisos de la campana viven solo en la memoria del servidor y **se borran en cada reinicio**. Las fotos sí se conservan (van a Supabase Storage). Para comprobar cómo está tu servidor, abre `https://llegueya-api.onrender.com/api/v1/health`: el bloque `persistencia` dice `configurado` (hay cadena de conexión a la base) o `memoria` para cada servicio, y `advertencias` explica qué falta.
@@ -199,8 +222,40 @@ docker compose --env-file .env.docker up -d --build
 - `infra/nginx/` **no está adoptado en producción**: es una alternativa para Docker o un VPS; en producción el borde es el Worker.
 - La app OAuth de Google está en modo Prueba: solo entran los usuarios de prueba registrados.
 - **Supabase Free pausa el proyecto tras 7 días sin actividad**; se reactiva desde el panel.
-- El borde no ofrece balanceo real con un solo backend: el failover queda inactivo hasta añadir otro en `ORIGENES`.
+- Con un solo backend activo el balanceo no reparte; el failover usa el respaldo de `ORIGENES_RESPALDO` (ver «Balanceo y respaldo gratis»).
 - `/__borde/salud` es público y solo informa `ok` o `degradado`.
+
+## Balanceo y respaldo gratis
+
+### Por qué no usamos Cloudflare Load Balancing
+El producto de balanceo de Cloudflare cuesta desde **US$5/mes** (verificado en el panel el 13/12/2026) y no hay versión gratuita. El Worker ya hace el trabajo (`infra/cloudflare/borde/src/logica.js`), así que el costo del balanceo es 0.
+
+### Cómo funciona el balanceo del Worker
+- **Orígenes activos (`ORIGENES`)**: reparten el tráfico con **afinidad de sesión** (la cookie `ly_session` cae siempre en el mismo origen; sin cookie, al azar), porque las sesiones viven en memoria del proceso.
+- **Orígenes de respaldo (`ORIGENES_RESPALDO`)**: **no reciben tráfico normal**. Solo se usan cuando los activos están pausados o acaban de fallar, y **solo para lecturas públicas: GET/HEAD sin cookie `ly_session`** (navegación pública). Escrituras, `/auth/*` (incluido el callback), y cualquier petición con sesión siguen el orden de siempre (activos aunque estén pausados) y **nunca** van al respaldo: las sesiones y el PKCE viven en memoria del activo, y así un 502 pasajero no desloguea a nadie. La afinidad aplica solo entre activos. Vacío o ausente = comportamiento anterior (sin respaldo).
+- **Failover**: un origen se considera caído por error de red, timeout, 502/503/504 no JSON o el 404 de Render con `x-render-routing: no-server`. Se **pausa 30 s** y el orden de intento pasa a ser: activos vivos, respaldos vivos, activos pausados, respaldos pausados. Pasados los 30 s, el principal vuelve a probarse. Si el respaldo también falla de inmediato (p. ej. `no-server`), se marca caído y el GET se reintenta una vez sobre el principal tras 5 s, aunque este haya agotado sus 30 s.
+- **Tiempos de espera**: un GET público al principal espera 30 s (`TIMEOUT_ACTIVO_CON_RESPALDO_MS`) antes de pasar al respaldo, solo mientras el respaldo no esté marcado caído; el respaldo espera hasta 75 s (`TIMEOUT_RESPALDO_MS`), porque puede estar despertando. Escrituras y peticiones con sesión conservan los 75 s.
+- La respuesta lleva `X-LlegueYa-Backend: respaldo` cuando la atendió el respaldo (`1`, `2`... para los activos).
+- **El cron de `*/10` calienta SOLO `ORIGENES`.** El respaldo se deja dormir para no gastar las horas gratis.
+
+### Segundo origen tibio en otra región (costo 0)
+`render.yaml` define `llegueya-api-respaldo`: mismo Dockerfile, plan Free, región **oregon** (otro dominio de fallo que virginia; Frankfurt queda más lejos de Perú). Es de **solo lecturas públicas**. Sus variables se copian del principal con `fromService` + `envVarKey` (no pide secretos a mano; se actualizan en cada sync del Blueprint). No lleva `PAGOS_*` ni `IZIPAY_*`, porque no recibe escrituras ni pagos.
+- **`autoDeployTrigger: off`**: no se redespliega con cada push (despertaría el servicio y gastaría horas). Se despliega **a mano** desde Render > `llegueya-api-respaldo` > **Manual Deploy > Deploy latest commit** después de cambios importantes o migraciones, para que no quede con código viejo. Usa la misma base de datos Supabase, así que Catálogo, Comunidad, Eventos y Negocios son los mismos. La aplicación no tiene planificador interno: las tareas diarias llegan por HTTP desde GitHub Actions a través del Worker y los correos los envía Supabase, así que no se duplican.
+- Si añades o cambias una variable en el principal, repítela en el respaldo con `fromService`. Una variable de lectura puesta a mano solo en el panel del principal (no en `render.yaml`) hay que copiarla a mano al respaldo.
+- La URL esperada es `https://llegueya-api-respaldo.onrender.com`; si Render añade un sufijo, cámbiala en `ORIGENES_RESPALDO` de `wrangler.jsonc`.
+
+### Limitaciones
+- **Arranque en frío de ~50 s** en la primera petición tras un fallo: el respaldo está dormido hasta que lo necesitan.
+- **Las sesiones viven en memoria**: el respaldo no atiende sesiones, así que durante una caída del principal los usuarios con sesión ven el aviso de mantenimiento y los anónimos siguen navegando lo público.
+- **Horas gratis**: Render Free da 750 h al mes **por workspace, compartidas entre todos los servicios gratuitos**. El principal, mantenido despierto por el cron, consume ~744 h en un mes de 31 días; las horas que el respaldo permanezca despierto pueden agotar el cupo y Render suspende los servicios gratuitos hasta el mes siguiente. **Cualquiera que visite `https://llegueya-api-respaldo.onrender.com` (bots, escáneres) lo despierta** y consume horas; el candado `X-LlegueYa-Borde` rechaza `/api`, pero el contenedor arranca igual. Vigila Render > Billing > Usage; si hace falta, reduce el cron (p. ej. solo de día) o pasa el principal a un plan de pago.
+- Cuando atiende el respaldo, también valen las copias de KV (`X-Respaldo-Borde`) si ambos fallan.
+
+### Cómo probar el failover
+1. Comprueba cada origen: `curl https://llegueya-api.onrender.com/api/v1/health` y `curl https://llegueya-api-respaldo.onrender.com/api/v1/health` (el segundo tarda ~50 s si dormía).
+2. En Render, **Suspend** `llegueya-api` (o cambia `ORIGENES` a una URL inexistente con `wrangler deploy`).
+3. `curl -i https://llegueya.lat/api/v1/eventos`: debe responder 200 con `X-LlegueYa-Backend: respaldo` (la primera vez tarda hasta ~30 s + el arranque del respaldo). `https://llegueya.lat/__borde/salud` informa `degradado`.
+4. Reanuda `llegueya-api`; tras la pausa de 30 s y su arranque, `X-LlegueYa-Backend` vuelve a `1`.
+5. Pruebas automáticas: `npm run test:unidad` (`tests/jest/unidad/borde-respaldo-origen.test.mjs`).
 
 ## Alternativa de emergencia: publicar el Worker desde una PC
 Solo si GitHub Actions no está disponible. Desde `infra/cloudflare/borde`:

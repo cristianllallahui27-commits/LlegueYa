@@ -3,6 +3,7 @@ from typing import Optional
 
 
 import re
+import unicodedata
 
 MENSAJE_GENERICO = 'No pudimos completar el acceso. Vuelve a intentarlo.'
 
@@ -76,7 +77,90 @@ def validar_nombre(nombre) -> str:
     nombre = (nombre or '').strip() if isinstance(nombre, str) else ''
     if not 2 <= len(nombre) <= 100:
         raise DatosInvalidos('Escribe tu nombre (2 a 100 caracteres).')
+    if tiene_invisibles(nombre):
+        raise DatosInvalidos('Tu nombre tiene caracteres invisibles o de control. Escríbelo con letras normales.')
+    if imita_a_la_plataforma(nombre):
+        raise DatosInvalidos('Ese nombre parece el de la plataforma o el de administración. Escribe tu nombre real.')
     return nombre
+
+
+# Seudónimo (nombre público del perfil). Administración siempre puede ver el nombre real y el correo.
+ALIAS_MIN, ALIAS_MAX = 3, 30
+ALIAS_ESPERA = 7 * 24 * 3600   # un cambio cada 7 días: evita suplantaciones rápidas
+ALIAS_HISTORIAL_MAX = 50
+ALIAS_SIGNOS = " ._-'’"
+NOMBRE_NEUTRO = 'Viajero'   # lo que se muestra cuando administración retira un seudónimo o el nombre de la cuenta imita a la plataforma
+# Nombres que imitan a la plataforma o a administración (se comparan sin tildes, mayúsculas ni separadores).
+ALIAS_RESERVADOS = ('admin', 'llegueya', 'willaq', 'soporte', 'moderador', 'moderacion', 'chaski')
+_LEET = str.maketrans('034578@$', 'oeastbas')
+_PARECIDAS = str.maketrans({'ı': 'i', 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ɪ': 'i'})
+
+
+class LimiteAlias(Exception):
+    """Se intentó cambiar el seudónimo antes de tiempo. `disponible` = instante (epoch) en que podrá volver a hacerlo."""
+
+    def __init__(self, mensaje: str, disponible: float = 0):
+        super().__init__(mensaje)
+        self.mensaje, self.disponible = mensaje, disponible
+
+
+def normalizar_alias(alias: str) -> str:
+    """Forma comparable: sin tildes, en minúsculas y solo letras y dígitos."""
+    base = unicodedata.normalize('NFKD', alias).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]', '', base)
+
+
+def _doblar(texto: str) -> str:
+    """Forma para comparar suplantaciones: sin tildes ni separadores y con las letras que se confunden (I, l, 1, |, i) como una sola."""
+    base = unicodedata.normalize('NFKD', texto.lower().translate(_PARECIDAS)).encode('ascii', 'ignore').decode()
+    base = base.translate(_LEET).replace('|', 'l').replace('1', 'l').replace('!', 'l')   # «4dm1n», «Wi11aq»…
+    base = re.sub(r'[^a-z]', '', base)
+    return base.replace('rn', 'm').replace('vv', 'w').replace('i', 'l')
+
+
+_RESERVADOS_DOBLADOS = tuple(_doblar(r) for r in ALIAS_RESERVADOS)
+
+
+def imita_a_la_plataforma(alias: str) -> bool:
+    doblado = _doblar(alias)
+    return any(r in doblado for r in _RESERVADOS_DOBLADOS)
+
+
+def tiene_invisibles(texto: str) -> bool:
+    """Caracteres de control o de formato (ancho cero, marcas bidi…) que sirven para disfrazar un nombre."""
+    return any(unicodedata.category(c) in ('Cc', 'Cf') for c in texto)
+
+
+def _letra_latina(c: str) -> bool:
+    return c.isalpha() and unicodedata.name(c, '').startswith('LATIN')
+
+
+def nombre_publico_de(real: str) -> str:
+    """Nombre que se muestra cuando no hay seudónimo: el real, salvo que imite a la plataforma o esconda caracteres invisibles."""
+    return NOMBRE_NEUTRO if imita_a_la_plataforma(real) or tiene_invisibles(real) else real
+
+
+def validar_alias(alias) -> str:
+    if not isinstance(alias, str):
+        raise DatosInvalidos('Escribe un seudónimo válido.')
+    alias = re.sub(r' {2,}', ' ', unicodedata.normalize('NFC', alias).strip())
+    if not ALIAS_MIN <= len(alias) <= ALIAS_MAX:
+        raise DatosInvalidos(f'El seudónimo debe tener entre {ALIAS_MIN} y {ALIAS_MAX} caracteres.')
+    if not all(_letra_latina(c) or '0' <= c <= '9' or c in ALIAS_SIGNOS for c in alias) or not any(_letra_latina(c) or '0' <= c <= '9' for c in alias):
+        raise DatosInvalidos('Usa solo letras latinas, números, espacios, punto, guion, guion bajo y apóstrofo.')
+    if imita_a_la_plataforma(alias):
+        raise DatosInvalidos('Ese seudónimo no está permitido: parece el de la plataforma o el de administración.')
+    return alias
+
+
+def alias_guardado(valor):
+    """Alias leído de la cuenta (app_metadata): solo se acepta si cumple las reglas; si no, se ignora."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        return validar_alias(valor)
+    except DatosInvalidos:
+        return None
 
 
 # Foto de perfil subida por la persona: se sirve desde el propio backend (la CSP no permite imágenes externas).
@@ -116,6 +200,9 @@ class Usuario:
     nombre: str
     avatar: Optional[str] = None
     correo: Optional[str] = None
+    alias: Optional[str] = None
+    neutro: bool = False                # administración retiró el seudónimo: se muestra «Viajero» hasta que la persona elija otro
+    nombre_real: Optional[str] = None   # nombre de la cuenta o de Google: solo se entrega a su dueño y a administración
 
 
 @dataclass(frozen=True)

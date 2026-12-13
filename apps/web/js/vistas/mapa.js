@@ -4,7 +4,7 @@
 import { api } from '../api.js';
 import { error, foto } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
-import { etiquetaTipo } from '../util.js';
+import { etiquetaTipo, nombreRubro } from '../util.js';
 import { ubicacion, ubicacionVigente } from '../ubicacion.js';
 import { enlaceGoogleMaps } from '../rutas.js';
 import { formatoNumero, t } from '../i18n.js';
@@ -86,7 +86,7 @@ export function marcar(mapa, m) {
 
 export function marcarNegocio(mapa, n, alVerFicha) {
   const contenido = el('div', { class: 'popup-lugar' },
-    el('span', { class: 'popup-tipo tipo-servicio' }, n.rubro_nombre),
+    el('span', { class: 'popup-tipo tipo-servicio' }, nombreRubro(n.rubro, n.rubro_nombre)),
     el('strong', {}, n.negocio), n.direccion ? el('span', {}, n.direccion) : null,
     alVerFicha ? el('a', { href: '#/servicios', onclick: ev => { ev.preventDefault(); alVerFicha(n); } }, t('lugar.ver_ficha'))
       : el('a', { href: `#/servicios?rubro=${n.rubro}` }, t('mapa.ver_servicios')),
@@ -361,7 +361,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
       window.L.marker([n.lat, n.lon], { title: n.negocio, alt: n.negocio, icon: etiqueta('tipo-servicio', 'tienda', n.negocio) })
         .on('click', () => mostrarTarjeta({
           imagen: n.fotos && n.fotos[0] ? foto({ url: n.fotos[0] }, 'otro', { alt: '', ancho: 400 }) : null, titulo: n.negocio,
-          linea: [n.rubro_nombre, cercania(n.lat, n.lon)].filter(Boolean).join(' · '),
+          linea: [nombreRubro(n.rubro, n.rubro_nombre), cercania(n.lat, n.lon)].filter(Boolean).join(' · '),
           extra: n.direccion ? el('p', { class: 'nota' }, n.direccion) : null,
           acciones: [el('a', { class: 'enlace-flecha', href: `#/servicios?rubro=${n.rubro}` }, `${t('mapa.ver_servicios')} `, icono('siguiente', 'ico ico-mini')),
             el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, t('lugar.como_llegar'))],

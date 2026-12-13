@@ -139,6 +139,7 @@ export async function render(vista, ruta, ctx) {
     el('div', { class: 'post-pie' }, etiquetaCategoria(l.tipo),
       l.demostracion ? el('span', { class: 'etiqueta-estado demo' }, t('lugar.datos_demo')) : null),
     el('h1', { class: 'ficha-titulo' }, l.nombre),
+    l.aportado_por_guia ? el('p', { class: 'aporte-guia' }, icono('escudo', 'ico ico-mini'), ` ${t('lugar.aportado_guia', { nombre: l.aportado_por_guia })}`) : null,
     el('dl', { class: 'metricas' }, datosClave(l)),
     el('p', { class: 'bajada' }, l.resumen),
     cuadroEntrada(l.entrada),

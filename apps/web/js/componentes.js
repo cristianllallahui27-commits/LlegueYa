@@ -6,7 +6,7 @@ import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, esFotoSubida, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
 import { t } from './i18n.js';
-import { TIPOS, conteo, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaComentarios, etiquetaDia, etiquetaLikes, etiquetaTipo, hrefSeguro, iniciales, rangoFechas, textosFoto, tiempoRelativo } from './util.js';
+import { TIPOS, conteo, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaComentarios, etiquetaDia, etiquetaLikes, etiquetaTipo, hrefSeguro, iniciales, nombreRubro, rangoFechas, textosFoto, tiempoRelativo } from './util.js';
 
 // Icono simple de la categoría (cerámica, plato, pirámide…). Si el tipo no existe usa el pin genérico.
 export function iconoTipo(tipo, clase = 'ico ico-tipo') {
@@ -366,7 +366,7 @@ export function tarjetaPaquete(n) {
   const soles = v => t('precio.desde', { monto: `S/ ${Number(v).toFixed(2).replace(/\.00$/, '')}` });
   return el('article', { class: 'paquete' },
     el('header', {}, el('strong', {}, n.negocio), n.patrocinado ? el('span', { class: 'etiqueta-estado patrocinio' }, t('negocio.patrocinado')) : null),
-    el('p', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : ''),
+    el('p', { class: 'post-meta' }, nombreRubro(n.rubro, n.rubro_nombre), n.direccion ? ` · ${n.direccion}` : ''),
     n.descripcion ? el('p', {}, n.descripcion) : null,
     n.ofertas && n.ofertas.length ? el('ul', { class: 'ofertas' }, n.ofertas.slice(0, 4).map(o =>
       el('li', {}, el('span', {}, o.nombre), o.precio_desde ? el('b', {}, soles(o.precio_desde)) : null))) : null,

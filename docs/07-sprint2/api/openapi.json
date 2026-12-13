@@ -320,7 +320,7 @@
         "tags": [
           "Identidad"
         ],
-        "summary": "Datos de la sesión actual (incluye si es admin)",
+        "summary": "Datos de la sesión actual (incluye si es admin, el seudónimo y el nombre real propio)",
         "operationId": "me_api_v1_auth_me_get",
         "responses": {
           "200": {
@@ -328,6 +328,51 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/me/alias": {
+      "put": {
+        "tags": [
+          "Identidad"
+        ],
+        "summary": "Cambiar o quitar el seudónimo (nombre público); un cambio cada 7 días",
+        "operationId": "cambiar_alias_api_v1_auth_me_alias_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AliasEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -1063,6 +1108,121 @@
         ]
       }
     },
+    "/api/v1/catalogo/lugares/propuestos": {
+      "post": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Proponer un lugar de arqueología o naturaleza (solo guías acreditados; máx. 10 al día); queda en revisión hasta que administración lo publique",
+        "operationId": "proponer_api_v1_catalogo_lugares_propuestos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropuestaEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogo/mis-propuestas": {
+      "get": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Lugares que propuso el guía y su estado: en revisión, publicado o rechazado con el motivo",
+        "description": "Requiere sesión (401 sin ella). Lo que propuso el guía y en qué estado está (en revisión, publicado, rechazado con su motivo, retirado).",
+        "operationId": "mis_propuestas_api_v1_catalogo_mis_propuestas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogo/lugares/propuestos/fotos": {
+      "post": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Subir una foto (JPG, PNG o WebP, máx. 5 MB) para un lugar propuesto por un guía acreditado",
+        "operationId": "proponer_foto_api_v1_catalogo_lugares_propuestos_fotos_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_proponer_foto_api_v1_catalogo_lugares_propuestos_fotos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogo/admin/lugares": {
       "get": {
         "tags": [
@@ -1236,7 +1396,7 @@
         "tags": [
           "Catálogo"
         ],
-        "summary": "Retirar o volver a publicar un lugar",
+        "summary": "Retirar o volver a publicar un lugar (publicar una propuesta de guía avisa al guía)",
         "operationId": "admin_estado_api_v1_catalogo_admin_lugares__slug__estado_post",
         "parameters": [
           {
@@ -1255,6 +1415,62 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EstadoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogo/admin/lugares/{slug}/rechazar": {
+      "post": {
+        "tags": [
+          "Catálogo"
+        ],
+        "summary": "Rechazar con un motivo un lugar propuesto por un guía (se avisa al guía)",
+        "operationId": "admin_rechazar_api_v1_catalogo_admin_lugares__slug__rechazar_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechazoEntrada"
               }
             }
           }
@@ -2593,12 +2809,40 @@
         ],
         "summary": "Planes activos y comparación de niveles Básico, Plus y Premium",
         "operationId": "planes_api_v1_publicidad_planes_get",
+        "parameters": [
+          {
+            "name": "rubro",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rubro"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -2737,6 +2981,97 @@
         },
         "description": "Público.",
         "security": []
+      }
+    },
+    "/api/v1/publicidad/acreditaciones": {
+      "post": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Subir la acreditación de guía de turismo (PDF o imagen, hasta 8 MB; archivo privado)",
+        "operationId": "subir_acreditacion_api_v1_publicidad_acreditaciones_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_subir_acreditacion_api_v1_publicidad_acreditaciones_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/acreditaciones/{nombre}": {
+      "get": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Ver una acreditación de guía: solo su dueño y administración",
+        "operationId": "ver_acreditacion_api_v1_publicidad_acreditaciones__nombre__get",
+        "parameters": [
+          {
+            "name": "nombre",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nombre"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
       }
     },
     "/api/v1/publicidad/fotos/{nombre}": {
@@ -3070,6 +3405,261 @@
           }
         },
         "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/negocios/{nid}/resenas": {
+      "get": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Promedio y las 5 reseñas más recientes de un guía, con nombre público",
+        "operationId": "resenas_api_v1_publicidad_negocios__nid__resenas_get",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Público.",
+        "security": []
+      }
+    },
+    "/api/v1/publicidad/mis-solicitudes/{sid}/ficha": {
+      "put": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Cambiar la ficha, las fotos y el enlace de mi ficha de guía",
+        "operationId": "cambiar_ficha_api_v1_publicidad_mis_solicitudes__sid__ficha_put",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FichaEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Requiere sesión (401 sin ella).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/admin/negocios/{nid}/resenas": {
+      "get": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Reseñas de un negocio con su autor, para poder quitarlas",
+        "operationId": "resenas_admin_api_v1_publicidad_admin_negocios__nid__resenas_get",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/admin/solicitudes/{sid}/ficha": {
+      "put": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Editar la ficha de cualquier guía (administración)",
+        "operationId": "admin_ficha_api_v1_publicidad_admin_solicitudes__sid__ficha_put",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FichaEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/publicidad/admin/negocios/{nid}/resenas/{usuario_id}": {
+      "delete": {
+        "tags": [
+          "Publicidad"
+        ],
+        "summary": "Quitar la reseña de una persona sobre un negocio",
+        "operationId": "quitar_resena_api_v1_publicidad_admin_negocios__nid__resenas__usuario_id__delete",
+        "parameters": [
+          {
+            "name": "nid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nid"
+            }
+          },
+          {
+            "name": "usuario_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Usuario Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
         "security": [
           {
             "sesion": []
@@ -4365,6 +4955,98 @@
         ]
       }
     },
+    "/api/v1/admin/cuentas/{uid}/identidad": {
+      "get": {
+        "tags": [
+          "Administración"
+        ],
+        "summary": "Identidad real tras un perfil: nombre real, correo, seudónimo e historial",
+        "operationId": "identidad_api_v1_admin_cuentas__uid__identidad_get",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Uid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/cuentas/{uid}/alias": {
+      "delete": {
+        "tags": [
+          "Administración"
+        ],
+        "summary": "Quitar un seudónimo inapropiado y avisar a la persona",
+        "operationId": "quitar_alias_api_v1_admin_cuentas__uid__alias_delete",
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Uid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Solo administración (401 sin sesión, 403 si no es admin).",
+        "security": [
+          {
+            "sesion": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/cuentas/{uid}/suspension": {
       "post": {
         "tags": [
@@ -4424,6 +5106,24 @@
   },
   "components": {
     "schemas": {
+      "AliasEntrada": {
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          }
+        },
+        "type": "object",
+        "title": "AliasEntrada"
+      },
       "Body_admin_subir_foto_api_v1_catalogo_admin_fotos_post": {
         "properties": {
           "foto": {
@@ -4437,6 +5137,20 @@
           "foto"
         ],
         "title": "Body_admin_subir_foto_api_v1_catalogo_admin_fotos_post"
+      },
+      "Body_proponer_foto_api_v1_catalogo_lugares_propuestos_fotos_post": {
+        "properties": {
+          "foto": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Foto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "foto"
+        ],
+        "title": "Body_proponer_foto_api_v1_catalogo_lugares_propuestos_fotos_post"
       },
       "Body_publicar_api_v1_comunidad_publicaciones_post": {
         "properties": {
@@ -4473,6 +5187,20 @@
         },
         "type": "object",
         "title": "Body_publicar_api_v1_comunidad_publicaciones_post"
+      },
+      "Body_subir_acreditacion_api_v1_publicidad_acreditaciones_post": {
+        "properties": {
+          "archivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_subir_acreditacion_api_v1_publicidad_acreditaciones_post"
       },
       "Body_subir_carta_api_v1_publicidad_cartas_post": {
         "properties": {
@@ -4523,6 +5251,18 @@
             "maximum": 5.0,
             "minimum": 1.0,
             "title": "Estrellas"
+          },
+          "comentario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 400
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comentario"
           }
         },
         "type": "object",
@@ -4798,6 +5538,81 @@
         ],
         "title": "FavoritoEntrada"
       },
+      "FichaEntrada": {
+        "properties": {
+          "ficha": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ficha"
+          },
+          "fotos": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array",
+                "maxItems": 6
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fotos"
+          },
+          "enlace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 220
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enlace"
+          },
+          "carne": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carne"
+          },
+          "ruc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 24
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ruc"
+          },
+          "nombre_completo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nombre Completo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ficha"
+        ],
+        "title": "FichaEntrada"
+      },
       "FotoEntrada": {
         "properties": {
           "url": {
@@ -5042,6 +5857,36 @@
             "title": "Idioma",
             "description": "Idioma de la respuesta: es (por defecto), en, zh, pt o qu. Otro valor se trata como es.",
             "default": "es"
+          },
+          "dias": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dias",
+            "description": "Opcional: días del viaje (1 a 5). Con este campo o con `intereses`, Willaq Uma arma el plan sin interpretar el texto."
+          },
+          "intereses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 7
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intereses",
+            "description": "Opcional: gustos (claves como naturaleza, historia, arqueologia, gastronomia, artesania, aventura, fiestas o tipos de lugar). Máximo 7."
           }
         },
         "type": "object",
@@ -5144,7 +5989,7 @@
               {
                 "type": "integer",
                 "maximum": 365.0,
-                "minimum": 1.0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -5191,6 +6036,101 @@
         },
         "type": "object",
         "title": "PlanCambio"
+      },
+      "PropuestaEntrada": {
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Nombre"
+          },
+          "tipo": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Tipo"
+          },
+          "destino": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Destino"
+          },
+          "resumen": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Resumen",
+            "default": ""
+          },
+          "descripcion": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Descripcion"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "como_llegar": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Como Llegar",
+            "default": ""
+          },
+          "fuente_url": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Fuente Url",
+            "default": ""
+          },
+          "fotos": {
+            "items": {
+              "$ref": "#/components/schemas/FotoEntrada"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Fotos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre",
+          "tipo",
+          "destino",
+          "descripcion"
+        ],
+        "title": "PropuestaEntrada",
+        "description": "Lugar que propone un guía acreditado: solo arqueología o naturaleza, con foto y punto en el mapa."
+      },
+      "RechazoEntrada": {
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "RechazoEntrada"
       },
       "RechazoReporteEntrada": {
         "properties": {
@@ -5386,14 +6326,29 @@
           "direccion": {
             "type": "string",
             "maxLength": 200,
-            "title": "Direccion"
+            "title": "Direccion",
+            "default": ""
           },
           "lat": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Lat"
           },
           "lon": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Lon"
           },
           "ofertas": {
@@ -5471,6 +6426,30 @@
               }
             ],
             "title": "Carta Archivo"
+          },
+          "acreditacion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acreditacion"
+          },
+          "ficha": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ficha"
           }
         },
         "type": "object",
@@ -5480,10 +6459,7 @@
           "descripcion",
           "contacto",
           "plan_id",
-          "ruc",
-          "direccion",
-          "lat",
-          "lon"
+          "ruc"
         ],
         "title": "SolicitudEntrada"
       },
@@ -5735,8 +6711,9 @@
           "duracion_dias": {
             "type": "integer",
             "maximum": 365.0,
-            "minimum": 1.0,
-            "title": "Duracion Dias"
+            "minimum": 0.0,
+            "title": "Duracion Dias",
+            "default": 0
           },
           "destacado": {
             "type": "boolean",
@@ -5777,8 +6754,7 @@
         "type": "object",
         "required": [
           "nombre",
-          "precio",
-          "duracion_dias"
+          "precio"
         ],
         "title": "PlanEntrada"
       },

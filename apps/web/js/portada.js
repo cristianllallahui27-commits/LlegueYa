@@ -5,6 +5,8 @@ const DESFASE_LIMA_MS = 5 * 3600 * 1000;
 const DIA_MS = 86400000;
 // La portada usa la foto de la fiesta desde un mes antes y mientras dure; la campana avisa en el mismo plazo.
 export const DIAS_ANUNCIO = 30;
+// La portada anticipa más que la campana: una fiesta aparece con su cuenta regresiva desde 60 días antes.
+export const DIAS_PORTADA = 60;
 
 // Fecha de hoy en Lima como AAAA-MM-DD.
 export function hoyLima(ahora = new Date()) {
@@ -31,6 +33,17 @@ export function eventosDestacados(items, ahora = new Date(), max = DIAS_ANUNCIO)
   }
   return lista.sort((a, b) => (a.evento.inicio < b.evento.inicio ? -1 : a.evento.inicio > b.evento.inicio ? 1 : 0));
 }
+
+// Cuenta regresiva fina hasta las 00:00 (hora de Lima) del día de inicio: { dias, horas, minutos } o null si ya empezó.
+export function cuentaDetalle(evento, ahora = new Date()) {
+  const falta = aMs(evento.inicio) + DESFASE_LIMA_MS - ahora.getTime();
+  if (!(falta > 0)) return null;
+  const min = Math.floor(falta / 60000);
+  return { dias: Math.floor(min / 1440), horas: Math.floor((min % 1440) / 60), minutos: min % 60 };
+}
+// «55 d 03 h 12 min» (abreviaturas iguales en los idiomas de la web).
+export const textoCuentaDetalle = ({ dias, horas, minutos }) =>
+  `${dias ? `${dias} d ` : ''}${String(horas).padStart(2, '0')} h ${String(minutos).padStart(2, '0')} min`;
 
 // ¿La fiesta sigue vigente (no ha pasado su último día)?
 export const fiestaVigente = ({ evento }, ahora = new Date()) => diasHasta(evento.fin || evento.inicio, ahora) >= 0;

@@ -2,16 +2,16 @@
 import { el, vaciar } from '../dom.js';
 import { idioma, t } from '../i18n.js';
 
-// Correo de contacto para derechos sobre datos personales. Cámbialo por el del responsable del proyecto.
-export const CONTACTO_LEGAL = 'cristian.llallahui.27@unsch.edu.pe';
-const ACTUALIZADO = '11 de diciembre de 2026';
+// Correo de contacto para derechos sobre datos personales (el mismo de la pantalla de Google OAuth).
+export const CONTACTO_LEGAL = 'contacto@llegueya.lat';
+const ACTUALIZADO = '13 de diciembre de 2026';
 
 const lista = items => el('ul', {}, items.map(texto => el('li', {}, texto)));
 
 function privacidad() {
   return [
     el('h2', { id: 'privacidad' }, 'Privacidad y datos personales'),
-    el('p', {}, 'LlegueYa es un proyecto universitario de la UNSCH (curso Arquitectura de Software). Tratamos tus datos conforme a la Ley N.º 29733, Ley de Protección de Datos Personales del Perú, y su reglamento.'),
+    el('p', {}, 'LlegueYa es un proyecto universitario de la UNSCH (curso Arquitectura de Software). Tratamos tus datos conforme a la Ley N.º 29733, Ley de Protección de Datos Personales del Perú, y su reglamento (D. S. 016-2024-JUS).'),
     el('h3', {}, 'Qué datos guardamos y para qué'),
     lista([
       'Cuenta: correo, nombre visible y foto de perfil si la agregas. Sirve para que puedas entrar, publicar y guardar lugares.',
@@ -27,8 +27,10 @@ function privacidad() {
       'No vendemos tus datos ni los usamos para publicidad personalizada.',
     ]),
     el('h3', {}, 'Tus derechos'),
-    el('p', {}, 'Puedes pedir acceso, rectificación, cancelación u oposición sobre tus datos, y que se elimine tu cuenta. Escribe a ',
+    el('p', {}, 'Tienes derechos ARCO: acceso, rectificación, cancelación y oposición sobre tus datos, y puedes pedir que se elimine tu cuenta. Para ejercerlos, escribe a ',
       el('a', { href: `mailto:${CONTACTO_LEGAL}` }, CONTACTO_LEGAL), '. Si crees que no atendimos tu pedido, puedes acudir a la Autoridad Nacional de Protección de Datos Personales.'),
+    el('h3', {}, 'Verificación para tu seguridad'),
+    el('p', {}, 'Para evitar estafas y suplantaciones, LlegueYa revisa los documentos de guías y negocios (certificados, RUC). Solo los ve administración, no se publican y se usan únicamente para verificar.'),
     el('h3', {}, 'Fotos de otras personas'),
     el('p', {}, 'Publica solo fotos propias o con permiso de quienes aparecen. Retiramos contenido que alguien reporte como suyo sin autorización.'),
   ];
@@ -56,6 +58,7 @@ function terminos() {
       'Los lugares marcados como «demostración» son datos de prueba revisados en fuentes públicas; verifica horarios y precios antes de viajar.',
       'Las rutas y tiempos son referenciales. Viaja con precaución y respeta las normas de cada lugar.',
       'Administración puede retirar contenido o suspender cuentas que incumplan estas reglas.',
+      'LlegueYa verifica la acreditación de guías y los datos de negocios para prevenir estafas; dar información falsa es causa de retiro de la cuenta.',
     ]),
   ];
 }

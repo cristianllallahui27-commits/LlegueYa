@@ -490,6 +490,106 @@ try {
     await page.locator('.mapa-grande .pin-etiqueta').first().waitFor();
     await page.screenshot({ path: path.join(out, 'web-mapa.png') });
   });
+  await paso('Guía de turismo: acreditación privada obligatoria, aprobación y propuesta de un lugar', async () => {
+    await page.goto(BASE + '/#/mi-espacio?pestana=negocio');
+    assert.equal(await page.locator('.planes-negocio .plan-guia, .planes-negocio .plan-guia_prueba').count(), 0);   // el público no ve los planes de guía
+    await page.getByRole('button', { name: 'Registrarme como guía' }).click();   // abre el formulario con el rubro «Guía de turismo»
+    const ventana = page.locator('dialog.dialogo-negocio');
+    await ventana.waitFor();
+    const acred = ventana.locator('fieldset', { hasText: 'Acreditación de guía de turismo' });
+    await acred.waitFor({ state: 'visible' });
+    await page.getByText('Carné o credencial de guía oficial vigente (MINCETUR / DIRCETUR)', { exact: true }).waitFor();
+    await ventana.getByText('Pedimos tu certificado para proteger a los viajeros de estafas.').waitFor();
+    const opciones = await page.locator('#neg-plan option').allInnerTexts();
+    assert.equal(opciones.length, 2);                                                                              // solo los planes de guía
+    assert.ok(opciones[0].startsWith('Prueba Guía') && opciones[1].startsWith('Plan Guía'));
+    assert.equal(await page.locator('#neg-plan').inputValue(), 'guia_prueba');
+    await ventana.getByText('Disponible con el Plan Guía').first().waitFor();                  // la prueba bloquea fotos, local, libro y enlace
+    assert.equal(await page.locator('#gf-enlace').isDisabled(), true);
+    await page.fill('#neg-nombre', 'Wilber Quispe, guía oficial');
+    await page.fill('#neg-ruc', '20100055237');
+    await page.fill('#neg-desc', 'Guía oficial en Huamanga, Wari y Vilcashuamán.');
+    await page.fill('#neg-contacto', '966 000 333');
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await page.locator('#aviso').getByText('Escribe tu nombre completo tal como figura').waitFor({ state: 'visible' });   // la identificación es obligatoria desde el inicio
+    await page.fill('#acred-nombre', 'Wilber Quispe Huamán');
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await page.locator('#aviso').getByText('Escribe un número de carné válido').waitFor({ state: 'visible' });
+    await page.fill('#acred-carne', 'gt-12345');
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await page.locator('#aviso').getByText('Sube tu acreditación de guía').waitFor({ state: 'visible' });   // sin certificado no se envía
+    await acred.locator('input[type=file]').setInputFiles(foto);
+    await acred.getByText('e2e-foto.jpg').waitFor();
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await page.locator('#aviso').getByText('Escribe tu apodo o nombre de guía').waitFor({ state: 'visible' });   // en la prueba todo lo básico es obligatorio
+    await page.fill('#gf-apodo', 'Wilber');
+    await page.locator('input[name=gf_servicio][value=arqueologia]').check();
+    await page.fill('#gf-anios', '8');
+    await page.fill('#gf-exp', 'Guío en Wari y Quinua desde hace años.');
+    await page.locator('.guia-lugares-lista input').first().check();
+    await page.fill('#gf-plus', 'Recorridos al amanecer en quechua y español');
+    await page.fill('#gf-numero', '966 000 111');
+    await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();
+    await confirmarEn(page);
+    await ventana.waitFor({ state: 'detached' });
+    await page.goto(BASE + '/#/admin?seccion=negocios');
+    const tarjeta = page.locator('.admin-fila', { hasText: 'Wilber Quispe, guía oficial' });
+    await tarjeta.getByText('Acreditación del guía').waitFor();
+    const enlace = await tarjeta.getByRole('link', { name: 'Ver acreditación' }).getAttribute('href');
+    assert.match(enlace, /^\/api\/v1\/publicidad\/acreditaciones\/acred-[0-9a-f]{32}\.jpg$/);
+    assert.equal((await page.request.get(BASE + enlace)).status(), 200);                  // administración la ve
+    const anon = await browser.newContext();
+    assert.equal((await anon.request.get(BASE + enlace)).status(), 401);                  // el público no
+    await anon.close();
+    for (const caja of await tarjeta.locator('input[type=checkbox]').all()) { await caja.check(); await page.waitForTimeout(150); }
+    await tarjeta.getByRole('button', { name: 'Aprobar' }).click();
+    await confirmarEn(page);
+    await page.locator('.admin-fila', { hasText: 'Wilber Quispe, guía oficial' }).getByText('aprobada').waitFor();
+    // Ya acreditado: la Prueba Guía empieza al aprobar; «Mi negocio» ofrece proponer un lugar (solo Arqueología o Naturaleza).
+    await page.goto(BASE + '/#/mi-espacio?pestana=negocio');
+    await page.getByText('Tu Prueba Guía termina en').first().waitFor();
+    await page.getByRole('button', { name: 'Proponer un lugar' }).click();
+    const propuesta = page.locator('dialog.dialogo-negocio');
+    await propuesta.waitFor();
+    assert.deepEqual(await propuesta.locator('#prop-tipo option').allInnerTexts(), ['Arqueología', 'Naturaleza']);
+    await propuesta.locator('#prop-nombre').fill('Mirador de Pampa Galeras');
+    await propuesta.locator('#prop-destino').fill('Lucanas');
+    await propuesta.locator('#prop-desc').fill('Llanura alta con vicuñas y vistas amplias del altiplano.');
+    await propuesta.locator('.mapa-selector').click({ position: { x: 200, y: 120 } });
+    await propuesta.getByText('Ubicación marcada').waitFor();
+    await propuesta.getByRole('button', { name: 'Enviar a revisión' }).click();
+    await page.locator('#aviso').getByText('Sube al menos una foto del lugar').waitFor({ state: 'visible' });
+    await propuesta.locator('input[type=file]').setInputFiles(foto);
+    await propuesta.locator('.foto-negocio img').waitFor();
+    await propuesta.getByRole('button', { name: 'Enviar a revisión' }).click();
+    await confirmarEn(page);
+    await page.locator('.propuestas-guia').getByText('En revisión').waitFor();                  // queda en revisión, no se publica sola
+    assert.equal((await page.request.get(BASE + '/api/v1/catalogo/lugares/mirador-de-pampa-galeras')).status(), 404);
+    await page.goto(BASE + '/#/admin?seccion=lugares');                                           // administración la revisa y la publica
+    const propuesto = page.locator('.propuestos-guias .fila-lugar', { hasText: 'Mirador de Pampa Galeras' });
+    await propuesto.waitFor();
+    await propuesto.getByRole('button', { name: 'Publicar', exact: true }).click();
+    await confirmarEn(page);
+    await page.locator('.propuestos-guias').waitFor({ state: 'detached' });
+    await page.goto(BASE + '/#/lugar/mirador-de-pampa-galeras');
+    await page.locator('.aporte-guia', { hasText: 'Aportado por guía acreditado: Wilber Quispe, guía oficial' }).waitFor();
+    await page.goto(BASE + '/#/admin?seccion=lugares');
+    await page.getByRole('button', { name: 'Aportados por guías (1)' }).click();
+    const fila = page.locator('.fila-lugar', { hasText: 'Mirador de Pampa Galeras' });
+    await fila.getByText('Aportado por guía: Wilber Quispe, guía oficial').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('.fila-lugar').length === 1);   // el filtro deja solo los de guías
+    await page.goto(BASE + '/#/servicios?rubro=guia');
+    await page.locator('.ficha-guia').waitFor();
+    await page.getByText('Guía verificado').first().waitFor();
+    await page.getByText('Recorridos al amanecer en quechua y español').first().waitFor();                       // «Mi plus» destacado
+    assert.equal(await page.locator('.ficha-guia a[href^="https://wa.me/51966000111"]').count(), 1);               // un solo número: WhatsApp...
+    assert.equal(await page.locator('.ficha-guia a[href="tel:+51966000111"]').count(), 1);                         // ...y Llamar
+    await page.goto(BASE + '/#/admin?seccion=guias');
+    const guia = page.locator('.admin-fila', { hasText: 'Wilber Quispe, guía oficial' });
+    await guia.getByRole('button', { name: 'Editar mi ficha' }).waitFor();
+    await guia.getByText('Acreditación del guía').waitFor();
+    await page.screenshot({ path: path.join(out, 'web-guia.png') });
+  });
   await paso('Móvil sin desbordes y movimiento reducido', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });

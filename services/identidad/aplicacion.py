@@ -6,7 +6,9 @@ import logging
 import secrets
 import time
 from typing import Protocol
-from .dominio import (FOTO_MAX_BYTES, MIME_FOTO, NOMBRE_FOTO, UUID, DatosInvalidos, url_foto, clave_de_avatar, detectar_formato_foto,
+from datetime import datetime, timezone
+from .dominio import (ALIAS_ESPERA, ALIAS_HISTORIAL_MAX, FOTO_MAX_BYTES, MIME_FOTO, NOMBRE_FOTO, UUID, DatosInvalidos, LimiteAlias, normalizar_alias,
+                      NOMBRE_NEUTRO, nombre_publico_de, validar_alias, url_foto, clave_de_avatar, detectar_formato_foto,
                       CLAVE_INCORRECTA, CODIGO_BLOQUEADO, CODIGO_INVALIDO, CODIGO_USADO_MISMA_CLAVE, CUENTA_BLOQUEADA, CUENTA_SUSPENDIDA,
                       MENSAJE_GENERICO, AuthError, Credencial, Usuario, validar_clave, validar_codigo, validar_correo, validar_nombre)
 
@@ -67,6 +69,11 @@ class Acceso:
         self.sesiones = {}
         self.suspendidos = {}   # usuario_id -> motivo (decisión administrativa)
         self.conocidos = {}     # usuario_id -> Usuario (cuentas que ya entraron; para el panel admin)
+        self.aliases = {}       # usuario_id -> seudónimo: respaldo en memoria si el proveedor no lo guarda (cuentas simuladas)
+        self.historiales = {}   # usuario_id -> cambios de seudónimo (mismo respaldo)
+        self.neutros = set()    # usuarios a quienes administración retiró el seudónimo (mismo respaldo)
+        self.alias_en_curso = set()   # un solo cambio de seudónimo a la vez por persona
+        self.al_cambiar_nombre = None   # puerto opcional: callable(usuario_id, nombre_publico) que actualiza las copias del nombre (Comunidad)
         self.fallos_codigo = {}  # correo -> (fallos, hasta) de códigos de verificación
         self.fallos_clave = {}   # correo -> (fallos, hasta): bloqueo por cuenta contra adivinar claves
         self.recuperaciones = {}  # correo -> hasta: enfriamiento silencioso entre envíos de códigos de recuperación
@@ -298,11 +305,134 @@ class Acceso:
         if usuario.id in self.suspendidos:
             self.salir(session)
             raise AuthError()
-        return self._con_foto(usuario)
+        return self._con_perfil(usuario)
 
-    def _con_foto(self, usuario):
+    def _con_perfil(self, usuario):
+        """Foto vigente y nombre público: `nombre` pasa a ser el seudónimo (si existe) y el nombre real queda en `nombre_real`."""
         clave = self.fotos.get(usuario.id)
-        return dataclasses.replace(usuario, avatar=url_foto(usuario.id, clave)) if clave else usuario
+        real = usuario.nombre_real or usuario.nombre
+        alias = usuario.alias or self.aliases.get(usuario.id)
+        neutro = not alias and (usuario.neutro or usuario.id in self.neutros)
+        return dataclasses.replace(usuario, nombre=alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(real)), alias=alias,
+                                   neutro=neutro, nombre_real=real, **({'avatar': url_foto(usuario.id, clave)} if clave else {}))
+
+    def publico(self, usuario):
+        """Usuario tal como lo ven los demás (nombre público resuelto) más sus datos propios; para la capa HTTP y el panel admin."""
+        return self._con_perfil(usuario)
+
+    # --- seudónimo (nombre público) ------------------------------------------
+    @property
+    def _alias_en_proveedor(self):
+        return getattr(self.proveedor, 'fotos_persistentes', False)
+
+    async def _historial(self, usuario_id):
+        if self._alias_en_proveedor:
+            return list((await self.proveedor.ficha_admin(usuario_id))['historial'])
+        return list(self.historiales.get(usuario_id, []))
+
+    async def _guardar_alias(self, usuario_id, alias, historial, neutro=False):
+        historial = historial[-ALIAS_HISTORIAL_MAX:]
+        if self._alias_en_proveedor:
+            await self.proveedor.fijar_alias(usuario_id, alias, historial, neutro)
+        self.historiales[usuario_id] = historial
+        if alias and not self._alias_en_proveedor:
+            self.aliases[usuario_id] = alias
+        else:
+            self.aliases.pop(usuario_id, None)
+        (self.neutros.add if neutro else self.neutros.discard)(usuario_id)
+        conocido = self.conocidos.get(usuario_id)
+        if conocido is not None:   # el panel admin y la próxima lectura ven el cambio sin esperar a otro inicio de sesión
+            self.conocidos[usuario_id] = dataclasses.replace(conocido, alias=alias, neutro=neutro)
+
+    async def _avisar_nombre(self, usuario_id, nombre):
+        """Actualiza las copias del nombre público (p. ej. el autor en Comunidad). Mejor esfuerzo: al publicar de nuevo se corrige solo."""
+        if self.al_cambiar_nombre is None:
+            return
+        try:
+            await asyncio.to_thread(self.al_cambiar_nombre, usuario_id, nombre)
+        except Exception as ex:  # noqa: BLE001
+            log.warning('seudónimo: no se pudo actualizar el nombre público en las copias (%s)', type(ex).__name__)
+
+    async def cambiar_alias(self, usuario, alias):
+        """Fija, cambia o quita (`alias` vacío o None) el seudónimo de quien tiene la sesión. Devuelve el Usuario ya actualizado.
+
+        Poner o cambiar: 3 a 30 caracteres permitidos, sin imitar a la plataforma y como máximo una vez cada 7 días.
+        Quitarlo (volver al nombre real) no tiene espera ni la reinicia.
+        """
+        quitar = alias is None or (isinstance(alias, str) and not alias.strip())
+        nuevo = None if quitar else validar_alias(alias)
+        if nuevo == usuario.alias and not (quitar and usuario.neutro):
+            return usuario
+        if usuario.id in self.alias_en_curso:
+            raise LimiteAlias('Estamos guardando tu seudónimo. Espera un momento.')
+        self.alias_en_curso.add(usuario.id)
+        try:
+            historial = await self._historial(usuario.id)
+            ahora = int(self.reloj())
+            if nuevo is not None:
+                for h in historial:
+                    if h.get('por') == 'administracion' and h.get('retirado') and normalizar_alias(h['retirado']) == normalizar_alias(nuevo):
+                        raise DatosInvalidos('Administración retiró ese seudónimo. Elige otro.')
+                # Tras un retiro de administración la persona puede elegir otro enseguida: cuentan solo los cambios posteriores.
+                desde = max((i + 1 for i, h in enumerate(historial) if h.get('por') == 'administracion'), default=0)
+                ultimo = max((h['ts'] for h in historial[desde:] if h.get('por') == 'usuario' and h.get('alias')), default=0)
+                if ultimo and ahora < ultimo + ALIAS_ESPERA:
+                    hasta = ultimo + ALIAS_ESPERA
+                    fecha = datetime.fromtimestamp(hasta, timezone.utc).strftime('%d/%m/%Y')
+                    raise LimiteAlias(f'Solo puedes cambiar tu seudónimo una vez cada 7 días. Podrás hacerlo de nuevo el {fecha}.', hasta)
+            historial.append({'alias': nuevo, 'ts': ahora, 'por': 'usuario'})
+            await self._guardar_alias(usuario.id, nuevo, historial)
+        finally:
+            self.alias_en_curso.discard(usuario.id)
+        publico = nuevo or nombre_publico_de(usuario.nombre_real or usuario.nombre)
+        await self._avisar_nombre(usuario.id, publico)
+        self.recientes = {k: v for k, v in self.recientes.items() if v[0].id != usuario.id}
+        return dataclasses.replace(usuario, nombre=publico, alias=nuevo, neutro=False)
+
+    async def quitar_alias_admin(self, usuario_id):
+        """Administración retira el seudónimo de una cuenta. Devuelve (alias retirado, nombre público ahora) o None si no tenía.
+
+        No se publica el nombre real: se muestra «Viajero» hasta que la persona elija otro seudónimo o pida usar su nombre real.
+        """
+        if usuario_id in self.alias_en_curso:
+            raise LimiteAlias('La persona está cambiando su seudónimo en este momento. Inténtalo de nuevo.')
+        self.alias_en_curso.add(usuario_id)
+        try:
+            ficha = await self.identidad_admin(usuario_id)
+            if ficha is None or not ficha['alias']:
+                return None
+            historial = await self._historial(usuario_id)
+            historial.append({'alias': None, 'ts': int(self.reloj()), 'por': 'administracion', 'retirado': ficha['alias']})
+            await self._guardar_alias(usuario_id, None, historial, neutro=True)
+        finally:
+            self.alias_en_curso.discard(usuario_id)
+        await self._avisar_nombre(usuario_id, NOMBRE_NEUTRO)
+        self.recientes = {k: v for k, v in self.recientes.items() if v[0].id != usuario_id}
+        return ficha['alias'], NOMBRE_NEUTRO
+
+    async def identidad_admin(self, usuario_id):
+        """Quién está detrás de un perfil: nombre real, correo, seudónimo e historial. Solo para administración (lo exige la capa HTTP)."""
+        if not UUID.match(usuario_id or ''):
+            return None
+        conocido = self.conocidos.get(usuario_id)
+        datos = None
+        if self._alias_en_proveedor:
+            try:
+                datos = await self.proveedor.ficha_admin(usuario_id)
+            except AuthError:
+                datos = None
+        if datos is None and conocido is None:
+            return None
+        base = datos or {'nombre_real': conocido.nombre_real or conocido.nombre, 'correo': conocido.correo, 'alias': conocido.alias,
+                         'neutro': conocido.neutro, 'historial': self.historiales.get(usuario_id, []), 'metodo': None, 'creado': None, 'ultimo_acceso': None}
+        alias = base['alias'] or self.aliases.get(usuario_id)
+        historial = [{'alias': h.get('alias'), 'retirado': h.get('retirado'), 'por': h.get('por'),
+                      'fecha': datetime.fromtimestamp(h['ts'], timezone.utc).isoformat()} for h in base['historial']]
+        neutro = not alias and (base.get('neutro') or usuario_id in self.neutros)
+        return {'id': usuario_id, 'nombre_real': base['nombre_real'], 'correo': base['correo'], 'alias': alias,
+                'nombre_publico': alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(base['nombre_real'])), 'metodo': base['metodo'], 'creado_en': base['creado'],
+                'ultimo_acceso': base['ultimo_acceso'], 'suspendida': usuario_id in self.suspendidos,
+                'motivo_suspension': self.suspendidos.get(usuario_id, ''), 'historial': historial}
 
     # --- foto de perfil ------------------------------------------------------
     @property

@@ -19,6 +19,20 @@ class RepositorioMemoria:
 
     def guardar_autor(self, autor):
         self._autores[autor.id] = autor
+        self._sincronizar(autor)
+
+    def renombrar_autor(self, autor_id, nombre):
+        """Cambia solo el nombre público de un autor que ya existe (el seudónimo); conserva su avatar."""
+        actual = self._autores.get(autor_id)
+        if actual is not None:
+            self.guardar_autor(replace(actual, nombre=nombre))
+
+    def _sincronizar(self, autor):
+        """Como en PostgreSQL (el nombre se lee del autor, no de cada fila): las publicaciones y comentarios viejos muestran el nombre vigente."""
+        for col in (self.pubs, self.coms):
+            for k, x in list(col.items()):
+                if x.autor.id == autor.id and x.autor != autor:
+                    col[k] = replace(x, autor=autor)
 
     def crear_publicacion(self, p):
         self.pubs[p.id] = p
@@ -238,6 +252,11 @@ class RepositorioPostgres:
             """insert into comunidad.autor(usuario_id, nombre_visible, avatar_url) values (%s,%s,%s)
                on conflict (usuario_id) do update set nombre_visible=excluded.nombre_visible,
                avatar_url=excluded.avatar_url""", (a.id, a.nombre, a.avatar)))
+
+    def renombrar_autor(self, autor_id, nombre):
+        """Cambia solo el nombre público (seudónimo) de un autor que ya existe; las publicaciones lo leen por unión, sin copias."""
+        self._run(autor_id, lambda c: c.execute(
+            "update comunidad.autor set nombre_visible=%s, actualizado_en=now() where usuario_id=%s", (nombre[:100], autor_id)))
 
     def crear_publicacion(self, p):
         self._run(p.autor.id, lambda c: c.execute(

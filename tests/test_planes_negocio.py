@@ -37,8 +37,8 @@ def aprobar(pub, s):
 def test_planes_iniciales_y_beneficios_crecientes(pub):
     planes = pub.planes()
     assert [(p.nombre, p.nivel, str(p.precio)) for p in planes] == [
-        ('Básico', 'basico', '0.00'), ('Plus', 'plus', '25.00'), ('Premium', 'premium', '59.00')]
-    assert [p.duracion_dias for p in planes] == [30, 30, 365] and pub.crear_plan('Plus USD', '', '6', 30, moneda='usd').moneda == 'USD'
+        ('Básico', 'basico', '0.00'), ('Plus', 'plus', '25.00'), ('Premium', 'premium', '59.00'), ('Prueba Guía', 'guia_prueba', '0.00'), ('Plan Guía', 'guia', '20.00')]
+    assert [p.duracion_dias for p in planes] == [0, 30, 365, 20, 365] and pub.crear_plan('Plus USD', '', '6', 30, moneda='usd').moneda == 'USD'
     with pytest.raises(ReglaPublicidad):
         pub.crear_plan('Euros', '', '6', 30, moneda='EUR')
     b, p, m = NIVELES['basico'], NIVELES['plus'], NIVELES['premium']

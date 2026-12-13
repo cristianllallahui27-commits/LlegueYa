@@ -1,9 +1,10 @@
 """Adaptadores del Catálogo: memoria (demostración), PostgreSQL/Supabase y caché."""
 import time
+from dataclasses import replace
 from datetime import date
 from typing import Optional
 from .terminales import Terminal
-from .dominio import Foto, Lugar
+from .dominio import DatosLugarInvalidos, Foto, Lugar
 
 
 class RepositorioMemoria:
@@ -20,12 +21,23 @@ class RepositorioMemoria:
     def listar_admin(self):
         return [(l, self._estados[i]) for i, l in self._lugares.items()]
 
-    def guardar(self, lugar):
+    def guardar(self, lugar, estado='publicado'):
         self._lugares[lugar.id] = lugar
-        self._estados[lugar.id] = 'publicado'
+        self._estados[lugar.id] = estado
+
+    def guardar_aporte(self, lugar, guia_id):
+        """Lugar propuesto por un guía acreditado: queda EN REVISIÓN (no es público hasta que administración lo publique)."""
+        self.guardar(lugar, 'en_revision')
 
     def cambiar_estado(self, lugar_id, estado):
         self._estados[lugar_id] = estado
+        l = self._lugares.get(lugar_id)
+        if l is not None and estado == 'publicado' and l.motivo_rechazo:
+            self._lugares[lugar_id] = replace(l, motivo_rechazo='')
+
+    def rechazar(self, lugar_id, motivo):
+        self._estados[lugar_id] = 'rechazado'
+        self._lugares[lugar_id] = replace(self._lugares[lugar_id], motivo_rechazo=motivo)
 
     def eliminar(self, lugar_id):
         self._lugares.pop(lugar_id, None)
@@ -116,8 +128,16 @@ class RepositorioEnCache:
     def listar_admin(self):
         return self.repositorio.listar_admin()
 
-    def guardar(self, lugar):
-        self.repositorio.guardar(lugar)
+    def guardar(self, lugar, estado='publicado'):
+        self.repositorio.guardar(lugar, estado)
+        self.invalidar()
+
+    def rechazar(self, lugar_id, motivo):
+        self.repositorio.rechazar(lugar_id, motivo)
+        self.invalidar()
+
+    def guardar_aporte(self, lugar, guia_id):
+        self.repositorio.guardar_aporte(lugar, guia_id)
         self.invalidar()
 
     def cambiar_estado(self, lugar_id, estado):
@@ -132,7 +152,7 @@ class RepositorioEnCache:
 SQL_LUGARES = """
 select l.id::text, l.slug, l.nombre, l.tipo, d.nombre as destino, coalesce(l.zona, d.zona), l.resumen, l.descripcion,
        l.lat::float, l.lon::float, l.como_llegar, l.recomendaciones, l.altitud_m, l.fuente_url, l.revisado_en,
-       l.entrada_costo, l.entrada_compra, l.entrada_url,
+       l.entrada_costo, l.entrada_compra, l.entrada_url, l.aportado_por, l.aportado_nombre, l.aportado_en, l.motivo_rechazo,
        coalesce(json_agg(json_build_object('url', f.url, 'autor', f.autor, 'licencia', f.licencia,
                 'fuente_url', f.fuente_url, 'descripcion', f.descripcion) order by f.orden)
                 filter (where f.id is not null), '[]') as fotos
@@ -188,7 +208,7 @@ class RepositorioPostgres:
             return [(self._a_lugar(f[:-1]), f[-1]) for f in cur.fetchall()]
         return self._admin(q)
 
-    def guardar(self, l):
+    def guardar(self, l, estado='publicado'):
         def q(cur):
             cur.execute("""insert into catalogo.destino(nombre, zona, estado) values (%s, 'Ayacucho', 'publicado')
                            on conflict (nombre, zona) do update set estado = 'publicado', actualizado_en = now()
@@ -196,27 +216,64 @@ class RepositorioPostgres:
             destino_id = cur.fetchone()[0]
             cur.execute("""insert into catalogo.lugar(id, destino_id, tipo, nombre, descripcion, lat, lon, estado, fuente_url,
                                revisado_en, slug, zona, resumen, como_llegar, recomendaciones, altitud_m,
-                               entrada_costo, entrada_compra, entrada_url)
-                           values (%s,%s,%s,%s,%s,%s,%s,'publicado',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                               entrada_costo, entrada_compra, entrada_url, aportado_por, aportado_nombre, aportado_en)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                            on conflict (id) do update set destino_id = excluded.destino_id, tipo = excluded.tipo,
                                nombre = excluded.nombre, descripcion = excluded.descripcion, lat = excluded.lat,
-                               lon = excluded.lon, estado = 'publicado', fuente_url = excluded.fuente_url,
+                               lon = excluded.lon, estado = excluded.estado, fuente_url = excluded.fuente_url,
                                revisado_en = excluded.revisado_en, zona = excluded.zona, resumen = excluded.resumen,
                                como_llegar = excluded.como_llegar, recomendaciones = excluded.recomendaciones,
                                altitud_m = excluded.altitud_m, entrada_costo = excluded.entrada_costo,
-                               entrada_compra = excluded.entrada_compra, entrada_url = excluded.entrada_url, actualizado_en = now(), version = catalogo.lugar.version + 1""",
-                        (l.id, destino_id, l.tipo, l.nombre, l.descripcion, l.lat, l.lon, l.fuente_url or None,
+                               entrada_compra = excluded.entrada_compra, entrada_url = excluded.entrada_url,
+                               aportado_por = excluded.aportado_por, aportado_nombre = excluded.aportado_nombre,
+                               aportado_en = excluded.aportado_en, actualizado_en = now(), version = catalogo.lugar.version + 1""",
+                        (l.id, destino_id, l.tipo, l.nombre, l.descripcion, l.lat, l.lon, estado, l.fuente_url or None,
                          l.revisado_en, l.slug, l.zona, l.resumen, l.como_llegar, list(l.recomendaciones), l.altitud_m,
-                         l.entrada_costo, l.entrada_compra, l.entrada_url))
+                         l.entrada_costo, l.entrada_compra, l.entrada_url, l.aportado_por, l.aportado_nombre or '', l.aportado_en))
             cur.execute('delete from catalogo.foto_externa where lugar_id = %s', (l.id,))
             for i, f in enumerate(l.fotos):
                 cur.execute("""insert into catalogo.foto_externa(lugar_id, orden, url, autor, licencia, fuente_url, descripcion)
                                values (%s,%s,%s,%s,%s,%s,%s)""", (l.id, i, f.url, f.autor, f.licencia, f.fuente_url, f.descripcion))
         self._admin(q)
 
+    def guardar_aporte(self, l, guia_id):
+        """Un guía acreditado propone un lugar SIN permisos de administración: solo INSERT, con las políticas `*_guia`
+        (app.guia_id = quien propone; tipo arqueológico o natural; el lugar nuevo lleva su nombre como autor)."""
+        try:
+            self._insertar_aporte(l, guia_id)
+        except Exception as ex:
+            if type(ex).__name__ == 'UniqueViolation':
+                raise DatosLugarInvalidos('Ya existe un lugar con ese nombre o enlace. Cambia el nombre e inténtalo de nuevo.')
+            raise
+
+    def _insertar_aporte(self, l, guia_id):
+        with self.conectar(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute('set local role svc_catalogo')
+            cur.execute("select set_config('app.guia_id', %s, true)", (str(guia_id),))
+            cur.execute("select id from catalogo.destino where nombre = %s and zona = 'Ayacucho' and estado = 'publicado'", (l.destino,))
+            fila = cur.fetchone()
+            if fila is None:
+                cur.execute("insert into catalogo.destino(nombre, zona, estado) values (%s, 'Ayacucho', 'publicado') returning id", (l.destino,))
+                fila = cur.fetchone()
+            cur.execute("""insert into catalogo.lugar(id, destino_id, tipo, nombre, descripcion, lat, lon, estado, fuente_url,
+                               revisado_en, slug, zona, resumen, como_llegar, recomendaciones, altitud_m,
+                               entrada_costo, entrada_compra, entrada_url, aportado_por, aportado_nombre, aportado_en)
+                           values (%s,%s,%s,%s,%s,%s,%s,'en_revision',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (l.id, fila[0], l.tipo, l.nombre, l.descripcion, l.lat, l.lon, l.fuente_url or None,
+                         l.revisado_en, l.slug, l.zona, l.resumen, l.como_llegar, list(l.recomendaciones), l.altitud_m,
+                         l.entrada_costo, l.entrada_compra, l.entrada_url, guia_id, l.aportado_nombre or '', l.aportado_en))
+            for i, f in enumerate(l.fotos):
+                cur.execute("""insert into catalogo.foto_externa(lugar_id, orden, url, autor, licencia, fuente_url, descripcion)
+                               values (%s,%s,%s,%s,%s,%s,%s)""", (l.id, i, f.url, f.autor, f.licencia, f.fuente_url, f.descripcion))
+
     def cambiar_estado(self, lugar_id, estado):
         self._admin(lambda cur: cur.execute(
-            'update catalogo.lugar set estado = %s, actualizado_en = now() where id = %s', (estado, lugar_id)))
+            "update catalogo.lugar set estado = %s, motivo_rechazo = case when %s = 'publicado' then '' else motivo_rechazo end, "
+            'actualizado_en = now() where id = %s', (estado, estado, lugar_id)))
+
+    def rechazar(self, lugar_id, motivo):
+        self._admin(lambda cur: cur.execute(
+            "update catalogo.lugar set estado = 'rechazado', motivo_rechazo = %s, actualizado_en = now() where id = %s", (motivo, lugar_id)))
 
     def eliminar(self, lugar_id):
         def q(cur):
@@ -228,16 +285,17 @@ class RepositorioPostgres:
     @staticmethod
     def _a_lugar(f) -> Lugar:
         (id_, slug, nombre, tipo, destino, zona, resumen, descripcion, lat, lon,
-         como_llegar, recomendaciones, altitud, fuente_url, revisado, entrada_costo, entrada_compra, entrada_url, fotos) = f
+         como_llegar, recomendaciones, altitud, fuente_url, revisado, entrada_costo, entrada_compra, entrada_url,
+         aportado_por, aportado_nombre, aportado_en, motivo, fotos) = f
         return Lugar(
             id=id_, slug=slug, nombre=nombre, tipo=tipo, destino=destino, zona=zona,
             resumen=resumen or '', descripcion=descripcion, lat=lat, lon=lon,
             fotos=tuple(Foto(**x) for x in fotos), como_llegar=como_llegar or '',
             recomendaciones=tuple(recomendaciones or ()), altitud_m=altitud,
-            fuente='Fuentes públicas citadas en la ficha', fuente_url=fuente_url or '',
+            fuente=f'Aportado por guía acreditado: {aportado_nombre}' if aportado_por else 'Fuentes públicas citadas en la ficha', fuente_url=fuente_url or '',
             revisado_en=revisado.date() if hasattr(revisado, 'date') else revisado,
             demostracion=False, entrada_costo=entrada_costo or '', entrada_compra=entrada_compra or '',
-            entrada_url=entrada_url or '',
+            entrada_url=entrada_url or '', aportado_por=aportado_por, aportado_nombre=aportado_nombre or '', aportado_en=aportado_en, motivo_rechazo=motivo or '',
         )
 
 

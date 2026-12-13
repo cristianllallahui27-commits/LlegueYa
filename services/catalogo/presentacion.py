@@ -15,7 +15,8 @@ from .geo import crear_router_geo
 from .infraestructura import AjustesMemoria
 from .musica import AVISO_MAX_BYTES, CLAVE_SONIDO_AVISO, SONIDO_AVISO_ORIGINAL, Musica, detectar_medio, rango_bytes
 from .transporte import crear_router_transporte
-from .dominio import DatosLugarInvalidos, LugarNoEncontrado, TIPOS
+from services.compartido.limite import LimiteSimple
+from .dominio import DatosLugarInvalidos, GuiaNoAcreditado, LimiteAportes, LugarNoEncontrado, TIPOS
 
 # Respuestas públicas: el navegador guarda 60 s y el CDN (Cloudflare) 5 min.
 CACHE_PUBLICA = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
@@ -44,6 +45,7 @@ def vista_previa(l):
         'id': l.id, 'slug': l.slug, 'nombre': l.nombre, 'tipo': l.tipo, 'destino': l.destino,
         'zona': l.zona, 'resumen': l.resumen, 'portada': foto_json(l.portada),
         'fotos_total': len(l.fotos), 'lat': l.lat, 'lon': l.lon, 'demostracion': l.demostracion,
+        'aportado_por_guia': l.aportado_nombre or None,   # nombre del guía acreditado que lo aportó (nunca su id)
     }
 
 
@@ -100,8 +102,26 @@ class LugarEntrada(BaseModel):
     entrada_url: str = Field('', max_length=500)
 
 
+class PropuestaEntrada(BaseModel):
+    """Lugar que propone un guía acreditado: solo arqueología o naturaleza, con foto y punto en el mapa."""
+    nombre: str = Field(max_length=120)
+    tipo: str = Field(max_length=20)
+    destino: str = Field(max_length=120)
+    resumen: str = Field('', max_length=280)
+    descripcion: str = Field(max_length=4000)
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    como_llegar: str = Field('', max_length=1000)
+    fuente_url: str = Field('', max_length=500)   # fuente o referencia opcional (https)
+    fotos: list[FotoEntrada] = Field(default_factory=list, max_length=8)
+
+
 class EstadoEntrada(BaseModel):
     publicado: bool
+
+
+class RechazoEntrada(BaseModel):
+    motivo: str = Field(max_length=200)
 
 
 def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=None, almacen=None, ajustes=None) -> APIRouter:
@@ -111,6 +131,7 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
     sonido_aviso = Musica(ajustes, almacen, clave=CLAVE_SONIDO_AVISO, original=SONIDO_AVISO_ORIGINAL, max_bytes=AVISO_MAX_BYTES,
                           nombre_por_defecto='Sonido de notificaciones', cache=musica._cache)
     router = APIRouter(prefix='/api/v1/catalogo')
+    limite_fotos_guia = LimiteSimple(maximo=30, ventana=3600.0)   # fotos que un guía puede subir por hora
 
     @router.get('/lugares')
     def lugares(request: Request, tipo: Optional[str] = None, q: str = Query('', max_length=80),
@@ -169,6 +190,61 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
             return JSONResponse({'detail': 'Inicia sesión para ver tus lugares guardados.', 'requiere_sesion': True}, status_code=401)
         return {'items': [vista_previa(l) for l in catalogo.mis_favoritos(u.id)]}
 
+    async def guardar_foto_subida(foto):
+        datos = await foto.read(FOTO_MAX_BYTES + 1)
+        if len(datos) > FOTO_MAX_BYTES:
+            return JSONResponse({'detail': 'La foto supera los 5 MB.'}, status_code=413)
+        formato = detectar_formato(datos)
+        if formato is None:
+            return JSONResponse({'detail': 'Solo se aceptan fotos JPG, PNG o WebP.'}, status_code=422)
+        nombre = f'{uuid.uuid4().hex}.{formato[0]}'
+        await run_in_threadpool(almacen.guardar, nombre, datos, formato[1])
+        return JSONResponse({'url': f'/api/v1/catalogo/fotos/{nombre}'}, status_code=201)
+
+    # ------------------------------------------------------------ Guía de turismo acreditado
+    async def guia(request):
+        """(usuario, None) si es un guía acreditado; si no, (None, respuesta de error)."""
+        u = await verificar(request)
+        if u is None:
+            return None, JSONResponse({'detail': 'Inicia sesión.', 'requiere_sesion': True}, status_code=401)
+        if not await run_in_threadpool(catalogo.guia_acreditado, u.id):
+            return None, JSONResponse({'detail': 'Solo los guías de turismo acreditados pueden proponer lugares.'}, status_code=403)
+        return u, None
+
+    @router.post('/lugares/propuestos')
+    async def proponer(request: Request, entrada: PropuestaEntrada):
+        u, r = await guia(request)
+        if r:
+            return r
+        try:
+            l = await run_in_threadpool(catalogo.proponer_lugar, u.id, entrada.model_dump())
+        except GuiaNoAcreditado as ex:
+            return JSONResponse({'detail': str(ex)}, status_code=403)
+        except LimiteAportes as ex:
+            return JSONResponse({'detail': str(ex)}, status_code=429)
+        except DatosLugarInvalidos as ex:
+            return JSONResponse({'detail': str(ex)}, status_code=422)
+        return JSONResponse({**detalle(l), 'estado': 'en_revision'}, status_code=201)     # nunca publicado al instante
+
+    @router.get('/mis-propuestas')
+    async def mis_propuestas(request: Request):
+        """Lo que propuso el guía y en qué estado está (en revisión, publicado, rechazado con su motivo, retirado)."""
+        u, r = await guia(request)
+        if r:
+            return r
+        items = await run_in_threadpool(catalogo.mis_propuestas, u.id)
+        return JSONResponse({'items': [{'slug': l.slug, 'nombre': l.nombre, 'tipo': l.tipo, 'estado': e, 'motivo_rechazo': l.motivo_rechazo or None,
+                                        'portada': foto_json(l.portada)} for l, e in items]}, headers={'Cache-Control': 'no-store'})
+
+    @router.post('/lugares/propuestos/fotos')
+    async def proponer_foto(request: Request, foto: UploadFile = File(...)):
+        u, r = await guia(request)
+        if r:
+            return r
+        if not limite_fotos_guia.permitir(u.id):
+            return JSONResponse({'detail': 'Subiste muchas fotos seguidas. Espera un rato.'}, status_code=429)
+        return await guardar_foto_subida(foto)
+
     # ------------------------------------------------------------ Administración
     async def solo_admin(request):
         u = await verificar(request)
@@ -185,14 +261,15 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
             return JSONResponse({'detail': str(ex)}, status_code=422)
         except LugarNoEncontrado:
             return JSONResponse({'detail': 'No encontramos ese lugar.'}, status_code=404)
-        return JSONResponse({**detalle(l), 'estado': 'publicado'}, status_code=codigo)
+        estado = next((e for x, e in catalogo.lugares_admin() if x.slug == l.slug), 'publicado')
+        return JSONResponse({**detalle(l), 'estado': estado}, status_code=codigo)
 
     @router.get('/admin/lugares')
     async def admin_lugares(request: Request):
         r = await solo_admin(request)
         if r:
             return r
-        return JSONResponse({'items': [{**detalle(l), 'estado': e} for l, e in catalogo.lugares_admin()]},
+        return JSONResponse({'items': [{**detalle(l), 'estado': e, 'motivo_rechazo': l.motivo_rechazo or None} for l, e in catalogo.lugares_admin()]},
                             headers={'Cache-Control': 'no-store'})
 
     @router.post('/admin/lugares')
@@ -210,6 +287,18 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
             return r
         try:
             return {'slug': slug, 'estado': catalogo.cambiar_estado_lugar(slug[:80], entrada.publicado)}
+        except LugarNoEncontrado:
+            return JSONResponse({'detail': 'No encontramos ese lugar.'}, status_code=404)
+
+    @router.post('/admin/lugares/{slug}/rechazar')
+    async def admin_rechazar(slug: str, request: Request, entrada: RechazoEntrada):
+        r = await solo_admin(request)
+        if r:
+            return r
+        try:
+            return {'slug': slug, 'estado': catalogo.rechazar_lugar(slug[:80], entrada.motivo)}
+        except DatosLugarInvalidos as ex:
+            return JSONResponse({'detail': str(ex)}, status_code=422)
         except LugarNoEncontrado:
             return JSONResponse({'detail': 'No encontramos ese lugar.'}, status_code=404)
 
@@ -236,15 +325,7 @@ def crear_router(catalogo: Catalogo, verificar: VerificadorSesion, terminales=No
         r = await solo_admin(request)
         if r:
             return r
-        datos = await foto.read(FOTO_MAX_BYTES + 1)
-        if len(datos) > FOTO_MAX_BYTES:
-            return JSONResponse({'detail': 'La foto supera los 5 MB.'}, status_code=413)
-        formato = detectar_formato(datos)
-        if formato is None:
-            return JSONResponse({'detail': 'Solo se aceptan fotos JPG, PNG o WebP.'}, status_code=422)
-        nombre = f'{uuid.uuid4().hex}.{formato[0]}'
-        await run_in_threadpool(almacen.guardar, nombre, datos, formato[1])
-        return JSONResponse({'url': f'/api/v1/catalogo/fotos/{nombre}'}, status_code=201)
+        return await guardar_foto_subida(foto)
 
     @router.get('/fotos/{nombre}')
     def foto_propia(nombre: str):

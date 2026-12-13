@@ -4,12 +4,15 @@ import { api } from '../api.js';
 import { carruselNegocio } from '../componentes.js';
 import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
-import { fechaLima, limpiarOfertas, precioPlan, precioSoles, rucValido } from '../util.js';
+import { fechaLima, limpiarOfertas, nombreRubro, precioPlan, precioSoles, rucValido } from '../util.js';
 import { mensajePreparando, prepararParaSubir } from '../imagen.js';
 import { t } from '../i18n.js';
 import { botonPagar, ofrecerPago } from '../pagoui.js';
-import { botonVerCarta, campoCartaArchivo, rotuloCarta } from '../negocio-extra.js';
+import { botonVerCarta, campoAcreditacion, campoCartaArchivo, rotuloCarta } from '../negocio-extra.js';
 import { selectorUbicacion } from './mapa.js';
+import { bloqueFichaGuia, insigniaGuiaVerificado } from '../guia-ficha.js';
+import { campoFichaGuia, textoPlanGuia } from '../guia-ficha.js';
+import { diasDePrueba, esNivelGuia, rucGuiaValido } from '../negocio-logica.js';
 
 const SERVICIOS = ['Wifi', 'Desayuno incluido', 'Agua caliente', 'Baño privado', 'Estacionamiento', 'Lavandería',
   'Recojo del hotel', 'Guía bilingüe', 'Atención en quechua', 'Atención en inglés', 'Opciones vegetarianas',
@@ -41,9 +44,11 @@ function tarjetaPlan(plan, nivel, alElegir, opciones = {}) {
   return tarjeta;
 }
 
+// `opciones.guia`: la comparación es la de un guía de turismo (solo planes de guía); si no, esos planes no se ofrecen.
 export function comparacionPlanes(planes, niveles, alElegir, opciones = {}) {
-  const orden = { basico: 0, plus: 1, premium: 2 };
-  const lista = [...planes].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
+  const orden = { basico: 0, plus: 1, guia_prueba: 1, premium: 2, guia: 3 };
+  const visibles = planes.filter(p => (opciones.guia ? esNivelGuia(p.nivel) && !(opciones.actual && p.nivel === 'guia_prueba') : !esNivelGuia(p.nivel)));
+  const lista = [...visibles].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
   return el('div', { class: 'planes-negocio', role: 'group', 'aria-label': t('neg.planes_aria') },
     lista.map(p => tarjetaPlan(p, nivelDe(niveles, p), alElegir, opciones)));
 }
@@ -92,15 +97,21 @@ function seccion(titulo, desde, ...hijos) {
 // ---------------------------------------------------------------- Formulario
 function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alCancelar) {
   let nivel = null;
+  let esGuia = false, planesGuia = null, disponibles = planes.filter(p => !esNivelGuia(p.nivel));
   const requisitos = el('ul', { class: 'requisitos lectura' });
   const rubro = el('select', { id: 'neg-rubro', name: 'rubro', required: true },
-    el('option', { value: '' }, t('neg.elige_rubro')), rubros.map(r => el('option', { value: r.id }, r.nombre)));
+    el('option', { value: '' }, t('neg.elige_rubro')), rubros.map(r => el('option', { value: r.id }, nombreRubro(r.id, r.nombre))));
   rubro.addEventListener('change', () => {
     const r = rubros.find(x => x.id === rubro.value);
     vaciar(requisitos, r ? r.requisitos.map(q => el('li', {}, q)) : []);
     cartaArch.cambiarRubro(rubro.value);          // el rótulo de la carta cambia con el rubro
+    acred.cambiarRubro(rubro.value);              // el guía de turismo sube su acreditación
+    aplicarRubro(rubro.value === 'guia');         // y llena su ficha, con su propio plan
   });
   const cartaArch = campoCartaArchivo();
+  const acred = campoAcreditacion();
+  const fichaGuia = campoFichaGuia();
+  fichaGuia.nodo.hidden = true;
 
   // Descripción con contador según el plan
   const desc = el('textarea', { id: 'neg-desc', name: 'descripcion', rows: 4, required: true, maxlength: 300 });
@@ -171,6 +182,18 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
       el('div', {}, el('label', { class: 'etiqueta', for: 'neg-capacidad' }, t('neg.aforo')), el('input', { id: 'neg-capacidad', name: 'capacidad', type: 'number', min: 0, max: 5000 }))));
   const seccionCarta = seccion(t('neg.carta'), 'Premium', el('p', { class: 'nota' }, t('neg.carta_nota')), carta.nodo);
   const premium = [contactoPremium, servicios, capacidad, seccionCarta];
+  const bloqueSuperiores = el('div', { class: 'bloque-superiores' }, el('h3', { class: 'subtitulo' }, t('neg.superiores')), contactoPlus, cartaArch.nodo, ...premium);
+  const bloqueOfertas = el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.productos_precio')), ofertas.nodo);
+  const bloqueFotos = el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.fotos_local')), notaFotos, miniaturas, botonFotos, elegirFotos);
+  const bloqueoFotos = el('p', { class: 'guia-bloqueo', hidden: true }, icono('candado', 'ico ico-mini'), ' ', textoPlanGuia('guia.solo_plan'));
+  bloqueFotos.prepend(bloqueoFotos);
+  const rucAyuda = el('p', { class: 'nota', hidden: true }, icono('candado', 'ico ico-mini'), ` ${t('neg.ruc_ayuda_guia')}`);   // solo para guías
+  const dirEtiqueta = el('label', { class: 'etiqueta', for: 'neg-direccion' }, t('neg.direccion'));
+  const dirInput = el('input', { id: 'neg-direccion', name: 'direccion', required: true, minlength: 8, maxlength: 160, placeholder: t('neg.direccion_ej') });
+  const legendUbic = el('legend', { class: 'etiqueta' }, t('neg.ubicacion'));
+  const bloqueoUbic = el('p', { class: 'guia-bloqueo', hidden: true }, icono('candado', 'ico ico-mini'), ' ', textoPlanGuia('guia.solo_plan'));
+  const bloqueUbic = el('fieldset', { class: 'grupo' }, legendUbic, bloqueoUbic, selectorUbicacion({ ayuda: t('neg.ubicacion_ayuda') }));
+  const bloqueDireccion = el('div', { class: 'campo' }, dirEtiqueta, dirInput);
 
   const resumenPlan = el('p', { class: 'plan-elegido', role: 'status', 'aria-live': 'polite' }, t('neg.elige_plan_ver'));
   const detalle = el('div', { class: 'negocio-detalle', hidden: true });
@@ -187,9 +210,14 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     bloquear(capacidad, l.capacidad);
     bloquear(seccionCarta, l.carta > 0);
     bloquear(cartaArch.nodo, !!l.carta_archivo);
+    const prueba = nivel.id === 'guia_prueba';
+    fichaGuia.usarPrueba(prueba);
+    bloqueoFotos.hidden = bloqueoUbic.hidden = !prueba;
+    bloqueUbic.disabled = bloqueDireccion.classList.toggle('seccion-bloqueada', prueba) && prueba;
+    dirInput.disabled = prueba;
     pintarVideos(); pintarFotos();
     ofertas.revisar(); carta.revisar();
-    if (!ofertas.lista.children.length) ofertas.fila();
+    if (!ofertas.lista.children.length && !esGuia) ofertas.fila();
     if (l.carta && !carta.lista.children.length) carta.fila();
     detalle.hidden = false;
   };
@@ -198,20 +226,17 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     el('h3', { class: 'subtitulo' }, t('neg.tu_negocio')),
     el('label', { class: 'etiqueta', for: 'neg-nombre' }, t('neg.nombre')), el('input', { id: 'neg-nombre', name: 'negocio', required: true, maxlength: 120 }),
     el('label', { class: 'etiqueta', for: 'neg-rubro' }, t('neg.rubro')), rubro,
-    el('p', { class: 'nota' }, t('neg.pediremos')), requisitos,
+    el('p', { class: 'nota' }, t('neg.pediremos')), requisitos, acred.nodo, fichaGuia.nodo,
     el('p', { class: 'nota' }, t('neg.estafas')),
     el('label', { class: 'etiqueta', for: 'neg-ruc' }, t('neg.ruc')),
     el('input', { id: 'neg-ruc', name: 'ruc', required: true, inputmode: 'numeric', maxlength: 14, autocomplete: 'off', placeholder: t('neg.ruc_ph') }),
+    rucAyuda,
     el('label', { class: 'etiqueta', for: 'neg-desc' }, t('neg.ofreces')), desc, contador,
-    el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.fotos_local')), notaFotos, miniaturas, botonFotos, elegirFotos),
-    el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.productos_precio')), ofertas.nodo),
-    el('label', { class: 'etiqueta', for: 'neg-direccion' }, t('neg.direccion')), el('input', { id: 'neg-direccion', name: 'direccion', required: true, minlength: 8, maxlength: 160, placeholder: t('neg.direccion_ej') }),
-    el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.ubicacion')), selectorUbicacion({ ayuda: t('neg.ubicacion_ayuda') })),
+    bloqueFotos, bloqueOfertas, bloqueDireccion, bloqueUbic,
     el('label', { class: 'etiqueta', for: 'neg-contacto' }, t('neg.contacto')),
     el('input', { id: 'neg-contacto', name: 'contacto', required: true, maxlength: 120 }),
     el('p', { class: 'nota' }, t('neg.contacto_nota')),
-    el('h3', { class: 'subtitulo' }, t('neg.superiores')),
-    contactoPlus, cartaArch.nodo, ...premium,
+    bloqueSuperiores,
     el('div', { class: 'negocio-acciones' },
       el('button', { class: 'boton boton-borde', type: 'button', onclick: alCancelar }, t('btn.cancelar')),
       el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, t('neg.enviar'))));
@@ -221,11 +246,33 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
   ruc.addEventListener('input', () => { ruc.value = ruc.value.replace(/[\s-]/g, ''); });
 
   // Selector de plan: se puede cambiar sin perder lo escrito (los campos no cambian, solo se habilitan o bloquean).
-  const orden = { basico: 0, plus: 1, premium: 2 };
-  const ordenados = [...planes].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
-  const selectorPlan = el('select', { id: 'neg-plan', name: 'plan_id', required: true },
-    ordenados.map(p => el('option', { value: p.id, selected: p.id === planInicial.id || null }, `${p.nombre} · ${precioPlan(p)}`)));
-  selectorPlan.addEventListener('change', () => aplicarNivel(planes.find(p => p.id === selectorPlan.value)));
+  const orden = { basico: 0, plus: 1, guia_prueba: 1, premium: 2, guia: 3 };
+  const selectorPlan = el('select', { id: 'neg-plan', name: 'plan_id', required: true });
+  const pintarPlanes = (lista, elegido) => {
+    const ordenados = [...lista].sort((a, b) => orden[a.nivel] - orden[b.nivel] || Number(a.precio) - Number(b.precio));
+    vaciar(selectorPlan, ordenados.map(p => el('option', { value: p.id, selected: p.id === elegido.id || null }, `${p.nombre} · ${precioPlan(p)}`)));
+  };
+  pintarPlanes(esNivelGuia(planInicial.nivel) ? [planInicial] : disponibles, planInicial);
+  selectorPlan.addEventListener('change', () => aplicarNivel(disponibles.find(p => p.id === selectorPlan.value)));
+  // El Plan Guía y la Prueba Guía son solo para el rubro «Guía de turismo»; los demás rubros no los ven.
+  async function aplicarRubro(guia) {
+    esGuia = guia;
+    rucAyuda.hidden = !guia;
+    fichaGuia.nodo.hidden = !guia;
+    for (const b of [bloqueSuperiores, bloqueOfertas]) b.hidden = guia;
+    dirInput.required = !guia; dirInput.maxLength = guia ? 80 : 160;
+    dirEtiqueta.textContent = guia ? t('guia.local_opcional') : t('neg.direccion');
+    legendUbic.textContent = guia ? t('guia.local_ubic_opcional') : t('neg.ubicacion');
+    if (guia) {
+      if (!planesGuia) { try { planesGuia = (await api.planes('guia')).planes.filter(p => esNivelGuia(p.nivel)); } catch (e) { avisar(e.message); planesGuia = []; } }
+      if (!esGuia) return;                                                // cambió de rubro mientras cargaba
+      disponibles = planesGuia;
+      if (!disponibles.length) { avisar(t('guia.sin_planes')); return; }
+    } else disponibles = planes.filter(p => !esNivelGuia(p.nivel));
+    const actual = disponibles.find(p => p.id === selectorPlan.value) || disponibles.find(p => p.nivel === 'guia_prueba') || disponibles[0];
+    pintarPlanes(disponibles, actual);
+    aplicarNivel(actual);
+  }
 
   const form = el('form', { class: 'form-plan form-negocio', novalidate: true },
     el('label', { class: 'etiqueta', for: 'neg-plan' }, t('neg.tu_plan')), selectorPlan, resumenPlan, detalle);
@@ -238,17 +285,32 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
       .map(k => [k, String(fd.get(k) || '').trim()]));
     if (!d.negocio || !d.rubro || !d.descripcion || !d.contacto) { avisar(t('neg.completa')); return; }
     d.ruc = d.ruc.replace(/[\s-]/g, '');
-    if (!rucValido(d.ruc)) { avisar(t('neg.ruc_invalido')); return; }
-    if (d.direccion.length < 8) { avisar(t('neg.direccion_completa')); return; }
-    if (!fd.get('lat') || !fd.get('lon')) { avisar(t('neg.marca_ubicacion')); return; }
-    d.lat = Number(fd.get('lat')); d.lon = Number(fd.get('lon'));
+    if (esGuia ? !rucGuiaValido(d.ruc) : !rucValido(d.ruc)) { avisar(t(esGuia ? 'neg.ruc_invalido_guia' : 'neg.ruc_invalido')); return; }
+    if (acred.requerida()) {                      // la identificación del guía es obligatoria desde la prueba gratuita
+      const faltaId = acred.problema();
+      if (faltaId) { avisar(t(faltaId === 'archivo' ? 'neg.acred_falta' : `neg.acred_${faltaId}_falta`)); return; }
+    }
+    if (esGuia) {
+      const p = fichaGuia.problema();
+      if (p) { avisar(t(`guia.falta_ficha_${p}`)); return; }
+      const { ficha, enlace } = fichaGuia.valor();
+      if (nivel.id !== 'guia_prueba' && (fd.get('lat') || d.direccion)) {          // el local del guía es opcional; si lo da, completo
+        if (d.direccion.length < 3 || !fd.get('lat') || !fd.get('lon')) { avisar(t('guia.falta_ficha_local')); return; }
+        ficha.local = { lat: Number(fd.get('lat')), lon: Number(fd.get('lon')), direccion: d.direccion };
+      }
+      d.ficha = ficha; d.enlace = enlace; delete d.direccion; delete d.horario; delete d.whatsapp;
+    } else {
+      if (d.direccion.length < 8) { avisar(t('neg.direccion_completa')); return; }
+      if (!fd.get('lat') || !fd.get('lon')) { avisar(t('neg.marca_ubicacion')); return; }
+      d.lat = Number(fd.get('lat')); d.lon = Number(fd.get('lon'));
+    }
     const filas = (nombre, ids) => limpiarOfertas(leerFilas(fd, nombre, ids).map(f => ({ nombre: f.nombre, precio_desde: f.precio, detalle: f.detalle })), 40);
-    d.ofertas = filas('oferta', ['nombre', 'precio', 'detalle']).slice(0, nivel.limites.ofertas);
+    d.ofertas = esGuia ? [] : filas('oferta', ['nombre', 'precio', 'detalle']).slice(0, nivel.limites.ofertas);
     d.carta = nivel.limites.carta ? filas('carta', ['nombre', 'precio', 'detalle']) : [];
-    d.videos = fd.getAll('video').map(v => String(v).trim()).filter(Boolean);
-    d.servicios = fd.getAll('servicio');
-    for (const k of ['habitaciones', 'capacidad']) if (fd.get(k)) d[k] = Number(fd.get(k));
-    const plan = planes.find(p => p.id === d.plan_id);
+    d.videos = esGuia ? [] : fd.getAll('video').map(v => String(v).trim()).filter(Boolean);
+    d.servicios = esGuia ? [] : fd.getAll('servicio');
+    for (const k of ['habitaciones', 'capacidad']) if (!esGuia && fd.get(k)) d[k] = Number(fd.get(k));
+    const plan = disponibles.find(p => p.id === d.plan_id);
     const cobro = Number(plan.precio) ? ` ${t('neg.costo', { precio: precioPlan(plan) })}` : '';
     if (!(await confirmar({ titulo: t('neg.enviar'), mensaje: `${t('neg.enviar_msg', { negocio: d.negocio, plan: plan.nombre })}${cobro}`, aceptar: t('neg.enviar') }))) return;
     const boton = form.querySelector('button[type="submit"]');
@@ -259,9 +321,13 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
         boton.textContent = t('neg.subiendo_foto', { n: i + 1, total: archivos.length });
         d.fotos.push((await api.subirFotoNegocio(a.archivo)).url);
       }
-      if (nivel.limites.carta_archivo && cartaArch.hayArchivo()) {
+      if (!esGuia && nivel.limites.carta_archivo && cartaArch.hayArchivo()) {
         boton.textContent = t('neg.carta_subiendo', { rotulo: rotuloCarta(d.rubro) });
         d.carta_archivo = await cartaArch.subirSiHay();
+      }
+      if (acred.requerida()) {
+        boton.textContent = t('neg.acred_subiendo');
+        d.acreditacion = await acred.subirSiHay();
       }
       boton.textContent = t('neg.enviando');
       const creada = await api.solicitarPromocion(d);
@@ -274,16 +340,17 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
 
   aplicarNivel(planInicial);
   // ¿Hay algo escrito que se perdería al cerrar? (el plan elegido no cuenta)
-  const sucio = () => archivos.length > 0 || cartaArch.hayArchivo() || [...form.elements].some(e => e.name && e.name !== 'plan_id' && !e.closest('.mapa-selector') && (
+  const sucio = () => archivos.length > 0 || cartaArch.hayArchivo() || acred.hayArchivo() || [...form.elements].some(e => e.name && e.name !== 'plan_id' && !e.closest('.mapa-selector') && (
     e.type === 'checkbox' ? e.checked : e.tagName !== 'BUTTON' && String(e.value).trim() !== ''));
-  const limpiar = () => { for (const a of archivos) URL.revokeObjectURL(a.url); archivos = []; cartaArch.limpiar(); };
-  return { form, sucio, limpiar };
+  const limpiar = () => { for (const a of archivos) URL.revokeObjectURL(a.url); archivos = []; cartaArch.limpiar(); acred.limpiar(); fichaGuia.limpiar(); };
+  const preparar = rubroInicial => { if (rubroInicial) { rubro.value = rubroInicial; rubro.dispatchEvent(new Event('change')); } };
+  return { form, sucio, limpiar, preparar };
 }
 
 // ---------------------------------------------------------------- Ventana del formulario (un plan, encima de la página)
-function abrirVentana(rubros, planes, niveles, plan, alEnviar) {
+function abrirVentana(rubros, planes, niveles, plan, alEnviar, rubroInicial = null) {
   let preguntando = false;
-  const { form, sucio, limpiar } = construirFormulario(rubros, planes, niveles, plan, () => { d.close(); alEnviar(); }, () => pedirCierre());
+  const { form, sucio, limpiar, preparar } = construirFormulario(rubros, planes, niveles, plan, () => { d.close(); alEnviar(); }, () => pedirCierre());
   const pedirCierre = async () => {
     if (preguntando) return;
     if (sucio()) {
@@ -306,6 +373,7 @@ function abrirVentana(rubros, planes, niveles, plan, alEnviar) {
   document.body.append(d);
   document.body.classList.add('modal-abierto');      // sin scroll de la página de fondo
   d.showModal();
+  preparar(rubroInicial);
   d.querySelector('#neg-nombre').focus();
   // El mapa (Leaflet) se mide al abrir: se le avisa del tamaño real de la ventana.
   const medir = () => window.dispatchEvent(new Event('resize'));
@@ -317,7 +385,10 @@ export function formularioNegocio(rubros, planes, niveles, alEnviar) {
   return el('section', { class: 'tarjeta form-plan form-negocio-planes' },
     el('h3', { class: 'titulo-bloque' }, t('neg.registrar_promocionar')),
     el('p', { class: 'nota' }, t('neg.elige_plan_ventana')),
-    comparacionPlanes(planes, niveles, plan => abrirVentana(rubros, planes, niveles, plan, alEnviar)));
+    comparacionPlanes(planes, niveles, plan => abrirVentana(rubros, planes, niveles, plan, alEnviar)),
+    el('p', { class: 'guia-invitacion' }, el('span', {}, t('guia.eres_guia')),
+      el('button', { class: 'boton boton-borde', type: 'button', onclick: () => abrirVentana(rubros, planes, niveles, planes.find(p => !esNivelGuia(p.nivel)) || planes[0], alEnviar, 'guia') },
+        icono('escudo'), t('guia.registrate_guia'))));
 }
 
 // ---------------------------------------------------------------- Suscripción del negocio
@@ -327,7 +398,7 @@ export function resumenSuscripcion(s, pagarCambio = false) {
   const x = s.suscripcion;
   if (!x || s.estado !== 'aprobada') return null;
   const filas = [];
-  if (x.sin_vencimiento) filas.push(el('p', { class: 'nota' }, t('neg.sin_vencimiento', { plan: x.plan.nombre })));
+  if (x.sin_vencimiento) filas.push(el('p', { class: 'nota' }, x.nivel === 'basico' ? t('neg.basico_sin_fecha') : t('neg.sin_vencimiento', { plan: x.plan.nombre })));
   else {
     const d = x.dias_restantes;
     const cuando = d <= 0 ? t('neg.vence_hoy') : d === 1 ? t('neg.vence_manana') : t('neg.faltan_dias', { n: d });
@@ -335,6 +406,7 @@ export function resumenSuscripcion(s, pagarCambio = false) {
     if (x.por_vencer) filas.push(el('p', { class: 'aviso-plan', role: 'status' }, icono('campana', 'ico ico-mini'),
       ` ${t('neg.vence_pronto', { plan: x.plan.nombre })}`));
   }
+  if (s.en_prueba) filas.push(el('p', { class: 'aviso-plan', role: 'status' }, icono('campana', 'ico ico-mini'), ` ${t('guia.prueba_quedan', { n: diasDePrueba(s) ?? 0 })} `, textoPlanGuia('guia.prueba_pagar')));
   if (x.vencio) filas.push(el('p', { class: 'aviso-plan', role: 'status' },
     t('neg.vencio', { plan: x.vencio.plan, fecha: fechaLima(x.vencio.en) })));
   const c = x.cambio;
@@ -351,7 +423,7 @@ export function resumenSuscripcion(s, pagarCambio = false) {
 export function ventanaCambioPlan(s, planes, niveles, alTerminar) {
   const elegir = async plan => {
     const actual = s.suscripcion.plan;
-    const rango = { basico: 0, plus: 1, premium: 2 };
+    const rango = { basico: 0, plus: 1, guia_prueba: 1, premium: 2, guia: 2 };
     const dif = rango[plan.nivel] - rango[actual.nivel];
     const mensaje = dif === 0 ? t('neg.msg_renovar', { plan: plan.nombre })
       : dif < 0 ? t(plan.nivel === 'basico' ? 'neg.msg_bajar_basico' : 'neg.msg_bajar', { plan: plan.nombre, precio: precioPlan(plan).split(' / ')[0] })
@@ -367,7 +439,7 @@ export function ventanaCambioPlan(s, planes, niveles, alTerminar) {
       el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('btn.cerrar'), onclick: () => d.close() }, icono('cerrar'))),
     el('div', { class: 'negocio-modal-cuerpo' },
       el('p', { class: 'nota' }, t('neg.cambio_intro', { negocio: s.negocio, plan: s.suscripcion.plan.nombre })),
-      comparacionPlanes(planes, niveles, elegir, { actual: s.suscripcion.plan })));
+      comparacionPlanes(planes, niveles, elegir, { actual: s.suscripcion.plan, guia: s.rubro === 'guia' })));
   d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); d.remove(); });
   document.body.append(d);
   document.body.classList.add('modal-abierto');
@@ -388,6 +460,8 @@ export function galeria(fotos, nombre) {
 
 export function extrasNegocio(n) {
   const partes = [];
+  const guia = bloqueFichaGuia(n);
+  if (guia) partes.push(guia);
   if (n.videos && n.videos.length) {
     partes.push(el('p', { class: 'negocio-videos' }, n.videos.map((v, i) =>
       el('a', { class: 'boton boton-borde', href: v, target: '_blank', rel: 'noopener noreferrer' }, icono('video'), n.videos.length > 1 ? t('neg.ver_video_n', { n: i + 1 }) : t('neg.ver_video')))));

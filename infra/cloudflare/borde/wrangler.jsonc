@@ -20,6 +20,9 @@
     // Backends separados por coma (sin barra final). Un solo backend: el servicio «llegueya-api» de Render.
     // Si Render te asigna otra URL (nombre ocupado), cámbiala aquí.
     "ORIGENES": "https://llegueya-api.onrender.com",
+    // Respaldo en caliente/tibio: solo recibe tráfico cuando ORIGENES falla (servicio «llegueya-api-respaldo», región oregon). El cron NO lo
+    // despierta. Si Render asigna otra URL, cámbiala aquí. Vacío ("") = sin respaldo (comportamiento anterior).
+    "ORIGENES_RESPALDO": "https://llegueya-api-respaldo.onrender.com",
     // Host oficial de la web (sin https://). Debe coincidir con la constante de apps/web/js/dominio.js y con APP_ORIGIN en Render.
     "DOMINIO_OFICIAL": "llegueya.lat"
   },

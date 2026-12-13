@@ -510,7 +510,7 @@ def test_anuncio_recorta_ofertas_y_willaq_cuenta_fotos_del_nivel(m):
     from services.asistente.aplicacion import TOPE_FOTOS, TOPE_VIDEOS, WillaqUma
     from services.catalogo.datos_demo import LUGARES
     from services.publicidad.dominio import NIVELES
-    assert TOPE_FOTOS == {k: v.fotos for k, v in NIVELES.items()} and TOPE_VIDEOS == {k: v.videos for k, v in NIVELES.items()}
+    assert TOPE_FOTOS == {k: v.fotos for k, v in NIVELES.items() if not k.startswith('guia')} and TOPE_VIDEOS == {k: v.videos for k, v in NIVELES.items() if not k.startswith('guia')}   # Willaq no recomienda guías
     s = m.negocio('plus')
     s.ofertas = [{'nombre': f'Oferta {i}', 'precio_desde': None, 'detalle': ''} for i in range(12)]
     s.fotos = [f'/f{i}.jpg' for i in range(9)]

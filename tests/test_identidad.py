@@ -112,7 +112,7 @@ def test_http_integration_login_and_logout():
         assert 'HttpOnly' in r.headers['set-cookie'] and 'Secure' in r.headers['set-cookie']
         assert c.get('/api/v1/auth/callback?code=valid').headers['location'] == '/?estado=bienvenido'
         r = c.get('/api/v1/auth/me')
-        assert r.json() == {'id':'user-1','nombre':'Turista de prueba','avatar':None,'correo':None,'admin':False}
+        assert r.json() == {'id':'user-1','nombre':'Turista de prueba','avatar':None,'correo':None,'alias':None,'neutro':False,'nombre_real':'Turista de prueba','admin':False}
         assert r.headers['cache-control'] == 'no-store'
         assert 'frame-ancestors' in r.headers['content-security-policy']
         assert c.get('/api/v1/auth/callback?code=valid').headers['location'] == '/?estado=error'

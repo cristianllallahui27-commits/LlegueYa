@@ -93,4 +93,6 @@ Notas del diagrama:
 | Google | Google Cloud, OAuth | Cliente OAuth del acceso con Google (modo Prueba) | HTTPS 443 | [Guía de Google](../06-desarrollo/GOOGLE-SUPABASE.md) |
 | GitHub | Repositorio y Actions | CI/CD | HTTPS 443 | `.github/workflows/ci.yml` |
 
+Respaldo: `render.yaml` define también `llegueya-api-respaldo` (Render free, región `oregon`), un origen tibio que el Worker usa solo si `llegueya-api` falla (`ORIGENES_RESPALDO`); ver «Balanceo y respaldo gratis» en `docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md`.
+
 El despliegue local con Docker Compose (aplicación más PostgreSQL 16 con volumen y *healthcheck*) usa los mismos artefactos y se describe en el [Doc. 6](06-reproducibilidad.md).

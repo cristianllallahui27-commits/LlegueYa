@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { error, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { estado, pedirAcceso } from '../estado.js';
-import { enlaceComoLlegar, hrefSeguro, precioSoles } from '../util.js';
+import { enlaceComoLlegar, hrefSeguro, nombreRubro, precioSoles } from '../util.js';
 import { crearMapa, marcarNegocio } from './mapa.js';
 import { t } from '../i18n.js';
 import { botonWhatsapp, extrasNegocio, galeria } from './negocio.js';
@@ -35,7 +35,7 @@ export function fichaNegocio(n, alUbicar) {
     el('header', { class: 'negocio-cabecera' },
       el('span', { class: 'negocio-icono', 'aria-hidden': 'true' }, icono('tienda')),
       el('div', { class: 'crece' }, el('h2', {}, n.negocio),
-        el('span', { class: 'post-meta' }, n.rubro_nombre, n.direccion ? ` · ${n.direccion}` : '', n.ruc ? ` · RUC: ${n.ruc}` : '')),
+        el('span', { class: 'post-meta' }, nombreRubro(n.rubro, n.rubro_nombre), n.direccion ? ` · ${n.direccion}` : '', n.ruc ? ` · RUC: ${n.ruc}` : '')),
       nivel !== 'basico' ? el('span', { class: `etiqueta-estado nivel-plan nivel-${nivel}` }, icono('estrella', 'ico ico-mini'), n.nivel_nombre) : null,
       el('span', { class: 'etiqueta-estado verificado' }, icono('escudo'), t('negocio.verificado_corto'))),
     el('p', {}, n.descripcion),
@@ -63,7 +63,7 @@ export async function render(vista, ruta) {
     el('p', { class: 'bajada' }, t('serv.bajada')),
     el('nav', { class: 'chips', 'aria-label': t('serv.filtrar') },
       el('a', { class: 'chip', href: '#/servicios', 'aria-current': actual ? null : 'page' }, t('serv.todos')),
-      rubros.map(r => el('a', { class: 'chip', href: `#/servicios?rubro=${r.id}`, 'aria-current': r.id === actual ? 'page' : null }, r.nombre))),
+      rubros.map(r => el('a', { class: 'chip', href: `#/servicios?rubro=${r.id}`, 'aria-current': r.id === actual ? 'page' : null }, nombreRubro(r.id, r.nombre)))),
     el('div', { class: 'servicios-cuerpo' }, nodoMapa, lista),
     el('aside', { class: 'tarjeta invitacion-negocio' },
       el('div', {}, el('strong', {}, t('serv.tienes')),

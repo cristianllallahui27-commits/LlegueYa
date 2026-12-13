@@ -9,11 +9,12 @@ from pydantic import BaseModel, Field
 from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
 from .aplicacion import CARTA_MAX_BYTES, FOTO_MAX_BYTES, UUID_ORDEN, Publicidad
-from .dominio import (NIVELES, REQUISITOS, ROTULO_CARTA, RUBROS, ArchivoGrande, ConflictoVersion, NoEncontrada, NotificacionInvalida,
+from .dominio import (NIVELES, NIVELES_GUIA, REQUISITOS, ROTULO_CARTA, RUBROS, ArchivoGrande, ConflictoVersion, NoEncontrada, NotificacionInvalida,
                       PermisoDenegado, ReglaPublicidad, codigo_solicitud, ruc_publico)
 from .pagina_simulador import pagina_error, pagina_pago
 
 registro = logging.getLogger('llegueya.pagos')
+log = logging.getLogger('llegueya.publicidad')
 FORM_MAX_BYTES = 32 * 1024
 
 SESION = {'detail': 'Inicia sesión para continuar.', 'requiere_sesion': True}
@@ -69,12 +70,37 @@ def solicitud_json(s, pub, admin=False):
             'fotos': s.fotos, 'videos': s.videos, 'whatsapp': s.whatsapp, 'horario': s.horario,
             'carta': [oferta_json(o) for o in s.carta], 'servicios': s.servicios, 'habitaciones': s.habitaciones,
             'capacidad': s.capacidad, 'carta_archivo': s.carta_archivo, 'nivel': pub.nivel(s),
+            # Solo la ven el dueño y administración (esta función no arma la ficha pública).
+            'acreditacion': s.acreditacion, 'ficha': ficha_json(s, pub, con_contacto=True),
+            'guia_acreditado': s.rubro == 'guia' and pub.guia_acreditado(s.usuario_id) is not None,
+            'en_prueba': pub.nivel(s) == 'guia_prueba',
             'calificacion': calificacion_json(s, NIVELES[pub.nivel(s)]),
             'codigo_pago': codigo_solicitud(s.id), 'pago_reportado': pago_reportado_json(s),
             'suscripcion': suscripcion_json(pub.suscripcion(s))}
     if admin:
         data.update({'solicitante': s.solicitante, 'usuario_id': s.usuario_id, 'referencia_pago': s.referencia_pago})
     return data
+
+
+def local_json(s):
+    """Dirección y ubicación públicas: las del negocio; en un guía, solo las del local que declaró en su ficha (si no, ninguna)."""
+    if s.rubro == 'guia':
+        loc = (s.ficha or {}).get('local')
+        return {'direccion': loc['direccion'] if loc else '', 'lat': loc['lat'] if loc else None, 'lon': loc['lon'] if loc else None}
+    return {'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon}
+
+
+def ficha_json(s, pub, con_contacto):
+    """Ficha del guía lista para mostrar (lugares con su nombre). El contacto solo con sesión; None si el negocio no es guía."""
+    f = s.ficha
+    if s.rubro != 'guia' or not f:
+        return None
+    salida = {k: v for k, v in f.items() if k not in ('numero', 'lugares', 'prueba_en')}
+    nombres = pub.lugares_publicados(f.get('lugares', [])) or {}
+    salida['lugares'] = [{'slug': x, 'nombre': nombres.get(x, x) if isinstance(nombres, dict) else x} for x in f.get('lugares', []) if x in nombres]
+    if con_contacto:
+        salida['numero'] = f.get('numero')
+    return salida
 
 
 def pago_reportado_json(s):
@@ -110,20 +136,21 @@ def negocio_json(s, pub, con_sesion, usuario_id=None):
     nivel = NIVELES[pub.nivel(s)]
     contacto = con_sesion and nivel.contacto
     return {'id': s.id, 'negocio': s.negocio, 'rubro': s.rubro, 'rubro_nombre': RUBROS[s.rubro],
-            'descripcion': recortar(s.descripcion, nivel.descripcion), 'ruc': ruc_publico(s.ruc), 'direccion': s.direccion, 'lat': s.lat, 'lon': s.lon,
+            'descripcion': recortar(s.descripcion, nivel.descripcion), **({} if s.rubro == 'guia' else {'ruc': ruc_publico(s.ruc)}), **local_json(s),
             'ofertas': [oferta_json(o) for o in s.ofertas[:nivel.ofertas]], 'lugar_slug': s.lugar_slug,
             'patrocinado': pub.patrocinado(s), 'verificado': True, 'nivel': nivel.id, 'nivel_nombre': nivel.nombre,
             'contacto': s.contacto if contacto and nivel.completo else None,
-            'enlace': s.enlace if contacto and nivel.completo else None,
+            'enlace': s.enlace if (contacto and nivel.completo) or (s.rubro == 'guia' and nivel.id == 'guia') else None,
             'requiere_sesion': nivel.contacto and not con_sesion, 'calificacion': calificacion_json(s, nivel),
             **({'mi_calificacion': s.mi_calificacion, 'es_mio': usuario_id is not None and s.usuario_id == usuario_id}
-               if con_sesion and nivel.calificable else {}), **extras_json(s, nivel, contacto)}
+               if con_sesion and nivel.calificable else {}), **extras_json(s, nivel, contacto),
+            **({'ficha': ficha_json(s, pub, con_sesion)} if s.rubro == 'guia' else {})}
 
 
 def anuncio_json(s, pub):
     nivel = pub.nivel(s)
     n = NIVELES[nivel]
-    data = {'id': s.id, 'negocio': s.negocio, 'rubro': RUBROS[s.rubro], 'descripcion': recortar(s.descripcion, n.descripcion),
+    data = {'id': s.id, 'negocio': s.negocio, 'rubro': RUBROS[s.rubro], 'rubro_id': s.rubro, 'descripcion': recortar(s.descripcion, n.descripcion),
             'contacto': s.contacto if n.completo else None, 'enlace': s.enlace if n.completo else None,
             'whatsapp': s.whatsapp if n.contacto else None, 'lugar_slug': s.lugar_slug,
             'foto': s.fotos[0] if s.fotos else None,
@@ -144,9 +171,9 @@ class SolicitudEntrada(BaseModel):
     enlace: str = Field(default='', max_length=220)
     lugar_slug: Optional[str] = Field(default=None, max_length=80)
     ruc: str = Field(max_length=20)
-    direccion: str = Field(max_length=200)
-    lat: float
-    lon: float
+    direccion: str = Field(default='', max_length=200)   # los guías no la envían: su local va (opcional) en la ficha
+    lat: Optional[float] = None
+    lon: Optional[float] = None
     ofertas: list = Field(default_factory=list, max_length=20)
     fotos: list = Field(default_factory=list, max_length=10)
     videos: list = Field(default_factory=list, max_length=3)
@@ -157,6 +184,8 @@ class SolicitudEntrada(BaseModel):
     habitaciones: Optional[int] = None
     capacidad: Optional[int] = None
     carta_archivo: Optional[dict] = None   # {url, nombre} de un archivo subido con POST /cartas
+    acreditacion: Optional[dict] = None    # {url, nombre} de un archivo subido con POST /acreditaciones (obligatoria en el rubro guía)
+    ficha: Optional[dict] = None           # ficha del guía (obligatoria en el rubro guía); los límites los valida la aplicación
 
 
 class CartaEntrada(BaseModel):
@@ -165,13 +194,23 @@ class CartaEntrada(BaseModel):
 
 class CalificacionEntrada(BaseModel):
     estrellas: int = Field(ge=1, le=5)
+    comentario: Optional[str] = Field(default=None, max_length=400)   # solo reseñas de guías; la aplicación limita a 200 y filtra enlaces
+
+
+class FichaEntrada(BaseModel):
+    ficha: dict
+    fotos: Optional[list] = Field(default=None, max_length=6)
+    enlace: Optional[str] = Field(default=None, max_length=220)
+    carne: Optional[str] = Field(default=None, max_length=40)    # solo administración
+    ruc: Optional[str] = Field(default=None, max_length=24)      # solo administración
+    nombre_completo: Optional[str] = Field(default=None, max_length=80)   # solo administración
 
 
 class PlanEntrada(BaseModel):
     nombre: str = Field(max_length=80)
     descripcion: str = Field(default='', max_length=320)
     precio: str = Field(max_length=12)
-    duracion_dias: int = Field(ge=1, le=365)
+    duracion_dias: int = Field(default=0, ge=0, le=365)   # 0 solo para el Básico (sin fecha límite); el dominio lo valida
     destacado: bool = False
     nivel: Optional[str] = Field(default=None, max_length=10)
     moneda: str = Field(default='PEN', max_length=3)
@@ -182,7 +221,7 @@ class PlanCambio(BaseModel):
     activo: Optional[bool] = None
     precio: Optional[str] = Field(default=None, max_length=12)
     moneda: Optional[str] = Field(default=None, max_length=3)
-    duracion_dias: Optional[int] = Field(default=None, ge=1, le=365)
+    duracion_dias: Optional[int] = Field(default=None, ge=0, le=365)
     nombre: Optional[str] = Field(default=None, max_length=80)
     descripcion: Optional[str] = Field(default=None, max_length=320)
     link_pago: Optional[str] = Field(default=None, max_length=120)   # '' lo quita
@@ -248,9 +287,13 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
                            for k, v in RUBROS.items()]}
 
     @router.get('/planes')
-    def planes():
+    async def planes(request: Request, rubro: Optional[str] = None):
+        # Los planes del guía solo salen con `?rubro=guia`; sin rubro (o con otro) se devuelven los de los demás negocios.
+        u = await verificar(request)
+        guia = rubro == 'guia'
+        lista = await run_in_threadpool(lambda: pub.planes_guia(u.id if u else None) if guia else [p for p in pub.planes() if p.nivel not in NIVELES_GUIA])
         # `pagos.simulador`: la pasarela es el simulador de demostración (solo si el servidor lo permite); la web ofrece «Simular pago».
-        return {'planes': [plan_json(p) for p in pub.planes()], 'niveles': [nivel_json(n) for n in NIVELES.values()],
+        return {'planes': [plan_json(p) for p in lista], 'niveles': [nivel_json(n) for n in NIVELES.values()],
                 'pagos': {'simulador': bool(pub.pasarela is not None and pub.pasarela.simulada)}}
 
     @router.post('/fotos')
@@ -286,6 +329,29 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
         return Response(r[0], media_type=r[1], headers={'Cache-Control': cache, 'Content-Disposition': 'inline',
                                                         'X-Content-Type-Options': 'nosniff'})
 
+    @router.post('/acreditaciones')
+    async def subir_acreditacion(request: Request, archivo: UploadFile = File(...)):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            cuerpo = await run_in_threadpool(pub.subir_acreditacion, u.id, await archivo.read(CARTA_MAX_BYTES + 1))
+        except ReglaPublicidad as ex:
+            return error(ex)
+        return JSONResponse({**cuerpo, 'nombre': (archivo.filename or '')[:80]}, status_code=201)
+
+    @router.get('/acreditaciones/{nombre}')
+    async def ver_acreditacion(nombre: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        r = await run_in_threadpool(pub.acreditacion, nombre[:60], u.id, bool(u.admin))
+        if r is None:
+            return JSONResponse({'detail': 'Archivo no disponible.'}, status_code=404)
+        # Privada: nunca se guarda en caché compartida ni se muestra al público, aunque el negocio esté aprobado.
+        return Response(r[0], media_type=r[1], headers={'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline',
+                                                        'X-Content-Type-Options': 'nosniff'})
+
     @router.get('/fotos/{nombre}')
     def ver_foto(nombre: str):
         r = pub.foto(nombre[:60])
@@ -315,7 +381,8 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             cuerpo = await run_in_threadpool(lambda: solicitud_json(
                 pub.solicitar(u.id, u.nombre, e.negocio, e.rubro, e.descripcion, e.contacto, e.plan_id, e.enlace,
                               e.lugar_slug, e.direccion, e.lat, e.lon, e.ofertas, e.fotos, e.videos, e.whatsapp,
-                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, ruc=e.ruc, carta_archivo=e.carta_archivo), pub))
+                              e.horario, e.carta, e.servicios, e.habitaciones, e.capacidad, ruc=e.ruc, carta_archivo=e.carta_archivo,
+                              acreditacion=e.acreditacion, ficha=e.ficha), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
         return JSONResponse(cuerpo, status_code=201)
@@ -343,7 +410,7 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
         if u is None:
             return JSONResponse(SESION, status_code=401)
         try:
-            return await run_in_threadpool(pub.calificar, u.id, nid[:40], e.estrellas)
+            return await run_in_threadpool(pub.calificar, u.id, nid[:40], e.estrellas, e.comentario, u.nombre)
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 
@@ -356,6 +423,62 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return await run_in_threadpool(pub.quitar_calificacion, u.id, nid[:40])
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
+
+    @router.get('/negocios/{nid}/resenas')
+    async def resenas(nid: str):
+        try:
+            cuerpo = await run_in_threadpool(lambda: pub.resenas(nid[:40]))
+        except NoEncontrada as ex:
+            return error(ex)
+        # Nunca el id interno de quien reseñó: solo su nombre público.
+        return JSONResponse({**cuerpo, 'items': [{'estrellas': i['estrellas'], 'comentario': i['comentario'], 'autor': i['autor'],
+                                                    'fecha': i['fecha'].isoformat() if i['fecha'] else None} for i in cuerpo['items']]},
+                            headers={'Cache-Control': 'no-store'})
+
+    @router.put('/mis-solicitudes/{sid}/ficha')
+    async def cambiar_ficha(sid: str, request: Request, e: FichaEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.cambiar_ficha(sid[:40], e.ficha, usuario_id=u.id, fotos=e.fotos, enlace=e.enlace, carne=e.carne, ruc=e.ruc, nombre_completo=e.nombre_completo), pub))
+        except (ReglaPublicidad, NoEncontrada, PermisoDenegado) as ex:
+            return error(ex)
+
+    @router.get('/admin/negocios/{nid}/resenas')
+    async def resenas_admin(nid: str, request: Request):
+        _, r = await admin(request)
+        if r:
+            return r
+        try:
+            cuerpo = await run_in_threadpool(lambda: pub.resenas(nid[:40], 50))
+        except NoEncontrada as ex:
+            return error(ex)
+        return {**cuerpo, 'items': [{**i, 'fecha': i['fecha'].isoformat() if i['fecha'] else None} for i in cuerpo['items']]}
+
+    @router.put('/admin/solicitudes/{sid}/ficha')
+    async def admin_ficha(sid: str, request: Request, e: FichaEntrada):
+        a, r = await admin(request)
+        if r:
+            return r
+        try:
+            cuerpo = await run_in_threadpool(lambda: solicitud_json(pub.cambiar_ficha(sid[:40], e.ficha, fotos=e.fotos, enlace=e.enlace, admin_id=a.id, carne=e.carne, ruc=e.ruc, nombre_completo=e.nombre_completo), pub, admin=True))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+        log.info('admin %s editó la ficha del guía %s', a.id, sid[:40])
+        return cuerpo
+
+    @router.delete('/admin/negocios/{nid}/resenas/{usuario_id}')
+    async def quitar_resena(nid: str, usuario_id: str, request: Request):
+        a, r = await admin(request)
+        if r:
+            return r
+        try:
+            cuerpo = await run_in_threadpool(pub.quitar_resena, nid[:40], usuario_id[:64])
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+        log.info('admin %s quitó una reseña del negocio %s', a.id, nid[:40])
+        return cuerpo
 
     @router.post('/mis-solicitudes/{sid}/cambio-plan')
     async def cambio_plan(sid: str, request: Request, e: CambioPlanEntrada):

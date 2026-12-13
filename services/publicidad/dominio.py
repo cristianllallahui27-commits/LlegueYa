@@ -18,6 +18,7 @@ RUBROS = {
     'transporte': 'Movilidad y transporte turístico',
     'operador': 'Agencia y paquetes turísticos',
     'artesania': 'Artesanía',
+    'guia': 'Guía de turismo',
     'otro': 'Otro servicio turístico',
 }
 
@@ -32,6 +33,8 @@ ROTULO_CARTA = {
                    'qu': 'Ñankuna hinallataq chaninkuna', 'zh': '路线与票价'},
     'artesania': {'es': 'Catálogo de productos', 'en': 'Product catalog', 'pt': 'Catálogo de produtos',
                   'qu': 'Rurunakuna catalogo', 'zh': '产品目录'},
+    'guia': {'es': 'Recorridos y tarifas', 'en': 'Tours and rates', 'pt': 'Passeios e tarifas',
+             'qu': 'Purinakuna hinallataq chaninkuna', 'zh': '行程与费用'},
     'otro': {'es': 'Lista de precios', 'en': 'Price list', 'pt': 'Lista de preços',
              'qu': 'Chaninkuna qillqa', 'zh': '价目表'},
 }
@@ -48,8 +51,16 @@ REQUISITOS = {
     'operador': ('RUC activo', 'Registro de agencia de viajes ante DIRCETUR',
                  'Guías de turismo identificados', 'Paquetes descritos con precio y qué incluyen'),
     'artesania': ('RUC o RUS', 'Fotos de productos propios', 'Dirección del taller o punto de venta'),
+    'guia': ('Carné o credencial de guía oficial vigente (MINCETUR / DIRCETUR)', 'DNI'),
     'otro': ('RUC activo', 'Descripción verificable del servicio'),
 }
+
+
+# Tipos de servicio que puede marcar un guía (lista corta, en código: cambiarla exige cambiar también las claves de traducción `guia.srv.*`).
+# Un guía no tiene local obligatorio: la solicitud lleva estos datos internos (nunca se muestran) si no declara uno en su ficha.
+GUIA_SIN_LOCAL = ('Ayacucho, Perú', -13.1588, -74.2239)
+NIVELES_GUIA = ('guia_prueba', 'guia')        # niveles exclusivos del rubro «guia»
+SERVICIOS_GUIA = ('caminatas', 'arqueologia', 'naturaleza_aves', 'ciudad_historia', 'fiestas', 'aventura', 'vivencial', 'otro')
 
 
 # Región de Ayacucho (aprox.): evita ubicaciones fuera de la zona por error.
@@ -74,6 +85,7 @@ def ruc_publico(ruc: str) -> str:
     return ruc if ruc.startswith('20') else ruc[:2] + '•' * (len(ruc) - 4) + ruc[-2:]
 
 
+PREFIJO_ACRED = 'acred-'   # acreditación de guía (carné o credencial): archivo PRIVADO, solo lo ven el dueño y administración
 PREFIJO_CARTA = 'carta-'   # las cartas subidas viven en el mismo almacén que las fotos, con este prefijo en el nombre
 MONEDAS = {'PEN': 'S/', 'USD': 'US$'}
 MAX_OFERTAS = 20   # tope absoluto; cada nivel tiene el suyo
@@ -99,6 +111,14 @@ class Nivel:
     prioridad: int            # orden en Inicio y Servicios
 
     def beneficios(self) -> list:
+        if self.id == 'guia_prueba':
+            return ['20 días gratis para probar tu ficha de guía', 'Apodo, tipos de servicio, experiencia, lugares donde guías y «Mi plus»',
+                    'Tu número de celular con botones de WhatsApp y Llamar', 'Sin fotos, sin ubicación del local y sin enlaces: disponibles con el Plan Guía',
+                    'Al terminar, tu ficha deja de verse hasta que pagues el Plan Guía']
+        if self.id == 'guia':
+            return [f'Ficha de guía acreditado con hasta {self.fotos} fotos', 'Tus servicios, experiencia, libro, «Mi plus» y lugares donde guías',
+                    'Un solo número de celular con botones de WhatsApp y Llamar, y un enlace a tus servicios', 'Reseñas con estrellas y comentarios de los viajeros',
+                    'Proponer lugares de Arqueología y Naturaleza mientras dure el plan', 'Sello «Verificado por LlegueYa»']
         b = [f'Hasta {self.fotos} fotos del local', 'Dirección y ubicación en el mapa', 'Sello «Verificado por LlegueYa»',
              f'Hasta {self.ofertas} productos o servicios con precio']
         if self.contacto:
@@ -131,6 +151,12 @@ NIVELES = {
     'plus': Nivel('plus', 'Plus', 'Más fotos, un video, tu carta en archivo, calificación con estrellas y que te escriban por WhatsApp.',
                   fotos=4, videos=1, ofertas=8, descripcion=800, contacto=True, completo=False,
                   carta=0, carta_archivo=True, calificable=True, servicios=0, capacidad=False, prioridad=1),
+    'guia_prueba': Nivel('guia_prueba', 'Prueba Guía', 'Veinte días gratis con lo básico de tu ficha de guía; una sola vez por persona.',
+                         fotos=0, videos=0, ofertas=0, descripcion=800, contacto=False, completo=False,
+                         carta=0, carta_archivo=False, calificable=True, servicios=0, capacidad=False, prioridad=1),
+    'guia': Nivel('guia', 'Guía', 'Ficha de guía de turismo acreditado: la única que pueden elegir los guías.',
+                  fotos=6, videos=0, ofertas=0, descripcion=800, contacto=False, completo=False,
+                  carta=0, carta_archivo=False, calificable=True, servicios=0, capacidad=False, prioridad=2),
     'premium': Nivel('premium', 'Premium', 'Tu vitrina completa: carta, servicios, capacidad y calificación con estrellas.',
                      fotos=10, videos=3, ofertas=20, descripcion=2000, contacto=True, completo=True,
                      carta=40, carta_archivo=True, calificable=True, servicios=20, capacidad=True, prioridad=2),
@@ -139,16 +165,19 @@ NIVELES = {
 # Planes con los que arranca la plataforma (administración puede crear otros o desactivarlos).
 # (nombre, descripción, precio, moneda, días, nivel, gratuidad inicial)
 PLANES_INICIALES = (
-    ('Básico', 'Gratis. Tu negocio verificado con dirección, mapa y 2 fotos.', '0', 'PEN', 30, 'basico', True),
+    ('Básico', 'Gratis y sin fecha límite. Tu negocio verificado con dirección, mapa y 2 fotos.', '0', 'PEN', 0, 'basico', True),
     ('Plus', 'Mensual. Más fotos, un video, tu WhatsApp, tu carta en archivo, calificación con estrellas y presencia en Inicio.', '25', 'PEN', 30, 'plus', False),
     ('Premium', 'Anual. Todo completo: teléfono, horario, web, carta, servicios, habitaciones, carta en archivo y calificación con estrellas.', '59', 'PEN', 365, 'premium', False),
+    ('Prueba Guía', 'Gratis por 20 días, una sola vez. Lo básico de tu ficha de guía; al terminar, paga el Plan Guía para seguir visible.', '0', 'PEN', 20, 'guia_prueba', False),
+    ('Plan Guía', 'Anual. Solo para guías de turismo acreditados: ficha con 6 fotos, reseñas y propuestas de lugares.', '20', 'PEN', 365, 'guia', False),
 )
 
 
 # Cobro con «Link de Pago» de Izipay (sin claves de API): cada plan de pago puede traer su link de monto fijo. Vence cada 180 días
 # como máximo: administración crea otro en panel.izipay.pe y lo pega en Administración → Planes.
 LINK_PAGO = re.compile(r'^https://checkout\.izipay\.pe/link/[A-Za-z0-9]{1,40}$')
-LINKS_INICIALES = {'plus': 'https://checkout.izipay.pe/link/2b3fe0rw4wqium', 'premium': 'https://checkout.izipay.pe/link/2b3fe0e9xjbdt2'}
+LINK_PLAN_GUIA = 'https://checkout.izipay.pe/link/2b3fe0zoz4gq7a'   # S/ 20, vence el 31/05/2027 como los de Plus y Premium
+LINKS_INICIALES = {'plus': 'https://checkout.izipay.pe/link/2b3fe0rw4wqium', 'premium': 'https://checkout.izipay.pe/link/2b3fe0e9xjbdt2', 'guia': LINK_PLAN_GUIA}
 OPERACION = re.compile(r'^[A-Za-z0-9]{4,30}$')   # número de operación de Izipay que reporta el dueño
 _ALFABETO_CODIGO = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'   # sin 0, 1, I, L ni O: se dicta o copia sin confundir
 
@@ -192,7 +221,7 @@ class Plan:
     nombre: str
     descripcion: str
     precio: Decimal          # en la moneda del plan; 0 = gratuito
-    duracion_dias: int
+    duracion_dias: int       # 0 = sin fecha límite (solo el plan Básico); los demás planes duran de 1 a 365 días
     destacado: bool = False
     activo: bool = True
     gratuidad_inicial: bool = False   # solo una vez por usuario
@@ -210,8 +239,15 @@ class Plan:
             raise ReglaPublicidad('La moneda debe ser soles (PEN) o dólares (USD).')
         if self.precio < 0:
             raise ReglaPublicidad('El precio no puede ser negativo.')
-        if not 1 <= self.duracion_dias <= 365:
+        if self.nivel == 'basico':
+            self.duracion_dias = 0                     # el Básico nunca vence: no tiene duración
+        elif not 1 <= self.duracion_dias <= 365:
             raise ReglaPublicidad('La duración va de 1 a 365 días.')
+
+    @property
+    def sin_fecha_limite(self) -> bool:
+        """El Básico (gratis) nunca vence. Un plan de pago o de otro nivel, aunque se regale, sí lleva fecha de fin."""
+        return self.nivel == 'basico'
 
 
 @dataclass
@@ -250,6 +286,8 @@ class Solicitud:
     habitaciones: Optional[int] = None
     capacidad: Optional[int] = None                  # aforo o personas
     carta_archivo: Optional[dict] = None             # {url, nombre, tipo, bytes}: carta completa (PDF o imagen), Plus y Premium
+    acreditacion: Optional[dict] = None              # {url, nombre, tipo, bytes}: credencial del guía (rubro 'guia'); nunca es pública
+    ficha: Optional[dict] = None                     # ficha del guía (jsonb compacto): apodo, servicios, experiencia, libro, lugares, plus, contacto, local
     # Pago hecho con el link de Izipay que el dueño avisó y administración aún debe verificar: {operacion, monto, moneda, fecha, cambio, plan_id}
     pago_reportado: Optional[dict] = None
     nivel: str = 'basico'                            # nivel del plan vigente del negocio (lo usa Willaq Uma)
@@ -313,6 +351,7 @@ class OrdenPago:
 
 # --- Suscripción: vigencia, avisos y vencimiento (funciones puras; el reloj siempre llega de fuera) ------------------
 ZONA = ZoneInfo('America/Lima')
+HITOS_PRUEBA_GUIA = (3, 2)     # la Prueba Guía avisa solo 3 y 2 días antes y al terminar (sin aviso extra «hoy»)
 HITOS_AVISO = (7, 3, 'hoy', 0)   # avisos al dueño: 7 y 3 días antes, el día que vence («hoy») y al vencer (0)
 MESES = ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
          'diciembre')
@@ -331,7 +370,7 @@ def dias_restantes(fin: Optional[datetime], ahora: datetime) -> Optional[int]:
     return (fin.astimezone(ZONA).date() - ahora.astimezone(ZONA).date()).days
 
 
-def hito_aviso(fin: Optional[datetime], ahora: datetime) -> Optional[int]:
+def hito_aviso(fin: Optional[datetime], ahora: datetime, dias=(7, 3), con_hoy=True) -> Optional[int]:
     """El aviso que toca ahora: el más urgente ya alcanzado (7, 3, 'hoy' = vence hoy y sigue vigente, 0 = ya venció), o None.
     Al ser decreciente en el tiempo, usarlo como clave del aviso evita duplicados y, si un día no corrió el
     proceso, no se pierde el de «venció»."""
@@ -340,7 +379,9 @@ def hito_aviso(fin: Optional[datetime], ahora: datetime) -> Optional[int]:
     if ahora >= fin:
         return 0
     d = dias_restantes(fin, ahora)
-    return 'hoy' if d == 0 else 3 if d <= 3 else 7 if d <= 7 else None
+    if d == 0 and con_hoy:
+        return 'hoy'
+    return next((h for h in sorted(dias) if d <= h), None)
 
 
 def activar_periodo(s: Solicitud, plan: Plan, ahora: datetime, monto: Decimal, referencia: str):
@@ -350,7 +391,7 @@ def activar_periodo(s: Solicitud, plan: Plan, ahora: datetime, monto: Decimal, r
     base = s.fin if renueva else ahora
     if not renueva:
         s.inicio = ahora
-    s.fin = base + timedelta(days=plan.duracion_dias)
+    s.fin = None if plan.sin_fecha_limite else base + timedelta(days=plan.duracion_dias)   # el Básico nunca vence
     s.plan_id, s.nivel = plan.id, plan.nivel
     s.pago, s.monto = ('registrado' if monto > 0 else 'no_requerido'), monto
     if referencia:
@@ -369,7 +410,7 @@ def aplicar_vencimiento(s: Solicitud, ahora: datetime, plan_de, plan_basico: Pla
         siguiente = plan_de(s.plan_siguiente_id) if s.plan_siguiente_id else None
         if s.cambio_tipo == 'bajada' and siguiente is not None and s.cambio_pago in ('no_requerido', 'registrado'):
             s.plan_id, s.nivel, s.inicio = siguiente.id, siguiente.nivel, fin_ant
-            s.fin = None if siguiente.nivel == 'basico' else fin_ant + timedelta(days=siguiente.duracion_dias)
+            s.fin = None if siguiente.sin_fecha_limite else fin_ant + timedelta(days=siguiente.duracion_dias)
             s.pago, s.monto = ('registrado' if siguiente.precio > 0 else 'no_requerido'), siguiente.precio
             if s.cambio_referencia:
                 s.referencia_pago = s.cambio_referencia

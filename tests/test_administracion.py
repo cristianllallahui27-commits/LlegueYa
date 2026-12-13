@@ -84,7 +84,7 @@ def pub():
 
 def test_gratuidad_inicial_una_vez_y_verificacion_completa(pub):
     gratis = pub.planes()[0]
-    assert gratis.gratuidad_inicial and gratis.precio == 0 and gratis.duracion_dias == 30
+    assert gratis.gratuidad_inicial and gratis.precio == 0 and gratis.duracion_dias == 0 and gratis.sin_fecha_limite
     s = pub.solicitar('u1', 'Rosa', 'Hostal Wari', 'hospedaje', 'Habitaciones con desayuno', '966 000 000', gratis.id, **ubic(0))
     assert s.pago == 'no_requerido' and set(s.requisitos) >= {'RUC activo', 'Licencia municipal de funcionamiento'}
     with pytest.raises(ReglaPublicidad):
@@ -248,7 +248,7 @@ def test_http_admin_modera_suspende_y_publicidad(app):
         'negocio': 'X', 'rubro': 'casino', 'descripcion': 'D', 'contacto': 'C', 'plan_id': plan['id'], **ubic(0)}).status_code == 422
     sid = s['id']
     lista = admin.get('/api/v1/publicidad/admin/solicitudes').json()
-    assert lista['items'][0]['solicitante'] == 'Cuenta Sospechosa' and len(lista['planes']) == 4
+    assert lista['items'][0]['solicitante'] == 'Cuenta Sospechosa' and len(lista['planes']) == 6
     assert admin.post(f'/api/v1/publicidad/admin/solicitudes/{sid}/decision', json={'aprobar': True}, headers=H).status_code == 422
     for req in s['requisitos']:
         admin.put(f'/api/v1/publicidad/admin/solicitudes/{sid}/requisitos', json={'requisito': req, 'cumple': True}, headers=H)
@@ -395,7 +395,7 @@ def test_http_reportes_contenido_y_suspension_masiva(app):
 def test_http_directorio_muestra_contacto_solo_con_sesion(app):
     admin, negocio = cliente(app), cliente(app)
     planes = negocio.get('/api/v1/publicidad/planes').json()
-    assert [n['id'] for n in planes['niveles']] == ['basico', 'plus', 'premium']
+    assert [n['id'] for n in planes['niveles']] == ['basico', 'plus', 'guia_prueba', 'guia', 'premium']
     plus = next(p['id'] for p in planes['planes'] if p['nivel'] == 'plus')
     s = negocio.post('/api/v1/publicidad/solicitudes', headers=H, json={
         'negocio': 'Combis Quinua', 'rubro': 'transporte', 'descripcion': 'Salidas a Quinua y Wari', 'contacto': '999 111 222',

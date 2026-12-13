@@ -5,6 +5,9 @@
 //  · /api/* pasa por este Worker, que:
 //      1. Balancea entre varios backends (ORIGENES) con afinidad por sesión: la misma
 //         cookie ly_session cae siempre en el mismo backend (las sesiones viven en memoria).
+//         ORIGENES_RESPALDO lista backends de respaldo (p. ej. un segundo Render free en otra región): NO reciben tráfico
+//         normal, solo cuando todos los activos están pausados o acaban de fallar, y SOLO para GET/HEAD sin cookie ly_session (navegación
+//         pública): escrituras, /auth/* y peticiones con sesión nunca van al respaldo (sus sesiones y PKCE viven en memoria del activo).
 //      2. Hace failover: si un backend no responde, lo marca caído 30 s y usa el siguiente.
 //         «No responde» = error de conexión, timeout, 502/503/504 o el 404 de Render con
 //         `x-render-routing: no-server` (servicio inexistente o dormido). Si ninguno responde, el
@@ -46,6 +49,9 @@ const RUTA_SIN_REINTENTO = '/api/v1/auth/callback';
 const REINTENTABLES = new Set([502, 503, 504]);
 // Render free tarda ~1 min en despertar: el timeout al origen debe cubrir el arranque en frío.
 export const TIMEOUT_ORIGEN_MS = 75_000;
+// Con respaldo configurado, un GET al activo espera menos antes de pasar al respaldo (que sí puede estar despertando: 75 s).
+export const TIMEOUT_ACTIVO_CON_RESPALDO_MS = 30_000;
+export const TIMEOUT_RESPALDO_MS = 75_000;
 export const MENSAJE_NO_DISPONIBLE = 'El servidor está despertando, intenta en unos segundos';
 export const REINTENTO_DESPIERTA_MS = 5_000;   // espera antes del único reintento de un GET cuando el backend no responde
 export const RONDA_RAPIDA_MS = 20_000;         // solo se reintenta si el fallo fue rápido (no un timeout de 75 s)
@@ -80,12 +86,24 @@ export function hash(texto) {
 
 // Orden de intento: primero el backend «dueño» de la sesión (o uno al azar), luego el resto;
 // los marcados como caídos van al final, por si todos lo están.
-export function ordenDeIntento(origenes, sesion, caidos, ahora, azar = Math.random) {
-  const n = origenes.length;
-  const inicio = sesion ? hash(sesion) % n : Math.floor(azar() * n);
-  const rotados = origenes.map((_, i) => origenes[(inicio + i) % n]);
+// Con `respaldo`: activos vivos, respaldos vivos, activos caídos, respaldos caídos. Sin respaldo es idéntico al orden de siempre.
+export function ordenDeIntento(origenes, sesion, caidos, ahora, azar = Math.random, respaldo = []) {
   const vivo = o => !(caidos.get(o) > ahora);
-  return [...rotados.filter(vivo), ...rotados.filter(o => !vivo(o))];
+  const rotar = (lista) => {
+    const n = lista.length;
+    if (!n) return [];
+    const inicio = sesion ? hash(sesion) % n : Math.floor(azar() * n);
+    return lista.map((_, i) => lista[(inicio + i) % n]);
+  };
+  const activos = rotar(origenes);
+  const reservas = rotar(respaldo);
+  return [...activos.filter(vivo), ...reservas.filter(vivo), ...activos.filter(o => !vivo(o)), ...reservas.filter(o => !vivo(o))];
+}
+
+// Respaldos efectivos: sin repetidos y sin los que ya son activos.
+export function listarRespaldos(env) {
+  const activos = new Set(listarOrigenes(env.ORIGENES));
+  return [...new Set(listarOrigenes(env.ORIGENES_RESPALDO))].filter(o => !activos.has(o));
 }
 
 export function esCacheable(request, url) {
@@ -148,10 +166,12 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
   }
 
   // Una ronda por los backends en orden de intento. Devuelve la Response o null si ninguno respondió.
-  async function ronda(request, url, env, origenes, cuerpo, reintenta, idPeticion, medidas) {
+  async function ronda(request, url, env, origenes, respaldo, cuerpo, reintenta, idPeticion, medidas) {
     const sesion = leerCookie(request.headers.get('cookie'), 'ly_session');
-    const orden = ordenDeIntento(origenes, sesion, caidos, ahora(), azar);
+    const orden = ordenDeIntento(origenes, sesion, caidos, ahora(), azar, respaldo);
     for (const [i, origen] of orden.entries()) {
+      const esRespaldo = respaldo.includes(origen);
+      const inicioIntento = ahora();
       const cabeceras = new Headers(request.headers);
       cabeceras.set('X-LlegueYa-Borde', env.BORDE_CLAVE || '');
       // IP real del visitante (set sobrescribe lo que mande el cliente); el backend solo la usa con la firma válida.
@@ -162,21 +182,23 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
       try {
         const r = await pedir(origen + url.pathname + url.search, {
           method: request.method, headers: cabeceras, body: cuerpo, redirect: 'manual',
-          ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+          ...(typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(esRespaldo ? TIMEOUT_RESPALDO_MS : (respaldo.some(o => !(caidos.get(o) > ahora())) ? Math.min(timeoutMs, TIMEOUT_ACTIVO_CON_RESPALDO_MS) : timeoutMs)) } : {}),
         });
         if (origenCaido(r)) {
           caidos.set(origen, ahora() + PAUSA_CAIDO_MS);
+          if (esRespaldo && ahora() - inicioIntento < RONDA_RAPIDA_MS) medidas.respaldoRapido = true;
           try { if (r.body) r.body.cancel(); } catch { /* cuerpo ya consumido */ }
           if (reintenta && i < orden.length - 1) continue;
           return null;   // escritura (no se repite) o último backend
         }
         caidos.delete(origen);
         const salida = new Response(r.body, r);
-        salida.headers.set('X-LlegueYa-Backend', String(origenes.indexOf(origen) + 1));
+        salida.headers.set('X-LlegueYa-Backend', esRespaldo ? 'respaldo' : String(origenes.indexOf(origen) + 1));
         return salida;
       } catch {
         if (medidas.excedido) return null;   // cuerpo demasiado grande: no es culpa del backend
         caidos.set(origen, ahora() + PAUSA_CAIDO_MS);
+        if (esRespaldo && ahora() - inicioIntento < RONDA_RAPIDA_MS) medidas.respaldoRapido = true;
         if (!reintenta) return null;   // una escritura no se repite: podría duplicarse
       }
     }
@@ -191,13 +213,15 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
     // Sin Content-Length válido (chunked) el tope se aplica contando los bytes que pasan.
     if (cuerpo && !IDEMPOTENTES.has(request.method) && !/^[0-9]+$/.test(request.headers.get('content-length') || '')) cuerpo = limitarCuerpo(cuerpo, tope, medidas);
     const t0 = ahora();
-    let r = await ronda(request, url, env, origenes, cuerpo, reintenta, idPeticion, medidas);
+    // El respaldo solo atiende navegación pública: GET/HEAD (no el callback) sin cookie de sesión.
+    const respaldo = reintenta && !COOKIE_SESION.test(request.headers.get('cookie') || '') ? listarRespaldos(env) : [];
+    let r = await ronda(request, url, env, origenes, respaldo, cuerpo, reintenta, idPeticion, medidas);
     if (medidas.excedido) return json({ detail: `El contenido supera el máximo permitido (${Math.round(tope / 1024)} KB).` }, 413);
     // Render free duerme: un GET que falla rápido se repite UNA vez tras una espera corta (las escrituras nunca).
-    if (!r && reintenta && ahora() - t0 < RONDA_RAPIDA_MS) {
+    if (!r && reintenta && (ahora() - t0 < RONDA_RAPIDA_MS || medidas.respaldoRapido)) {
       await esperar(REINTENTO_DESPIERTA_MS);
-      for (const o of origenes) caidos.delete(o);
-      r = await ronda(request, url, env, origenes, cuerpo, reintenta, idPeticion, medidas);
+      for (const o of [...origenes, ...respaldo]) caidos.delete(o);
+      r = await ronda(request, url, env, origenes, respaldo, cuerpo, reintenta, idPeticion, medidas);
     }
     medidas.origenMs = ahora() - t0;
     return r || json({ detail: MENSAJE_NO_DISPONIBLE, mantenimiento: true }, 503, { 'retry-after': RETRY_AFTER_DESPIERTA_S });
@@ -216,7 +240,7 @@ export function crearBorde({ fetch: pedir = (...a) => fetch(...a), cache = null,
     return r.ok ? null : { esperaS: r.esperaS };
   }
 
-  // Cron Trigger: un GET /api/v1/health por backend para que Render free no se duerma. Sin reintentos; solo registra el estado.
+  // Cron Trigger (SOLO los ORIGENES activos; el respaldo se deja dormir para no gastar las 750 h gratis): un GET /api/v1/health por backend para que Render free no se duerma. Sin reintentos; solo registra el estado.
   async function calentar(env) {
     const origenes = listarOrigenes(env.ORIGENES);
     await Promise.all(origenes.map(async (origen, i) => {

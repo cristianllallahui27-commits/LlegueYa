@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from services.comunidad.dominio import NoEncontrado, ReglaVulnerada
+from services.identidad.dominio import AuthError, LimiteAlias
 from services.comunidad.presentacion import com_json, pub_json
 from services.comunidad.aplicacion import VistaComentario, VistaPublicacion
 
@@ -33,7 +34,7 @@ class SuspensionMasiva(BaseModel):
     motivo: str = Field(max_length=300)
 
 
-def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
+def crear_router(acceso, comunidad, publicidad, verificar, notificaciones=None) -> APIRouter:
     router = APIRouter(prefix='/api/v1/admin')
 
     async def solo_admin(request):
@@ -172,10 +173,52 @@ def crear_router(acceso, comunidad, publicidad, verificar) -> APIRouter:
         # Cuentas que entraron alguna vez (Identidad) + autores de la comunidad.
         cuentas = {a.id: (a.id, a.nombre, a.avatar, n) for a, n in comunidad.autores()}
         for c in (acceso.conocidos.values() if acceso else []):
-            cuentas.setdefault(c.id, (c.id, c.nombre, c.avatar, 0))
-        return {'items': [{'id': i, 'nombre': nombre, 'avatar': avatar, 'publicaciones': n,
-                           'suspendida': i in suspendidos, 'motivo': suspendidos.get(i, ''), 'eres_tu': i == u.id}
-                          for i, nombre, avatar, n in sorted(cuentas.values(), key=lambda x: x[1])]}
+            cuentas.setdefault(c.id, (c.id, acceso.publico(c).nombre, c.avatar, 0))
+        # Administración ve SIEMPRE quién es la persona real: nombre real y correo de las cuentas que ya entraron (el resto, en /identidad).
+        conocidas = {c.id: c for c in (acceso.conocidos.values() if acceso else [])}
+        items = []
+        for i, nombre, avatar, n in sorted(cuentas.values(), key=lambda x: x[1]):
+            c = acceso.publico(conocidas[i]) if i in conocidas else None
+            items.append({'id': i, 'nombre': nombre, 'avatar': avatar, 'publicaciones': n,
+                          'suspendida': i in suspendidos, 'motivo': suspendidos.get(i, ''), 'eres_tu': i == u.id,
+                          'alias': c.alias if c else None, 'nombre_real': c.nombre_real if c else None, 'correo': c.correo if c else None})
+        return {'items': items}
+
+    @router.get('/cuentas/{uid}/identidad')
+    async def identidad(uid: str, request: Request):
+        _, r = await solo_admin(request)
+        if r:
+            return r
+        ficha = await acceso.identidad_admin(uid[:40]) if acceso else None
+        if ficha is None:
+            return JSONResponse({'detail': 'No encontramos esa cuenta.'}, status_code=404)
+        return ficha
+
+    @router.delete('/cuentas/{uid}/alias')
+    async def quitar_alias(uid: str, request: Request):
+        _, r = await solo_admin(request)
+        if r:
+            return r
+        if acceso is None:
+            return JSONResponse({'detail': 'Las cuentas no están configuradas.'}, status_code=409)
+        try:
+            retirado = await acceso.quitar_alias_admin(uid[:40])
+        except LimiteAlias as ex:
+            return JSONResponse({'detail': ex.mensaje}, status_code=409)
+        except AuthError as ex:
+            return JSONResponse({'detail': ex.mensaje}, status_code=502)
+        if retirado is None:
+            return JSONResponse({'detail': 'Esa cuenta no tiene seudónimo.'}, status_code=404)
+        avisada = False
+        if notificaciones is not None:
+            try:
+                avisada = notificaciones.avisar(uid[:40], 'alias_retirado', 'Retiramos tu seudónimo',
+                                                'Administración retiró tu seudónimo porque no cumple las normas de la comunidad. '
+                                                'Ahora se muestra «Viajero» en tus publicaciones. Elige otro seudónimo o usa tu nombre real en Mi espacio, Mi cuenta.',
+                                                '#/mi-espacio?pestana=cuenta')
+            except Exception:  # noqa: BLE001 - el aviso es de mejor esfuerzo
+                avisada = False
+        return {'id': uid, 'alias_retirado': retirado[0], 'nombre_publico': retirado[1], 'usuario_avisado': avisada}
 
     @router.post('/cuentas/{uid}/suspension')
     async def suspension(uid: str, request: Request, e: SuspensionEntrada):

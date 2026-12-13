@@ -8,7 +8,7 @@ from dataclasses import fields, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from services.compartido.almacen import mime_de_clave
-from .dominio import PREFIJO_CARTA, ConflictoVersion, OrdenPago, Plan, REQUISITOS, ReglaPublicidad, Solicitud
+from .dominio import PREFIJO_ACRED, PREFIJO_CARTA, ConflictoVersion, OrdenPago, Plan, REQUISITOS, ReglaPublicidad, Solicitud
 
 
 class RepositorioMemoria:
@@ -16,6 +16,7 @@ class RepositorioMemoria:
         self._planes, self._solicitudes, self._fotos, self._referencias, self._ordenes = {}, {}, {}, {}, {}
         self._calificaciones = {}          # (negocio_id, usuario_id) -> estrellas
         self._fotos_en = {}                # nombre -> cuándo se subió
+        self._resenas = {}                 # (negocio_id, usuario_id) -> (comentario, cuándo)
 
     def guardar_plan(self, plan):
         self._planes[plan.id] = plan
@@ -40,11 +41,23 @@ class RepositorioMemoria:
         return list(self._solicitudes.values())
 
     # Calificación con estrellas (una por usuario y negocio).
-    def calificar(self, negocio_id, usuario_id, estrellas):
+    def calificar(self, negocio_id, usuario_id, estrellas, comentario=None, cuando=None, autor_nombre=None):
         self._calificaciones[(negocio_id, usuario_id)] = estrellas
+        self._resenas[(negocio_id, usuario_id)] = (comentario, cuando or datetime.now(timezone.utc), autor_nombre)
 
     def quitar_calificacion(self, negocio_id, usuario_id):
         self._calificaciones.pop((negocio_id, usuario_id), None)
+        self._resenas.pop((negocio_id, usuario_id), None)
+
+    def renombrar_autor(self, usuario_id, nombre):
+        for k, (c, f, a) in list(self._resenas.items()):
+            if k[1] == usuario_id:
+                self._resenas[k] = (c, f, nombre)
+
+    def resenas_recientes(self, negocio_id, limite=5):
+        """[(usuario_id, estrellas, comentario, cuándo, nombre público guardado)] de las más recientes."""
+        filas = [(u, self._calificaciones[(n, u)], c, f, a) for (n, u), (c, f, a) in self._resenas.items() if n == negocio_id]
+        return sorted(filas, key=lambda x: x[3], reverse=True)[:limite]
 
     def calificacion_negocio(self, negocio_id, usuario_id=None):
         """(suma de estrellas, total, la de `usuario_id` o None) de un negocio."""
@@ -108,14 +121,14 @@ class RepositorioMemoria:
         return self._fotos.get(nombre)
 
     def fotos_de(self, usuario_id):
-        return sum(1 for n, u in self._fotos.items() if u == usuario_id and not n.startswith(PREFIJO_CARTA))
+        return sum(1 for n, u in self._fotos.items() if u == usuario_id and not n.startswith((PREFIJO_CARTA, PREFIJO_ACRED)))
 
     def cartas_de(self, usuario_id):
         return sum(1 for n, u in self._fotos.items() if u == usuario_id and n.startswith(PREFIJO_CARTA))
 
-    def cartas_recientes(self, usuario_id, desde):
-        """Nombres de las cartas que subió `usuario_id` desde `desde`."""
-        return [n for n, u in self._fotos.items() if u == usuario_id and n.startswith(PREFIJO_CARTA) and self._fotos_en[n] >= desde]
+    def cartas_recientes(self, usuario_id, desde, prefijo=PREFIJO_CARTA):
+        """Nombres de los archivos con ese prefijo (cartas o acreditaciones) que subió `usuario_id` desde `desde`."""
+        return [n for n, u in self._fotos.items() if u == usuario_id and n.startswith(prefijo) and self._fotos_en[n] >= desde]
 
     def quitar_foto(self, nombre):
         self._fotos.pop(nombre, None)
@@ -125,7 +138,7 @@ class RepositorioMemoria:
 _CAMPOS_PLAN = tuple(f.name for f in fields(Plan))
 # La versión se maneja aparte y la calificación se arma al leer el directorio: ninguna es una columna de la solicitud.
 _CAMPOS_SOLICITUD = tuple(f.name for f in fields(Solicitud) if f.name not in ('version', 'calificacion', 'mi_calificacion'))
-_JSON = frozenset({'requisitos', 'ofertas', 'fotos', 'videos', 'carta', 'servicios', 'carta_archivo', 'pago_reportado'})
+_JSON = frozenset({'requisitos', 'ofertas', 'fotos', 'videos', 'carta', 'servicios', 'carta_archivo', 'acreditacion', 'ficha', 'pago_reportado'})
 
 
 def _decimal_a_json(o):
@@ -261,11 +274,22 @@ class RepositorioPostgres:
         return self._con(q)
 
     # --- calificación con estrellas (publicidad.calificacion_negocio) -----------------------------
-    def calificar(self, negocio_id, usuario_id, estrellas):
+    def calificar(self, negocio_id, usuario_id, estrellas, comentario=None, cuando=None, autor_nombre=None):
         self._con(lambda c: c.execute(
-            """insert into publicidad.calificacion_negocio(negocio_id, usuario_id, estrellas) values (%s,%s,%s)
-               on conflict (negocio_id, usuario_id) do update set estrellas = excluded.estrellas, actualizado_en = now()""",
-            (negocio_id, usuario_id, estrellas)))
+            """insert into publicidad.calificacion_negocio(negocio_id, usuario_id, estrellas, comentario, autor_nombre) values (%s,%s,%s,%s,%s)
+               on conflict (negocio_id, usuario_id) do update set estrellas = excluded.estrellas, comentario = excluded.comentario,
+                                                                  autor_nombre = excluded.autor_nombre, actualizado_en = now()""",
+            (negocio_id, usuario_id, estrellas, comentario, autor_nombre)))
+
+    def renombrar_autor(self, usuario_id, nombre):
+        self._con(lambda c: c.execute('update publicidad.calificacion_negocio set autor_nombre = %s where usuario_id = %s', (nombre, usuario_id)))
+
+    def resenas_recientes(self, negocio_id, limite=5):
+        def q(c):
+            c.execute('select usuario_id, estrellas, comentario, actualizado_en, autor_nombre from publicidad.calificacion_negocio '
+                      'where negocio_id = %s order by actualizado_en desc limit %s', (negocio_id, limite))
+            return [tuple(f) for f in c.fetchall()]
+        return self._con(q)
 
     def quitar_calificacion(self, negocio_id, usuario_id):
         self._con(lambda c: c.execute('delete from publicidad.calificacion_negocio where negocio_id = %s and usuario_id = %s',
@@ -393,8 +417,8 @@ class RepositorioPostgres:
 
     def fotos_de(self, usuario_id):
         def q(c):
-            c.execute('select count(*) from publicidad.foto_negocio where usuario_id = %s and nombre not like %s',
-                      (usuario_id, PREFIJO_CARTA + '%'))
+            c.execute('select count(*) from publicidad.foto_negocio where usuario_id = %s and nombre not like %s and nombre not like %s',
+                      (usuario_id, PREFIJO_CARTA + '%', PREFIJO_ACRED + '%'))
             return c.fetchone()[0]
         return self._con(q)
 
@@ -405,10 +429,10 @@ class RepositorioPostgres:
             return c.fetchone()[0]
         return self._con(q)
 
-    def cartas_recientes(self, usuario_id, desde):
+    def cartas_recientes(self, usuario_id, desde, prefijo=PREFIJO_CARTA):
         def q(c):
             c.execute('select nombre from publicidad.foto_negocio where usuario_id = %s and nombre like %s and creado_en >= %s',
-                      (usuario_id, PREFIJO_CARTA + '%', desde))
+                      (usuario_id, prefijo + '%', desde))
             return [f[0] for f in c.fetchall()]
         return self._con(q)
 

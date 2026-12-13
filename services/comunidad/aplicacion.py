@@ -16,6 +16,7 @@ from .dominio import (nivel_de_confianza, COMENTARIO_MAXIMO, MOTIVOS_REPORTE, OB
 
 class RepositorioComunidad(Protocol):
     def guardar_autor(self, autor: Autor) -> None: ...
+    def renombrar_autor(self, autor_id: str, nombre: str) -> None: ...
     def crear_publicacion(self, p: Publicacion) -> None: ...
     def publicacion(self, id: str, viewer: Optional[str]) -> Optional[Publicacion]: ...
     def likes_por_autor(self, autor_ids=None) -> dict: ...
@@ -276,6 +277,10 @@ class Comunidad:
         if not self.repo.cambiar_estado(tipo, id, estado, self.reloj()):
             raise NoEncontrado(id)
         return estado
+
+    def renombrar_autor(self, autor_id: str, nombre: str) -> None:
+        """Un seudónimo nuevo (o quitado) se refleja en todo lo ya publicado: el nombre se lee del autor, no se copia en cada fila."""
+        self.repo.renombrar_autor(autor_id, limpiar_texto(nombre, 100))
 
     def retirar_de_autor(self, autor_id: str) -> int:
         """Oculta todo lo publicado por una cuenta suspendida."""

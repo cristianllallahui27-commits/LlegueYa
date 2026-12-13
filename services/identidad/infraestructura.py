@@ -1,6 +1,7 @@
 from urllib.parse import urlencode
 import httpx
-from .dominio import CLAVE_INCORRECTA, CODIGO_INVALIDO, CORREO_REGISTRADO, NOMBRE_FOTO, UUID, AuthError, Credencial, Usuario, url_foto
+from .dominio import (ALIAS_HISTORIAL_MAX, CLAVE_INCORRECTA, CODIGO_INVALIDO, CORREO_REGISTRADO, NOMBRE_FOTO, UUID, AuthError, Credencial, Usuario,
+                      alias_guardado, url_foto)
 
 # Códigos de error de Supabase Auth → mensaje claro para el usuario.
 MENSAJES = {
@@ -118,6 +119,33 @@ class Supabase:
         foto = meta.get('foto_perfil') if isinstance(meta, dict) else None
         return foto if isinstance(foto, str) and NOMBRE_FOTO.match(foto) else None
 
+    async def fijar_alias(self, usuario_id, alias, historial, neutro=False):
+        """Guarda (o quita, con None) el seudónimo y su historial en app_metadata: la persona no puede editarlos desde el navegador."""
+        if not self.secreta or not UUID.match(usuario_id or ''):
+            raise AuthError()
+        await self.request('PUT', f'admin/users/{usuario_id}', body={'app_metadata': {
+            'alias': alias, 'alias_neutro': bool(neutro), 'alias_historial': list(historial)[-ALIAS_HISTORIAL_MAX:]}}, admin=True)
+
+    async def ficha_admin(self, usuario_id):
+        """Quién es la persona detrás de una cuenta (nombre real, correo, seudónimo e historial), leído con la clave secreta."""
+        if not self.secreta or not UUID.match(usuario_id or ''):
+            raise AuthError()
+        data = await self.request('GET', f'admin/users/{usuario_id}', admin=True)
+        metadata = data.get('user_metadata') if isinstance(data.get('user_metadata'), dict) else {}
+        meta = data.get('app_metadata') if isinstance(data.get('app_metadata'), dict) else {}
+        correo = data.get('email') if isinstance(data.get('email'), str) else None
+        historial = []
+        for h in meta.get('alias_historial') if isinstance(meta.get('alias_historial'), list) else []:
+            if isinstance(h, dict) and type(h.get('ts')) is int and h['ts'] > 0 and h.get('por') in ('usuario', 'administracion'):
+                historial.append({'alias': h['alias'] if isinstance(h.get('alias'), str) else None, 'ts': h['ts'], 'por': h['por'],
+                                  'retirado': h['retirado'] if isinstance(h.get('retirado'), str) else None})
+        proveedor = meta.get('provider')
+        return {'nombre_real': str(metadata.get('full_name') or metadata.get('name') or 'Viajero')[:100],
+                'correo': correo.lower()[:254] if correo else None, 'alias': alias_guardado(meta.get('alias')), 'neutro': meta.get('alias_neutro') is True, 'historial': historial,
+                'metodo': proveedor if isinstance(proveedor, str) else None,
+                'creado': data.get('created_at') if isinstance(data.get('created_at'), str) else None,
+                'ultimo_acceso': data.get('last_sign_in_at') if isinstance(data.get('last_sign_in_at'), str) else None}
+
     async def usuario(self, token):
         data = await self.request('GET', 'user', token=token)
         if not isinstance(data.get('id'), str) or not data['id'] or data.get('is_anonymous'):
@@ -135,4 +163,5 @@ class Supabase:
         if isinstance(foto, str) and NOMBRE_FOTO.match(foto):   # la foto subida tiene prioridad sobre la de Google
             avatar = url_foto(data['id'], foto)
         correo = data.get('email') if isinstance(data.get('email'), str) else None
-        return Usuario(data['id'], str(name)[:100], avatar, correo.lower()[:254] if correo else None)
+        return Usuario(data['id'], str(name)[:100], avatar, correo.lower()[:254] if correo else None,
+                       alias_guardado(meta.get('alias') if isinstance(meta, dict) else None), isinstance(meta, dict) and meta.get('alias_neutro') is True)

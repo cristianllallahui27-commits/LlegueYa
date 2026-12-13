@@ -104,19 +104,19 @@ def test_planes_en_cache_se_descartan_al_crear_o_editar_un_plan():
             Contador.lecturas += 1
             return super().planes()
     pub = Publicidad(Contador(), almacen=AlmacenMemoria(), ttl_planes=60)
-    assert len(pub.planes()) == 3
+    assert len(pub.planes()) == 5
     pub.planes(), pub.planes(solo_activos=False)
     assert Contador.lecturas == 1                                  # una sola lectura mientras la caché vale
     nuevo = pub.crear_plan('Extra', '', '5', 10, nivel='plus')
-    assert len(pub.planes()) == 4 and Contador.lecturas == 2
+    assert len(pub.planes()) == 6 and Contador.lecturas == 2
     pub.editar_plan(nuevo.id, activo=False)
-    assert len(pub.planes()) == 3
+    assert len(pub.planes()) == 5
 
 
 def test_plan_creado_por_otro_proceso_se_lee_de_la_base_aunque_no_este_en_cache():
     repo = RepositorioMemoria()
     pub = Publicidad(repo, almacen=AlmacenMemoria(), ttl_planes=60)
-    assert len(pub.planes()) == 3                                  # la caché ya está llena
+    assert len(pub.planes()) == 5                                  # la caché ya está llena
     from services.publicidad.dominio import Plan
     from decimal import Decimal
     repo.guardar_plan(Plan('otro-proceso', 'Nuevo', '', Decimal('9'), 30, nivel='plus'))   # lo creó OTRO proceso

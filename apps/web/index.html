@@ -8,8 +8,7 @@
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://llegueya.lat/">
   <meta name="theme-color" content="#3E7B2E">
-  <!-- Search Console: pega aquí la etiqueta de verificación que entrega Google, p. ej.
-       <meta name="google-site-verification" content="CODIGO_DE_GOOGLE"> (no inventes el código) -->
+  <meta name="application-name" content="LlegueYa">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LlegueYa">
   <meta property="og:title" content="LlegueYa · Turismo en Ayacucho: lugares, fiestas y experiencias">
@@ -28,8 +27,9 @@
   <!-- JSON-LD: es un bloque de datos (no se ejecuta), por eso script-src 'self' no lo bloquea ni exige 'unsafe-inline'. -->
   <script type="application/ld+json">
   {"@context":"https://schema.org","@graph":[
-    {"@type":"WebSite","@id":"https://llegueya.lat/#sitio","name":"LlegueYa","url":"https://llegueya.lat/","inLanguage":"es-PE","description":"Descubre Ayacucho con fotos y experiencias de viajeros, fiestas, lugares verificados y rutas para planear tu viaje."},
-    {"@type":"Organization","@id":"https://llegueya.lat/#organizacion","name":"LlegueYa","url":"https://llegueya.lat/","logo":"https://llegueya.lat/logo.png","description":"Red social de turismo para Ayacucho: lugares, fiestas, experiencias de viajeros y negocios verificados.","areaServed":{"@type":"AdministrativeArea","name":"Ayacucho, Perú"}}
+    {"@type":"WebSite","@id":"https://llegueya.lat/#sitio","name":"LlegueYa","url":"https://llegueya.lat/","inLanguage":"es-PE","description":"Descubre Ayacucho con fotos y experiencias de viajeros, fiestas, lugares verificados y rutas para planear tu viaje.","about":{"@id":"https://llegueya.lat/#destino"},"publisher":{"@id":"https://llegueya.lat/#organizacion"}},
+    {"@type":"Organization","@id":"https://llegueya.lat/#organizacion","name":"LlegueYa","url":"https://llegueya.lat/","logo":"https://llegueya.lat/logo.png","image":"https://llegueya.lat/img/compartir.png","email":"contacto@llegueya.lat","description":"Red social de turismo para Ayacucho: lugares, fiestas, experiencias de viajeros y negocios verificados.","areaServed":{"@id":"https://llegueya.lat/#destino"},"knowsAbout":"Turismo en Ayacucho, Perú"},
+    {"@type":"TouristDestination","@id":"https://llegueya.lat/#destino","name":"Ayacucho","description":"Destino turístico del sur andino del Perú: patrimonio histórico, Semana Santa, artesanía y gastronomía.","touristType":["Turismo cultural","Turismo de aventura","Turismo gastronómico"],"containedInPlace":{"@type":"Country","name":"Perú"}}
   ]}
   </script>
   <link rel="icon" type="image/png" href="logo.png">
@@ -141,7 +141,7 @@
 
   <div id="aviso-red" class="aviso-red" role="status" aria-live="polite" hidden></div>
   <aside id="aviso-cookies" class="aviso-cookies" hidden role="region" aria-label="Aviso de cookies" data-i18n-aria-label="cookies.etiqueta">
-    <p><span data-i18n="cookies.texto">Solo usamos cookies necesarias para tu sesión. Sin publicidad ni rastreo.</span> <a href="#/legal" data-i18n="cookies.mas">Más información</a></p>
+    <p><span data-i18n="cookies.texto">Solo usamos cookies necesarias para tu sesión, sin publicidad ni rastreo. Cuidamos tus datos según la Ley N.° 29733 (Perú).</span> <a href="#/legal" data-i18n="cookies.mas">Más información</a></p>
     <button class="boton boton-principal" type="button" id="aviso-cookies-ok" data-i18n="cookies.ok">Entendido</button>
   </aside>
 
@@ -180,12 +180,17 @@
     <div class="puerta-marca">
       <img src="logo.png" alt="" width="84" height="84">
       <p class="puerta-nombre">Llegue<span>Ya</span></p>
+      <h1 class="puerta-h1" data-i18n="puerta.h1">LlegueYa: turismo en Ayacucho</h1>
       <p class="puerta-lema" data-i18n="puerta.lema">Vive Ayacucho como lo cuentan quienes ya llegaron.</p>
+      <p class="puerta-descripcion" data-i18n="puerta.descripcion">LlegueYa es una red social de turismo para Ayacucho, Perú. Encuentra lugares y rutas, el calendario de fiestas, negocios verificados (restaurantes, hospedajes y agencias) y las experiencias de otros viajeros. Pregúntale a Willaq Uma, tu sabio guía, qué visitar.</p>
       <ul class="puerta-puntos">
         <li data-i18n="puerta.punto1">Lugares, fiestas y rutas verificadas</li>
         <li data-i18n="puerta.punto2">Fotos y consejos de viajeros reales</li>
         <li data-i18n="puerta.punto3">Willaq Uma, tu sabio guía</li>
       </ul>
+      <nav class="puerta-enlaces" aria-label="Información legal">
+        <a href="/privacidad" data-i18n="puerta.privacidad">Privacidad</a> <a href="/terminos" data-i18n="puerta.terminos">Términos</a>
+      </nav>
     </div>
   </div>
 

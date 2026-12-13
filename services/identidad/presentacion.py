@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from datetime import datetime, timezone
 import os
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, FastAPI, File, Request, UploadFile
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 from services.compartido.limite import LimiteSimple
 from services.compartido.seguridad import aplicar_seguridad, ip_cliente
 from services.compartido.sesion import UsuarioSesion
-from .dominio import FOTO_MAX_BYTES, AuthError, DatosInvalidos
+from .dominio import FOTO_MAX_BYTES, AuthError, DatosInvalidos, LimiteAlias
 
 
 class RegistroEntrada(BaseModel):
@@ -32,6 +33,10 @@ class RecuperarConfirmarEntrada(BaseModel):
     clave: str = Field(max_length=100)
 
 
+class AliasEntrada(BaseModel):
+    alias: Optional[str] = Field(default=None, max_length=120)   # vacío o null = volver a usar el nombre real
+
+
 class CodigoEntrada(BaseModel):
     correo: str = Field(max_length=254)
     codigo: str = Field(max_length=20)
@@ -49,6 +54,7 @@ def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=Tr
     # Foto de perfil, por PERSONA (no por IP): cambiarla es poco frecuente; verla ocurre una vez por imagen del muro.
     limite_foto = limite_foto or LimiteSimple(maximo=10, ventana=60)
     limite_imagenes = limite_imagenes or LimiteSimple(maximo=600, ventana=60)
+    limite_alias = LimiteSimple(maximo=10, ventana=60)
 
     def poner_sesion(response, session):
         response.set_cookie('ly_session', session, max_age=7 * 24 * 3600, httponly=True, secure=secure, samesite='lax', path=RUTA_COOKIE)
@@ -200,6 +206,22 @@ def crear_router(acceso, origin, es_admin=lambda correo: False, google_activo=Tr
             return {**asdict(usuario), 'admin': es_admin(usuario.correo)}
         except AuthError:
             return JSONResponse({'detail': 'Inicia sesión para continuar.'}, status_code=401)
+
+    @router.put('/api/v1/auth/me/alias')
+    async def cambiar_alias(request: Request, e: AliasEntrada):
+        usuario, r = await usuario_o_401(request, limite_alias)
+        if r:
+            return r
+        try:
+            nuevo = await acceso.cambiar_alias(usuario, e.alias)
+        except LimiteAlias as ex:
+            cuerpo = {'detail': ex.mensaje}
+            if ex.disponible:
+                cuerpo['disponible_desde'] = datetime.fromtimestamp(ex.disponible, timezone.utc).isoformat()
+            return JSONResponse(cuerpo, status_code=429)
+        except (AuthError, DatosInvalidos) as ex:
+            return error(ex)
+        return {**asdict(nuevo), 'admin': es_admin(nuevo.correo)}
 
     async def usuario_o_401(request, topes=None, reciente=False):
         try:

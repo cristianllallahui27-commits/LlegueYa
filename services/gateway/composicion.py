@@ -61,14 +61,31 @@ def crear_app(configuracion=None, reloj=None):
     carpeta_negocios = os.getenv('PUBLICIDAD_FOTOS_DIR') or ROOT / 'data' / 'fotos' / 'negocios'
     notificaciones = Notificaciones(crear_repositorio_notificaciones())   # PostgreSQL con DB_NOTIFICACIONES_DSN; si no, memoria
     comunidad.avisar_admins = notificaciones.avisar_admins   # un reporte nuevo avisa a los administradores
+    def renombrar_autor(usuario_id, nombre):
+        """Un seudónimo nuevo (o retirado) se refleja en lo ya publicado: Comunidad y, si lo ofrece, las reseñas de Publicidad."""
+        try:
+            comunidad.renombrar_autor(usuario_id, nombre)
+        finally:
+            en_publicidad = getattr(publicidad, 'renombrar_autor', None)   # Publicidad ya lo ofrece (reseñas de guías); getattr evita romper si se arma sin él
+            if en_publicidad is not None:
+                en_publicidad(usuario_id, nombre)
+    if acceso is not None:
+        acceso.al_cambiar_nombre = renombrar_autor
     # Publicidad: PostgreSQL con DB_PUBLICIDAD_DSN; si no, memoria. Avisa al dueño por el puerto Notificador; no conoce la infraestructura de Notificaciones.
     publicidad = Publicidad(crear_repositorio_publicidad(), almacen=AlmacenNegocios(crear_almacen(carpeta_negocios, 'negocios')),
                             notificador=notificaciones, ttl_planes=float(os.getenv('PUBLICIDAD_PLANES_TTL', '30')),
                             pasarela=pasarela, origen=origin,
                             avisar_admins=notificaciones.avisar_admins,   # un pago reportado con Link de Pago avisa a administración
                             **({'reloj': reloj} if reloj else {}))
+    catalogo.notificador = notificaciones.avisar            # puertos de la campana: lugar publicado o rechazado (al guía) y propuesto (a administración)
+    catalogo.avisar_admins = notificaciones.avisar_admins
+    catalogo.guia_acreditado = publicidad.guia_acreditado   # puerto: el Catálogo pregunta a Publicidad si el guía está acreditado
+    # Puertos inversos (Publicidad no importa Catálogo ni Comunidad): lugares publicados donde guía el guía, y nombre público de quien reseña.
+    publicidad.lugares_publicados = lambda slugs: {l.slug: l.nombre for l in catalogo.repositorio.listar() if l.slug in set(slugs)}
+    publicidad.nombre_publico = lambda uid: getattr(comunidad.repo.autor_de(uid), 'nombre', None)
     asistente = WillaqUma(lambda: catalogo.repositorio.listar(), lambda: calendario.proximos(), experiencias,
-                          negocios=lambda: publicidad.directorio(), transporte=lambda: terminales.por_lugar(),
+                          negocios=lambda: [n for n in publicidad.directorio() if n.rubro != 'guia'],   # Willaq aún no conoce el nivel «guia»
+                           transporte=lambda: terminales.por_lugar(),
                           # Gemini solo redacta; sin GEMINI_API_KEY(_FILE) no hay redactor y todo sigue con reglas.
                           redactor=crear_redactor(),
                           cache=CacheTTL(ttl=float(os.getenv('ASISTENTE_CACHE_TTL', '600')), maximo=500),
@@ -89,7 +106,7 @@ def crear_app(configuracion=None, reloj=None):
     app.include_router(router_recomendaciones(viajes, verificar), tags=['Recomendaciones'])
     app.include_router(router_notificaciones(notificaciones, verificar), tags=['Notificaciones'])
     app.include_router(router_tareas(publicidad))
-    app.include_router(router_admin(acceso, comunidad, publicidad, verificar), tags=['Administración'])
+    app.include_router(router_admin(acceso, comunidad, publicidad, verificar, notificaciones), tags=['Administración'])
     publicar_documentacion(app)
     app.mount('/', StaticFiles(directory=ROOT / 'apps' / 'web', html=True), name='web')
     return app

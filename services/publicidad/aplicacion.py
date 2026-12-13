@@ -1,4 +1,5 @@
 """Casos de uso de Publicidad: planes, solicitudes, verificación, pago (en línea con Izipay o manual) y anuncios."""
+import json
 import logging
 import re
 import secrets
@@ -8,7 +9,7 @@ from typing import Protocol
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import time
-from .dominio import (LIMITES_AYACUCHO, LINKS_INICIALES, MAX_OFERTAS, NIVELES, OPERACION, PLANES_INICIALES, PREFIJO_CARTA, REQUISITOS, RUBROS, ArchivoGrande,
+from .dominio import (LIMITES_AYACUCHO, LINKS_INICIALES, MAX_OFERTAS, NIVELES, OPERACION, PLANES_INICIALES, PREFIJO_ACRED, SERVICIOS_GUIA, NIVELES_GUIA, HITOS_PRUEBA_GUIA, GUIA_SIN_LOCAL, codigo_solicitud as _codigo, PREFIJO_CARTA, REQUISITOS, RUBROS, ArchivoGrande,
                       ConflictoVersion, NoEncontrada, NotificacionInvalida, PermisoDenegado, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
                       ruc_valido, codigo_solicitud)
 
@@ -26,6 +27,9 @@ RUTA_CARTAS = '/api/v1/publicidad/cartas/'
 CARTA_MAX_BYTES = 8 * 1024 * 1024
 CARTAS_POR_USUARIO = 10            # cartas subidas y guardadas por cuenta (al reemplazar una se borra la anterior)
 NOMBRE_CARTA = re.compile(r'^' + PREFIJO_CARTA + r'[0-9a-f]{32}\.(jpg|png|webp|pdf)$')
+RUTA_ACRED = '/api/v1/publicidad/acreditaciones/'
+NOMBRE_ACRED = re.compile(r'^' + PREFIJO_ACRED + r'[0-9a-f]{32}\.(jpg|png|webp|pdf)$')
+ACRED_POR_USUARIO = 5              # acreditaciones subidas y aún sin usar en 24 h por cuenta
 VIDEO = re.compile(r'^https://(www\.|m\.|vm\.)?(youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com|instagram\.com|vimeo\.com)/[^\s<>"]{1,250}$')
 
 
@@ -100,6 +104,137 @@ def entero(valor, campo, maximo=5000):
     if not 0 <= valor <= maximo:
         raise ReglaPublicidad(f'{campo} va de 0 a {maximo}.')
     return valor
+
+
+ENLACE_EN_TEXTO = re.compile(r'(https?:|www\.|\b[\w-]+\.(com|pe|net|org|lat|io|me|info|co|ly)\b|@[\w.-]+\.\w+)', re.I)
+
+
+def comentario_valido(valor):
+    """Comentario corto de una reseña: hasta 200 caracteres, sin enlaces ni caracteres de control. Vacío = sin comentario."""
+    if valor in (None, ''):
+        return None
+    if not isinstance(valor, str):
+        raise ReglaPublicidad('El comentario no es válido.')
+    limpio = re.sub(r'[\x00-\x08\x0b-\x1f\x7f<>]', '', valor).strip()
+    if len(limpio) > 200:
+        raise ReglaPublicidad('El comentario supera los 200 caracteres.')
+    if ENLACE_EN_TEXTO.search(limpio):
+        raise ReglaPublicidad('El comentario no puede llevar enlaces.')
+    return limpio or None
+
+
+def etiqueta_plan(plan):
+    """«Plan Guía (S/ 20 al año)» con el precio, la moneda y la duración reales del plan; solo el nombre si no hay plan."""
+    if plan is None:
+        return 'Plan Guía'
+    simbolo = {'PEN': 'S/', 'USD': 'US$'}.get(getattr(plan, 'moneda', 'PEN'), getattr(plan, 'moneda', 'PEN'))
+    dias = plan.duracion_dias
+    cuando = 'al año' if dias == 365 else 'al mes' if dias == 30 else f'por {dias} días'
+    return f'{plan.nombre} ({simbolo} {plan.precio:.0f} {cuando})'
+
+
+CARNE_GUIA = re.compile(r'^[A-Z0-9-]{4,20}$')
+
+
+def carne_valido(valor):
+    """Número de carné de guía de turismo: 4 a 20 caracteres (mayúsculas, dígitos y guion); None si no sirve. Se normaliza."""
+    limpio = re.sub(r'\s', '', valor).upper() if isinstance(valor, str) else ''
+    return limpio if CARNE_GUIA.match(limpio) else None
+
+
+def ficha_faltantes(ficha) -> list:
+    """Datos obligatorios de la ficha del guía que faltan (en la prueba y en el Plan Guía por igual)."""
+    f = ficha if isinstance(ficha, dict) else {}
+    lleno = lambda k: bool(str(f.get(k) or '').strip())
+    faltan = [n for k, n in (('apodo', 'apodo'),) if not lleno(k)]
+    if not f.get('servicios'):
+        faltan.append('al menos un tipo de servicio')
+    if f.get('anios') in (None, ''):
+        faltan.append('años de experiencia')
+    faltan += [n for k, n in (('experiencia', 'texto de experiencia'), ('plus', '«Mi plus»')) if not lleno(k)]
+    if not f.get('lugares'):
+        faltan.append('al menos un lugar donde guías')
+    if not lleno('numero'):
+        faltan.append('número de celular')
+    return faltan
+
+
+def faltantes_guia(s) -> list:
+    """Todo lo que le falta a una ficha de guía para publicarse: carné, RUC válido, certificado y los datos de la ficha."""
+    ac = s.acreditacion or {}
+    falta = []
+    if not ac.get('nombre_completo'):
+        falta.append('nombre completo como figura en el carné')
+    if not ac.get('carne'):
+        falta.append('número de carné de guía')
+    if not (isinstance(s.ruc, str) and ruc_valido(s.ruc) and s.ruc[:2] in ('10', '20')):
+        falta.append('RUC válido')
+    if not ac.get('url'):
+        falta.append('certificado de guía')
+    return falta + ficha_faltantes(s.ficha)
+
+
+def ficha_guia_valida(ficha, lugares_publicados, prueba=False, plan_guia='Plan Guía'):
+    """Ficha del guía de turismo, compacta (se guarda como un solo jsonb). Todos los campos con tope de longitud:
+    apodo ≤40, hasta 6 tipos de servicio, experiencia ≤400 con años, libro (título ≤120 y enlace https opcional), hasta 10 lugares
+    publicados del catálogo, «Mi plus» ≤200, UN número de celular (WhatsApp y llamada) y ubicación del local opcional.
+    En la Prueba Guía (`prueba=True`) solo lo básico y TODO es obligatorio; libro, ubicación del local, fotos y enlaces no se permiten."""
+    if not isinstance(ficha, dict):
+        raise ReglaPublicidad('Completa la ficha del guía.')
+    faltan = ficha_faltantes(ficha)
+    if faltan:
+        raise ReglaPublicidad('Completa los datos obligatorios de tu ficha: ' + ', '.join(faltan) + '.')
+    if prueba and (ficha.get('libro') or ficha.get('local')):
+        raise ReglaPublicidad(f'El libro y la ubicación del local están disponibles con el {plan_guia}.')
+    servicios = lista(ficha.get('servicios'), 'Tipos de servicio')
+    if not servicios or len(servicios) > 6 or len(set(map(str, servicios))) != len(servicios) or any(x not in SERVICIOS_GUIA for x in servicios):
+        raise ReglaPublicidad('Elige de 1 a 6 tipos de servicio de la lista.')
+    salida = {'apodo': texto(ficha.get('apodo'), 40, 'Apodo o nombre de guía'), 'servicios': list(servicios)}
+    anios = entero(ficha.get('anios'), 'Años de experiencia', 70)
+    if anios is None:
+        raise ReglaPublicidad('Completa los años de experiencia.')
+    if anios is not None:
+        salida['anios'] = anios
+    for clave, maximo, nombre in (('experiencia', 400, 'Experiencia'), ('plus', 200, 'Mi plus')):
+        valor = texto(ficha.get(clave), maximo, nombre, True)
+        if valor:
+            salida[clave] = valor
+    libro = ficha.get('libro')
+    if libro:
+        if not isinstance(libro, dict):
+            raise ReglaPublicidad('El libro no es válido.')
+        salida['libro'] = {'titulo': texto(libro.get('titulo'), 120, 'Título del libro')}
+        url = texto(libro.get('url'), 200, 'Enlace del libro', False)
+        if url:
+            if not re.match(r'^https://[^\s<>"]+$', url):
+                raise ReglaPublicidad('El enlace del libro debe empezar con https://')
+            salida['libro']['url'] = url
+    lugares = lista(ficha.get('lugares'), 'Lugares donde guías')
+    if not lugares:
+        raise ReglaPublicidad('Elige al menos un lugar donde guías.')
+    if len(lugares) > 10 or len(set(map(str, lugares))) != len(lugares) or not all(isinstance(x, str) for x in lugares):
+        raise ReglaPublicidad('Elige hasta 10 lugares distintos.')
+    if lugares:
+        existen = lugares_publicados(list(lugares))
+        if any(x not in existen for x in lugares):
+            raise ReglaPublicidad('Uno de los lugares no está publicado en LlegueYa.')
+        salida['lugares'] = list(lugares)
+    numero = whatsapp_valido(ficha.get('numero'))     # el mismo celular sirve para WhatsApp y para llamar: UN solo campo
+    if not numero:
+        raise ReglaPublicidad('Escribe tu número de celular (9 dígitos, empieza con 9).')
+    salida['numero'] = '+' + numero
+    local = ficha.get('local')
+    if local:
+        if not isinstance(local, dict):
+            raise ReglaPublicidad('La ubicación del local no es válida.')
+        lat, lon = ubicacion(local.get('lat'), local.get('lon'))
+        direccion = texto(local.get('direccion'), 80, 'Dirección del local')
+        if len(direccion) < 3:
+            raise ReglaPublicidad('Escribe la dirección del local (mínimo 3 caracteres).')
+        salida['local'] = {'lat': lat, 'lon': lon, 'direccion': direccion}
+    if len(json.dumps(salida, ensure_ascii=False).encode('utf-8')) > 4000:
+        raise ReglaPublicidad('La ficha es demasiado larga: acorta algún texto o quita lugares.')
+    return salida
 
 
 def lista(valor, campo):
@@ -191,13 +326,18 @@ ENLACE_NEGOCIO = '#/mi-espacio?pestana=negocio'
 
 class Publicidad:
     def __init__(self, repo: RepositorioPublicidad, reloj=ahora, nuevo_id=lambda: str(uuid.uuid4()), almacen: AlmacenFotos = None,
-                 notificador: Notificador = None, ttl_planes: float = 0, pasarela: Pasarela = None, origen: str = '', avisar_admins=None):
+                 notificador: Notificador = None, ttl_planes: float = 0, pasarela: Pasarela = None, origen: str = '', avisar_admins=None,
+                 lugares_publicados=None, nombre_publico=None):
         """`ttl_planes`: segundos que se recuerdan los planes (0 = siempre leerlos del repositorio). Evita abrir una conexión
         por cada plan al armar el directorio; se descarta al crear o editar un plan desde esta misma aplicación."""
         self.repo, self.reloj, self.nuevo_id, self.almacen, self.notificador = repo, reloj, nuevo_id, almacen, notificador
         self.ttl_planes, self._planes_cache, self._sembrado = ttl_planes, None, False
         self.pasarela, self.origen = pasarela, origen.rstrip('/')
         self.avisar_admins = avisar_admins     # (tipo, titulo, texto, enlace, clave) -> avisa al rol administrador
+        # Puertos que conecta el gateway (Publicidad no importa Catálogo ni Comunidad):
+        #   lugares_publicados(slugs) -> subconjunto de slugs que existen publicados; nombre_publico(usuario_id) -> seudónimo o None.
+        self.lugares_publicados = lugares_publicados or (lambda slugs: set(slugs))
+        self.nombre_publico = nombre_publico or (lambda usuario_id: None)
 
     def _sembrar(self):
         """Planes iniciales con los que arranca LlegueYa (ids fijos: dos procesos a la vez no los duplican). Es perezoso:
@@ -259,6 +399,8 @@ class Publicidad:
                 cambios['precio'] = Decimal(str(precio)).quantize(Decimal('0.01'))
             except (InvalidOperation, ValueError):
                 raise ReglaPublicidad('El precio no es válido.')
+            if plan.nivel == 'guia_prueba' and cambios['precio'] != 0:
+                raise ReglaPublicidad('La Prueba Guía es gratis. Cambia el Plan Guía si quieres cobrar.')
             if plan.gratuidad_inicial and cambios['precio'] != 0:
                 raise ReglaPublicidad('El plan gratuito queda en 0. Crea otro plan si quieres cobrar.')
         if moneda is not None:
@@ -348,6 +490,74 @@ class Publicidad:
         datos = self.almacen.leer(nombre)
         return (datos, MIME[nombre.rsplit('.', 1)[1]], publica) if datos else None
 
+    # --- acreditación del guía de turismo (carné o credencial): archivo PRIVADO ---------------------------------------
+    def subir_acreditacion(self, usuario_id, datos: bytes) -> dict:
+        """Guarda la credencial de guía (PDF o imagen JPG/PNG/WebP, hasta 8 MB). Se asocia a la solicitud al crearla y
+        NUNCA es pública: solo la ven quien la subió y administración."""
+        if self.almacen is None:
+            raise ReglaPublicidad('La subida de archivos no está disponible en este servidor.')
+        if len(datos) > CARTA_MAX_BYTES:
+            raise ArchivoGrande('El archivo supera los 8 MB.')
+        fmt = formato_carta(datos)
+        if fmt is None:
+            raise ReglaPublicidad('Sube un PDF o una imagen JPG, PNG o WebP.')
+        usadas = {s.acreditacion['url'] for s in self.repo.solicitudes() if s.acreditacion}
+        sueltas = [n for n in self.repo.cartas_recientes(usuario_id, self.reloj() - timedelta(hours=24), PREFIJO_ACRED)
+                   if RUTA_ACRED + n not in usadas]
+        if len(sueltas) >= ACRED_POR_USUARIO:
+            raise ReglaPublicidad('Subiste demasiados archivos de acreditación hoy. Inténtalo mañana o escribe a administración.')
+        nombre = f'{PREFIJO_ACRED}{uuid.uuid4().hex}.{fmt}'
+        self.almacen.guardar(nombre, datos)
+        self.repo.guardar_foto(nombre, usuario_id, self.reloj())
+        return {'url': RUTA_ACRED + nombre, 'tipo': MIME[fmt], 'bytes': len(datos)}
+
+    def acreditacion(self, nombre, usuario_id=None, es_admin=False):
+        """(bytes, mime) de una acreditación, o None. Solo quien la subió y administración; nunca el público,
+        aunque la solicitud ya esté aprobada."""
+        if not NOMBRE_ACRED.match(nombre or '') or self.almacen is None or (usuario_id is None and not es_admin):
+            return None
+        dueno = self.repo.dueno_foto(nombre)
+        if dueno is None or (not es_admin and dueno != usuario_id):
+            return None
+        datos = self.almacen.leer(nombre)
+        return (datos, MIME[nombre.rsplit('.', 1)[1]]) if datos else None
+
+    def _acreditacion_valida(self, usuario_id, valor, solicitud_id=''):
+        """Acreditación del guía: {url, nombre, tipo, bytes}. Obligatoria; debe ser un archivo que la misma persona subió."""
+        if not isinstance(valor, dict) or not valor:
+            raise ReglaPublicidad('Sube tu certificado de guía (carné o credencial vigente) en PDF o imagen.')
+        nombre_completo = texto(valor.get('nombre_completo'), 80, 'Nombre completo (como figura en tu carné)')
+        if len(nombre_completo) < 5:
+            raise ReglaPublicidad('Escribe tu nombre completo tal como figura en tu carné de guía.')
+        carne = carne_valido(valor.get('carne'))
+        if carne is None:
+            raise ReglaPublicidad('El número de carné de guía no es válido: de 4 a 20 caracteres (letras mayúsculas, números y guion).')
+        url = valor.get('url')
+        nombre = url[len(RUTA_ACRED):] if isinstance(url, str) and url.startswith(RUTA_ACRED) else ''
+        if not NOMBRE_ACRED.match(nombre) or self.repo.dueno_foto(nombre) != usuario_id:
+            raise ReglaPublicidad('El archivo de la acreditación no es válido. Vuelve a subirlo.')
+        if any(s.id != solicitud_id and s.acreditacion and s.acreditacion.get('url') == RUTA_ACRED + nombre
+               for s in self.repo.solicitudes()):
+            raise ReglaPublicidad('Ese archivo de acreditación ya se usó en otra solicitud. Sube uno nuevo.')
+        datos = self.almacen.leer(nombre) if self.almacen is not None else None
+        if not datos or formato_carta(datos) != nombre.rsplit('.', 1)[1]:
+            raise ReglaPublicidad('El archivo de la acreditación no es válido. Vuelve a subirlo.')
+        etiqueta = re.sub(r'[\x00-\x1f\x7f<>"/\\]', '', valor.get('nombre') if isinstance(valor.get('nombre'), str) else '').strip()[:80]
+        ext = nombre.rsplit('.', 1)[1]
+        return {'url': RUTA_ACRED + nombre, 'nombre': etiqueta or f'acreditacion.{ext}', 'tipo': MIME[ext], 'bytes': len(datos), 'carne': carne, 'nombre_completo': nombre_completo}
+
+    def guia_acreditado(self, usuario_id):
+        """Nombre con el que figura el guía si tiene una solicitud de rubro «guia» aprobada y vigente (su credencial la verificó
+        administración); None si no. Es el puerto que usa el Catálogo para dejarle proponer lugares."""
+        if not usuario_id:
+            return None
+        hoy = self.reloj()
+        for s in self.repo.solicitudes():
+            v = self.vista(s)
+            if s.usuario_id == usuario_id and s.rubro == 'guia' and s.acreditacion and v.vigente(hoy) and self._pl(v.plan_id).nivel in NIVELES_GUIA and not faltantes_guia(s):
+                return s.negocio
+        return None
+
     def _carta_archivo(self, usuario_id, valor, nivel, solicitud_id=''):
         """Carta en archivo de un negocio: {url, nombre, tipo, bytes} o None. Solo Plus y Premium; el archivo debe ser uno que
         la misma persona subió (se vuelve a mirar su contenido: tipo real y tamaño)."""
@@ -394,13 +604,13 @@ class Publicidad:
             self._borrar_carta(anterior)
         return s
 
-    def _fotos(self, usuario_id, fotos, nivel, plan):
+    def _fotos(self, usuario_id, fotos, nivel, plan, tambien=None):
         fotos = lista(fotos, 'Fotos')
         if len(fotos) > nivel.fotos:
             raise ReglaPublicidad(f'El plan {plan.nombre} permite hasta {nivel.fotos} fotos.')
         for f in fotos:
             nombre = f[len(RUTA_FOTOS):] if isinstance(f, str) and f.startswith(RUTA_FOTOS) else ''
-            if not NOMBRE_FOTO.match(nombre) or self.repo.dueno_foto(nombre) != usuario_id:
+            if not NOMBRE_FOTO.match(nombre) or self.repo.dueno_foto(nombre) not in (usuario_id, tambien):
                 raise ReglaPublicidad('Una de las fotos no es válida. Vuelve a subirla.')
         if len(set(fotos)) != len(fotos):
             raise ReglaPublicidad('Hay fotos repetidas.')
@@ -416,16 +626,33 @@ class Publicidad:
     def solicitar(self, usuario_id, solicitante, negocio, rubro, descripcion, contacto, plan_id,
                   enlace='', lugar_slug=None, direccion='', lat=None, lon=None, ofertas=None, fotos=None, videos=None,
                   whatsapp='', horario='', carta=None, servicios=None, habitaciones=None, capacidad=None,
-                  ruc='', carta_archivo=None) -> Solicitud:
+                  ruc='', carta_archivo=None, acreditacion=None, ficha=None) -> Solicitud:
         if rubro not in RUBROS:
             raise ReglaPublicidad('Elige un rubro de la lista.')
+        if rubro != 'guia' and acreditacion not in (None, '', {}):
+            raise ReglaPublicidad('La acreditación solo se pide a los guías de turismo.')
         plan = self._plan(plan_id)
         if not plan.activo:
             raise ReglaPublicidad('Ese plan ya no está disponible.')
+        self._plan_del_rubro(rubro, plan)
         nivel = NIVELES[plan.nivel]
-        ruc = self._ruc(usuario_id, ruc)
+        if nivel.id == 'guia_prueba':
+            if self.prueba_usada(usuario_id):
+                raise ReglaPublicidad(f'La Prueba Guía se usa una sola vez. Elige el {self._plan_guia_txt()}.')
+            if fotos or enlace or whatsapp:
+                raise ReglaPublicidad(f'Las fotos, el enlace y los demás datos de contacto están disponibles con el {self._plan_guia_txt()}.')
+        if rubro == 'guia':                                     # sin todo lo obligatorio la ficha no se publica
+            falta = ([] if isinstance(acreditacion, dict) and str(acreditacion.get('nombre_completo') or '').strip() else ['nombre completo como figura en el carné']) \
+                + ([] if str(ruc or '').strip() else ['número de RUC']) + ([] if isinstance(acreditacion, dict) and acreditacion.get('url') else ['certificado de guía']) \
+                + ([] if isinstance(acreditacion, dict) and str(acreditacion.get('carne') or '').strip() else ['número de carné de guía']) + ficha_faltantes(ficha)
+            if falta:
+                raise ReglaPublicidad('Para registrarte como guía faltan: ' + ', '.join(falta) + '.')
+        ruc = self._ruc(usuario_id, ruc, rubro)
+        if rubro == 'guia':                                     # el local del guía es opcional y va en su ficha
+            loc = ficha.get('local') if isinstance(ficha, dict) else None
+            direccion, lat, lon = (loc.get('direccion'), loc.get('lat'), loc.get('lon')) if isinstance(loc, dict) and loc else GUIA_SIN_LOCAL
         direccion = texto(direccion, 160, 'Dirección')
-        if len(direccion) < 8:
+        if len(direccion) < (3 if rubro == 'guia' else 8):
             raise ReglaPublicidad('Escribe la dirección completa de tu negocio (calle, número y distrito).')
         lat, lon = ubicacion(lat, lon)
         enlace = texto(enlace, 200, 'Enlace', False)
@@ -445,14 +672,94 @@ class Publicidad:
             ofertas=ofertas_validas(ofertas, nivel.ofertas))
         self._extras(s, nivel, plan, enlace, fotos, videos, whatsapp, horario, carta, servicios, habitaciones,
                      capacidad, carta_archivo)
+        if rubro == 'guia':
+            s.acreditacion = self._acreditacion_valida(usuario_id, acreditacion, s.id)
+            s.ficha = ficha_guia_valida(ficha, self.lugares_publicados, prueba=nivel.id == 'guia_prueba', plan_guia=self._plan_guia_txt())
+        elif ficha:
+            raise ReglaPublicidad('La ficha de guía solo se pide a los guías de turismo.')
         self.repo.guardar_solicitud(s)
         return s
 
-    def _ruc(self, usuario_id, ruc):
+    def _plan_guia_txt(self) -> str:
+        return etiqueta_plan(next((p for p in self._pls() if p.nivel == 'guia'), None))
+
+    def es_guia(self, usuario_id) -> bool:
+        return any(s.usuario_id == usuario_id and s.rubro == 'guia' and s.estado != 'rechazada' for s in self.repo.solicitudes())
+
+    @staticmethod
+    def _plan_del_rubro(rubro, plan):
+        """El Plan Guía es exclusivo del rubro «guia»: los guías no eligen Básico, Plus ni Premium, y los demás rubros no eligen el Plan Guía."""
+        if (rubro == 'guia') != (plan.nivel in NIVELES_GUIA):
+            raise ReglaPublicidad('El Plan Guía es solo para guías de turismo, y los guías solo pueden elegir ese plan.' if rubro != 'guia'
+                                  else 'Los guías de turismo eligen el Plan Guía o la Prueba Guía.')
+
+    def prueba_usada(self, usuario_id) -> bool:
+        """La Prueba Guía es una sola vez por persona, aunque vuelva a solicitar: cuenta si ya tiene una solicitud (no rechazada) con ella
+        o si alguna ya la empezó (marca `prueba_en` en su ficha, que sobrevive al pasar a otro plan)."""
+        prueba = [p.id for p in self._pls() if p.nivel == 'guia_prueba']
+        return any(s.usuario_id == usuario_id and s.rubro == 'guia' and s.estado != 'rechazada'
+                   and (s.plan_id in prueba or (s.ficha or {}).get('prueba_en')) for s in self.repo.solicitudes())
+
+    def planes_guia(self, usuario_id=None) -> list:
+        """Planes que ve un guía: el Plan Guía y, si no la usó ya y está activa, la Prueba Guía."""
+        usada = usuario_id is not None and self.prueba_usada(usuario_id)
+        return [p for p in self.planes() if p.nivel in NIVELES_GUIA and not (p.nivel == 'guia_prueba' and usada)]
+
+    def cambiar_ficha(self, solicitud_id, ficha, usuario_id=None, fotos=None, enlace=None, admin_id=None, carne=None, ruc=None, nombre_completo=None) -> Solicitud:
+        """El dueño (`usuario_id`) o administración (`admin_id`) cambia la ficha del guía; mismas validaciones y límites.
+        `fotos` y `enlace` solo se cambian si se envían."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.rubro != 'guia' or (usuario_id is not None and s.usuario_id != usuario_id):
+            raise NoEncontrada(solicitud_id)
+        if s.estado == 'rechazada':
+            raise ReglaPublicidad('Esta solicitud fue rechazada: no se puede cambiar su ficha.')
+        nivel = self.nivel(s)
+        prueba = nivel == 'guia_prueba'
+        plan_txt = self._plan_guia_txt()
+        antes = s.ficha or {}
+        nueva = ficha_guia_valida(ficha, self.lugares_publicados, prueba=prueba, plan_guia=plan_txt)
+        if nivel != 'guia':                                      # sin el Plan Guía no se agrega ni cambia lo que este habilita
+            if (fotos is not None and list(fotos) != list(s.fotos)) or (enlace is not None and (enlace or '') != (s.enlace or '')) \
+                    or nueva.get('libro') != antes.get('libro') or nueva.get('local') != antes.get('local'):
+                raise ReglaPublicidad(f'Las fotos, el enlace, el libro y la ubicación del local están disponibles con el {plan_txt}.')
+        if antes.get('prueba_en'):
+            nueva['prueba_en'] = antes['prueba_en']             # la marca de que ya usó la prueba no se pierde al editar
+        nuevas_fotos = self._fotos(s.usuario_id, fotos, NIVELES['guia'], self._pl(s.plan_id), tambien=admin_id) if fotos is not None else None
+        if enlace is not None:
+            enlace = texto(enlace, 200, 'Enlace', False)
+            if enlace and not re.match(r'^https://[^\s<>"]+$', enlace):
+                raise ReglaPublicidad('El enlace debe empezar con https://')
+        if admin_id is None and (carne is not None or ruc is not None or nombre_completo is not None):
+            raise PermisoDenegado('El nombre completo, el carné y el RUC los cambia administración.')
+        nuevo_nombre = texto(nombre_completo, 80, 'Nombre completo') if nombre_completo is not None else None
+        nuevo_ruc = self._ruc(s.usuario_id, ruc, 'guia') if ruc is not None else None
+        nuevo_carne = carne_valido(carne) if carne is not None else None
+        if carne is not None and nuevo_carne is None:
+            raise ReglaPublicidad('El número de carné de guía no es válido: de 4 a 20 caracteres (letras mayúsculas, números y guion).')
+        # Todo validado: recién ahora se asigna.
+        if nuevo_ruc is not None:
+            s.ruc = nuevo_ruc
+        if nuevo_carne is not None:
+            s.acreditacion = {**(s.acreditacion or {}), 'carne': nuevo_carne}
+        if nuevo_nombre is not None:
+            s.acreditacion = {**(s.acreditacion or {}), 'nombre_completo': nuevo_nombre}
+        s.ficha = nueva
+        loc = nueva.get('local')
+        s.direccion, s.lat, s.lon = (loc['direccion'], loc['lat'], loc['lon']) if loc else GUIA_SIN_LOCAL
+        if nuevas_fotos is not None:
+            s.fotos = nuevas_fotos
+        if enlace is not None:
+            s.enlace = enlace
+        self.repo.guardar_solicitud(s)
+        return s
+
+    def _ruc(self, usuario_id, ruc, rubro=None):
         """RUC con formato y dígito verificador válidos; un mismo RUC no puede estar a nombre de dos cuentas (suplantación)."""
         ruc = re.sub(r'[\s-]', '', texto(ruc, 24, 'RUC'))
         if not ruc_valido(ruc):
             raise ReglaPublicidad('El RUC no es válido: son 11 dígitos y empieza con 10, 15, 17 o 20. Revísalo.')
+        if rubro == 'guia' and ruc[:2] not in ('10', '20'):
+            raise ReglaPublicidad('El RUC de un guía empieza con 10 (persona natural) o 20 (empresa). Revísalo.')
         if any(s.ruc == ruc and s.usuario_id != usuario_id and s.estado != 'rechazada' for s in self.repo.solicitudes()):
             raise ReglaPublicidad('Ese RUC ya está registrado por otra cuenta. Si es tu negocio, escríbenos para verificarlo.')
         return ruc
@@ -470,7 +777,8 @@ class Publicidad:
         s.videos = [v.strip() for v in videos]
         s.whatsapp = self._por_nivel(whatsapp_valido(whatsapp), nivel.contacto, 'WhatsApp', 'Plus')
         s.horario = self._por_nivel(texto(horario, 120, 'Horario', False), nivel.completo, 'Horario', 'Premium')
-        self._por_nivel(enlace, nivel.completo, 'Página o red social', 'Premium')
+        if nivel.id not in NIVELES_GUIA:                      # el guía lleva su enlace en la ficha
+            self._por_nivel(enlace, nivel.completo, 'Página o red social', 'Premium')
         s.nivel = nivel.id
         carta = lista(carta, 'Carta')
         self._por_nivel(carta, nivel.carta, 'Carta o tarifario', 'Premium')
@@ -513,13 +821,42 @@ class Publicidad:
         suma, total, mia = self.repo.calificacion_negocio(negocio_id, usuario_id)
         return {'promedio': promedio_estrellas(suma, total), 'total': total, 'mi_calificacion': mia}
 
-    def calificar(self, usuario_id, negocio_id, estrellas) -> dict:
-        """Una calificación de 1 a 5 por persona y negocio; votar otra vez cambia la anterior. No el dueño; solo Plus y Premium."""
+    def calificar(self, usuario_id, negocio_id, estrellas, comentario=None, autor_nombre=None) -> dict:
+        """Una calificación de 1 a 5 por persona y negocio; votar otra vez cambia la anterior. No el dueño; solo Plus, Premium y Guía.
+        Los guías además admiten un comentario corto (hasta 200 caracteres, sin enlaces)."""
         s = self._calificable(negocio_id, usuario_id)
         if isinstance(estrellas, bool) or not isinstance(estrellas, int) or not 1 <= estrellas <= 5:
             raise ReglaPublicidad('Elige de 1 a 5 estrellas.')
-        self.repo.calificar(s.id, usuario_id, estrellas)
+        guia = s.rubro == 'guia'
+        # Solo las reseñas de guías guardan nombre (el público de Comunidad: seudónimo o el nombre que la persona eligió mostrar);
+        # las estrellas de restaurantes y hoteles siguen siendo anónimas.
+        nombre = ((self.nombre_publico(usuario_id) or autor_nombre or '')[:100] or None) if guia else None
+        self.repo.calificar(s.id, usuario_id, estrellas, comentario_valido(comentario) if guia else None, self.reloj(), nombre)
         return self._resumen_estrellas(s.id, usuario_id)
+
+    def resenas(self, negocio_id, limite=5) -> dict:
+        """Promedio y las reseñas más recientes de un negocio, con el nombre público de quien reseñó en Comunidad (su seudónimo si lo tiene)."""
+        s = self.repo.solicitud(negocio_id) if isinstance(negocio_id, str) else None
+        if s is None or s.estado != 'aprobada' or s.rubro != 'guia' or not NIVELES[self.nivel(s)].calificable or faltantes_guia(s):
+            raise NoEncontrada(negocio_id)          # las reseñas con nombre y comentario son solo de guías
+        suma, total, _ = self.repo.calificacion_negocio(s.id)
+        items = [{'usuario_id': u, 'estrellas': e, 'comentario': c or '', 'autor': a or self.nombre_publico(u) or 'Viajero', 'fecha': f}
+                 for u, e, c, f, a in self.repo.resenas_recientes(s.id, limite)]
+        return {'promedio': promedio_estrellas(suma, total), 'total': total, 'items': items}
+
+    def renombrar_autor(self, usuario_id, nombre) -> None:
+        """Un seudónimo nuevo (o quitado) se refleja en TODAS las reseñas de esa persona: el nombre guardado se actualiza.
+        Si se queda sin nombre guardado, la reseña muestra el nombre público actual de Comunidad o, si no hay, «Viajero».
+        Identidad ya cambia a «Viajero» el nombre que imita a la plataforma antes de llamar aquí."""
+        self.repo.renombrar_autor(usuario_id, (nombre or '').strip()[:100] or None)
+
+    def quitar_resena(self, negocio_id, usuario_id) -> dict:
+        """Administración quita la reseña de una persona sobre un negocio."""
+        s = self.repo.solicitud(negocio_id) if isinstance(negocio_id, str) else None
+        if s is None:
+            raise NoEncontrada(negocio_id)
+        self.repo.quitar_calificacion(s.id, usuario_id)
+        return self._resumen_estrellas(s.id, None)
 
     def quitar_calificacion(self, usuario_id, negocio_id) -> dict:
         s = self._calificable(negocio_id, usuario_id, para_votar=False)
@@ -586,6 +923,8 @@ class Publicidad:
         if aprobar:
             if not ruc_valido(s.ruc):
                 raise ReglaPublicidad('La solicitud no tiene un RUC válido.')
+            if s.rubro == 'guia' and faltantes_guia(s):         # ni la prueba ni el plan se activan sin la identificación completa
+                raise ReglaPublicidad('A esta solicitud de guía le falta: ' + ', '.join(faltantes_guia(s)) + '.')
             if s.lat is None or s.lon is None or not s.direccion:
                 raise ReglaPublicidad('La solicitud no tiene dirección y ubicación en el mapa.')
             if not s.requisitos_completos:
@@ -594,7 +933,9 @@ class Publicidad:
                 raise ReglaPublicidad('Falta registrar el pago.')
             plan = self._pl(s.plan_id)
             s.estado, s.inicio = 'aprobada', self.reloj()
-            s.fin = None if plan.nivel == 'basico' else s.inicio + timedelta(days=plan.duracion_dias)   # Básico nunca vence
+            if plan.nivel == 'guia_prueba':                   # la prueba empieza al aprobar la acreditación y no se repite
+                s.ficha = {**(s.ficha or {}), 'prueba_en': s.inicio.isoformat()}
+            s.fin = None if plan.sin_fecha_limite else s.inicio + timedelta(days=plan.duracion_dias)   # Básico nunca vence
         else:
             s.estado, s.motivo = 'rechazada', texto(motivo, 300, 'Motivo del rechazo')
         self.repo.guardar_solicitud(s)
@@ -605,7 +946,7 @@ class Publicidad:
         hoy = self.reloj()
         solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones()
         vigentes = [self._con_estrellas(v, resumen, mias) for v in (self.vista(s) for s in solicitudes)
-                    if v.vigente(hoy) and self.patrocinado(v)]
+                    if v.vigente(hoy) and self.patrocinado(v) and v.rubro != 'guia']
         vigentes.sort(key=lambda s: (-NIVELES[self.nivel(s)].prioridad, -s.monto, s.inicio))
         return vigentes[:limite]
 
@@ -627,7 +968,8 @@ class Publicidad:
         hoy = self.reloj()
         solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones(usuario_id)   # una sola lectura, no una por negocio
         lista = [self._con_estrellas(v, resumen, mias) for v in (self.vista(s) for s in solicitudes)
-                 if v.estado == 'aprobada' and (rubro is None or v.rubro == rubro)]
+                 if v.estado == 'aprobada' and (rubro is None or v.rubro == rubro)
+                 and (v.rubro != 'guia' or (self._pl(v.plan_id).nivel in NIVELES_GUIA and not faltantes_guia(v)))]   # guía con el plan vencido o la ficha incompleta: oculta
         return sorted(lista, key=lambda s: (not s.vigente(hoy), -NIVELES[self.nivel(s)].prioridad if s.vigente(hoy) else 0,
                                              s.negocio.lower()))
 
@@ -667,6 +1009,9 @@ class Publicidad:
         plan = self._plan(plan_id)
         if not plan.activo:
             raise ReglaPublicidad('Ese plan ya no está disponible.')
+        self._plan_del_rubro(s.rubro, plan)
+        if plan.nivel == 'guia_prueba':
+            raise ReglaPublicidad('La Prueba Guía empieza al aprobar tu acreditación y se usa una sola vez.')
         self._vencer(s)
         if s.cambio_tipo and s.cambio_pago == 'registrado':
             raise ReglaPublicidad('Ya tienes un cambio pagado pendiente de aplicarse; escribe a administración si necesitas modificarlo.')
@@ -929,9 +1274,19 @@ class Publicidad:
                 cuenta['cambiados'] += sum(e[0] == 'cambiado' for e in eventos)
                 cuenta['avisos'] += avisos
             else:
-                hito = hito_aviso(s.fin, ahora)
+                prueba = self._pl(s.plan_id).nivel == 'guia_prueba'
+                hito = hito_aviso(s.fin, ahora, HITOS_PRUEBA_GUIA if prueba else (7, 3), con_hoy=not prueba)
                 if hito is not None and self._aviso_por_vencer(s, hito, ahora):
                     cuenta['avisos'] += 1
+        for s in self.repo.solicitudes():                        # ficha de guía incompleta: queda oculta (sin borrar nada) y se le avisa qué falta
+            if s.rubro == 'guia' and s.estado == 'aprobada':
+                falta = faltantes_guia(s)
+                if falta:
+                    ayuda = ' Si ya enviaste tu carné, nombre completo, RUC o certificado, escribe a administración (contacto@llegueya.lat).' \
+                        if any(x in ' '.join(falta) for x in ('carné', 'nombre completo', 'RUC', 'certificado')) else ''
+                    cuenta['avisos'] += self._avisar(s, 'ficha_incompleta', 'Tu ficha de guía está oculta',
+                                                    'No se muestra en LlegueYa hasta que completes lo obligatorio. Te falta: ' + ', '.join(falta) + '.' + ayuda,
+                                                    clave=f'ficha:{s.id}:' + '|'.join(falta)[:120])
         return cuenta
 
     def _vencer(self, s: Solicitud, ahora=None):
@@ -958,7 +1313,9 @@ class Publicidad:
             if tipo == 'vencido':
                 titulo = f'Tu plan {anterior.nombre} venció'
                 cuerpo = (f'«{s.negocio}» pasó al plan Básico. Tus fotos extra, horario, carta y WhatsApp siguen guardados: '
-                          f'renueva para recuperar lo que se ocultó.')
+                          f'renueva para recuperar lo que se ocultó.') if s.rubro != 'guia' else (
+                    f'Tu ficha de guía «{s.negocio}» ya no es visible y no puedes proponer lugares. Tus datos siguen guardados: '
+                    f'{self._invitar_a_pagar(s)}')
             else:
                 titulo = f'Tu plan {anterior.nombre} terminó'
                 cuerpo = f'«{s.negocio}» ahora tiene el plan {nuevo.nombre}, como pediste.'
@@ -967,6 +1324,11 @@ class Publicidad:
 
     def _aviso_por_vencer(self, s: Solicitud, hito, ahora) -> bool:
         plan, dias = self._pl(s.plan_id), dias_restantes(s.fin, ahora)
+        if plan.nivel == 'guia_prueba':
+            cuando = 'termina hoy' if dias == 0 else 'termina mañana' if dias == 1 else f'termina en {dias} días'
+            return self._avisar(s, 'plan_por_vencer', f'Tu Prueba Guía {cuando}',
+                                f'Tu ficha «{s.negocio}» se podrá ver hasta el {fecha_es(s.fin)}. {self._invitar_a_pagar(s)}',
+                                clave=f'plan:{s.id}:{s.fin.isoformat()}:{hito}')
         cuando = 'vence hoy' if dias == 0 else 'vence mañana' if dias == 1 else f'vence en {dias} días'
         base = f'«{s.negocio}» tiene el plan {plan.nombre} hasta el {fecha_es(s.fin)}. '
         siguiente = self._pl(s.plan_siguiente_id) if s.cambio_tipo == 'bajada' else None
@@ -978,6 +1340,12 @@ class Publicidad:
             cola = 'Renuévalo para no perder tus beneficios; si vence, tu negocio pasará al plan Básico.'
         return self._avisar(s, 'plan_por_vencer', f'Tu plan {plan.nombre} {cuando}', base + cola,
                             clave=f'plan:{s.id}:{s.fin.isoformat()}:{hito}')
+
+    def _invitar_a_pagar(self, s: Solicitud) -> str:
+        """Invitación a pagar el Plan Guía con el link de Izipay y el código LY de la solicitud."""
+        plan = next((p for p in self._pls() if p.nivel == 'guia'), None)
+        link = f' en {plan.link_pago}' if plan is not None and plan.link_pago else ''
+        return f'Paga el {etiqueta_plan(plan)}{link} y escribe tu código {_codigo(s.id)} en «Codigo de solicitud LlegueYa» para seguir visible.'
 
     def _avisar(self, s: Solicitud, tipo, titulo, texto_, clave) -> int:
         if self.notificador is None:

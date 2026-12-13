@@ -70,3 +70,104 @@ services:
         value: "600"
       - key: ASISTENTE_GEMINI_DIARIO
         value: "500"
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # RESPALDO TIBIO (gratis): segundo origen del Worker en OTRA región. El Worker NO le manda tráfico normal: solo cuando
+  # llegueya-api falla (ORIGENES_RESPALDO en infra/cloudflare/borde/wrangler.jsonc). No pide secretos a mano: cada valor se
+  # copia del servicio principal con fromService/envVarKey (se actualiza en cada sync del Blueprint). Mismo código y misma base.
+  # Doc: docs/06-desarrollo/DESPLIEGUE-RENDER-CLOUDFLARE.md «Balanceo y respaldo gratis».
+  # Si agregas una variable nueva al principal (o la cambias en el panel), repítela aquí con fromService.
+  # ---------------------------------------------------------------------------------------------------------------
+  - type: web
+    name: llegueya-api-respaldo
+    runtime: docker
+    plan: free
+    region: oregon              # EE. UU. oeste: otro dominio de fallo que virginia; ~50-60 ms más que virginia hacia Perú (frankfurt sería peor)
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: "off"      # NO se despliega con cada push (gastaría las 750 h compartidas): Manual Deploy desde el panel tras cambios importantes o migraciones
+    envVars:
+      - key: APP_ORIGIN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: APP_ORIGIN
+      - key: BORDE_CLAVE
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: BORDE_CLAVE
+      - key: TAREAS_CLAVE
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: TAREAS_CLAVE
+      - key: SUPABASE_PROJECT_URL
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: SUPABASE_PROJECT_URL
+      - key: SUPABASE_PUBLISHABLE_KEY
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: SUPABASE_PUBLISHABLE_KEY
+      - key: SUPABASE_SECRET_KEY
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: SUPABASE_SECRET_KEY
+      - key: SUPABASE_GOOGLE_ACTIVO
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: SUPABASE_GOOGLE_ACTIVO
+      - key: ADMIN_CORREOS
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: ADMIN_CORREOS
+      - key: DB_CATALOGO_DSN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: DB_CATALOGO_DSN
+      - key: DB_COMUNIDAD_DSN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: DB_COMUNIDAD_DSN
+      - key: DB_EVENTOS_DSN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: DB_EVENTOS_DSN
+      - key: DB_PUBLICIDAD_DSN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: DB_PUBLICIDAD_DSN
+      - key: DB_NOTIFICACIONES_DSN
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: DB_NOTIFICACIONES_DSN
+      - key: GEMINI_API_KEY
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: GEMINI_API_KEY
+      - key: GEMINI_MODEL
+        fromService:
+          type: web
+          name: llegueya-api
+          envVarKey: GEMINI_MODEL
+      - key: SUPABASE_STORAGE_BUCKET
+        value: llegueya-fotos
+      - key: COMUNIDAD_AUTOPUBLICAR
+        value: "true"
+      - key: ASISTENTE_CACHE_TTL
+        value: "600"
+      - key: ASISTENTE_GEMINI_DIARIO
+        value: "500"

@@ -3,12 +3,18 @@
 La regla de acceso del SDD vive aquí: sin sesión solo hay vista previa;
 el detalle (galería completa, cómo llegar, recomendaciones) exige sesión.
 """
+import logging
 import unicodedata
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Protocol
-from .dominio import LIMITES_AYACUCHO, TIPOS, DatosLugarInvalidos, Foto, Lugar, LugarNoEncontrado, crear_slug
+from .dominio import (ESTADOS_APORTE, LIMITES_AYACUCHO, TIPOS, TIPOS_GUIA, DatosLugarInvalidos, Foto, GuiaNoAcreditado, LimiteAportes, Lugar,
+                      LugarNoEncontrado, crear_slug)
+
+
+log = logging.getLogger(__name__)
 
 
 class RepositorioLugares(Protocol):
@@ -42,10 +48,19 @@ class RepositorioFavoritos(Protocol):
 
 class Catalogo:
     LIMITE_MAXIMO = 48
+    PROPUESTAS_POR_DIA = 10            # lugares que un guía acreditado puede proponer en 24 horas
 
-    def __init__(self, repositorio: RepositorioLugares, favoritos: Optional[RepositorioFavoritos] = None):
+    def __init__(self, repositorio: RepositorioLugares, favoritos: Optional[RepositorioFavoritos] = None,
+                 guia_acreditado=None, reloj=lambda: datetime.now(timezone.utc), notificador=None, avisar_admins=None):
         self.repositorio = repositorio
         self.favoritos = favoritos
+        # Puerto hacia Publicidad: usuario_id -> nombre del guía si está acreditado (aprobado y vigente), o None.
+        # El gateway lo conecta; el Catálogo no importa Publicidad.
+        self.guia_acreditado = guia_acreditado or (lambda usuario_id: None)
+        self.reloj = reloj
+        # Puertos de aviso (campana): el gateway los conecta a Notificaciones; el Catálogo no la importa.
+        self.notificador = notificador            # (usuario_id, tipo, titulo, texto, enlace, clave)
+        self.avisar_admins = avisar_admins        # (tipo, titulo, texto, enlace, clave)
 
     def marcar_favorito(self, usuario: str, slug: str, activo: bool) -> bool:
         lugar = self.repositorio.obtener(slug)
@@ -106,7 +121,8 @@ class Catalogo:
         return self.repositorio.listar_admin()
 
     def guardar_lugar(self, datos: dict, slug_actual: Optional[str] = None, hoy: Optional[date] = None) -> Lugar:
-        """Crea un lugar (slug_actual=None) o edita uno existente. Queda publicado."""
+        """Crea un lugar (slug_actual=None) o edita uno existente. Queda publicado; una propuesta de guía en revisión o rechazada
+        conserva su estado al editarla (se publica con `cambiar_estado_lugar`)."""
         existentes = {l.slug: (l, e) for l, e in self.repositorio.listar_admin()}
         if slug_actual is not None:
             if slug_actual not in existentes:
@@ -114,19 +130,98 @@ class Catalogo:
             previo = existentes[slug_actual][0]
             id_, slug = previo.id, previo.slug          # el enlace del lugar no cambia al editar
         else:
-            id_, slug = str(uuid.uuid4()), crear_slug(_texto(datos, 'nombre', 3, 120))
-            base, n = slug, 2
-            while slug in existentes:
-                slug, n = f'{base}-{n}', n + 1
+            previo = None
+            id_, slug = str(uuid.uuid4()), self._slug_libre(datos, existentes)
         lugar = construir_lugar(datos, id_, slug, hoy or date.today())
-        self.repositorio.guardar(lugar)
+        estado = 'publicado'
+        if previo is not None and previo.aportado_por:   # editar un lugar aportado por un guía conserva su autoría y su estado
+            lugar = replace(lugar, fuente=previo.fuente, aportado_por=previo.aportado_por, aportado_nombre=previo.aportado_nombre,
+                            aportado_en=previo.aportado_en, motivo_rechazo=previo.motivo_rechazo)
+            if existentes[slug_actual][1] in ESTADOS_APORTE:
+                estado = existentes[slug_actual][1]
+        self.repositorio.guardar(lugar, estado)
         return lugar
+
+    @staticmethod
+    def _slug_libre(datos, existentes) -> str:
+        slug = crear_slug(_texto(datos, 'nombre', 3, 120))
+        base, n = slug, 2
+        while slug in existentes:
+            slug, n = f'{base}-{n}', n + 1
+        return slug
+
+    def proponer_lugar(self, usuario_id: str, datos: dict, hoy: Optional[date] = None) -> Lugar:
+        """Un guía de turismo acreditado propone un lugar de arqueología o naturaleza: queda EN REVISIÓN (invisible)
+        hasta que administración lo publique o lo rechace con un motivo. Fotos solo de las subidas a LlegueYa; coordenadas obligatorias."""
+        nombre_guia = self.guia_acreditado(usuario_id)
+        if not nombre_guia:
+            raise GuiaNoAcreditado('Solo los guías de turismo acreditados pueden proponer lugares.')
+        if str(datos.get('tipo') or '') not in TIPOS_GUIA:
+            raise DatosLugarInvalidos('Puedes proponer lugares de Arqueología o de Naturaleza.')
+        ahora = self.reloj()
+        existentes = {l.slug: (l, e) for l, e in self.repositorio.listar_admin()}
+        hoy_n = sum(1 for l, _ in existentes.values()
+                    if l.aportado_por == usuario_id and l.aportado_en is not None and l.aportado_en > ahora - timedelta(hours=24))
+        if hoy_n >= self.PROPUESTAS_POR_DIA:
+            raise LimiteAportes(f'Llegaste al máximo de {self.PROPUESTAS_POR_DIA} propuestas por día. Inténtalo mañana.')
+        datos = dict(datos)
+        if not str(datos.get('resumen') or '').strip():
+            datos['resumen'] = str(datos.get('descripcion') or '').strip()[:280]
+        if datos.get('lat') is None or datos.get('lon') is None:
+            raise DatosLugarInvalidos('Marca el lugar en el mapa.')
+        fotos = datos.get('fotos') or []
+        if not fotos:
+            raise DatosLugarInvalidos('Sube al menos una foto del lugar.')
+        if any(not (isinstance(f, dict) and str(f.get('url') or '').startswith(PREFIJO_FOTOS_PROPIAS)) for f in fotos):
+            raise DatosLugarInvalidos('Las fotos deben subirse desde tu dispositivo.')
+        for campo in ('entrada_costo', 'entrada_compra', 'entrada_url'):
+            datos.pop(campo, None)
+        lugar = construir_lugar(datos, str(uuid.uuid4()), self._slug_libre(datos, existentes), hoy or ahora.date())
+        lugar = replace(lugar, fuente=f'Aportado por guía acreditado: {nombre_guia}', aportado_por=usuario_id,
+                        aportado_nombre=nombre_guia, aportado_en=ahora)
+        self.repositorio.guardar_aporte(lugar, usuario_id)         # queda EN REVISIÓN: invisible hasta que administración lo publique
+        if self.avisar_admins is not None:
+            try:
+                self.avisar_admins('lugar_propuesto', 'Lugar propuesto por un guía', f'«{lugar.nombre}» espera tu revisión en Administración.',
+                                   '#/admin', f'lugar:{lugar.id}:propuesto')
+            except Exception as ex:                       # el aviso nunca debe dar error después de guardar
+                log.warning('No se pudo avisar a administración de la propuesta %s: %s', lugar.id, ex)
+        return lugar
+
+    def mis_propuestas(self, usuario_id: str) -> list:
+        """Lo que propuso este guía y en qué estado está: [(Lugar, 'en_revision' | 'publicado' | 'rechazado' | 'retirado')]."""
+        return sorted(((l, e) for l, e in self.repositorio.listar_admin() if l.aportado_por == usuario_id),
+                      key=lambda x: x[0].aportado_en or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+
+    def _avisar_guia(self, lugar, tipo, titulo, texto_):
+        if self.notificador is not None and lugar.aportado_por:
+            try:
+                self.notificador(lugar.aportado_por, tipo, titulo, texto_, '#/mi-espacio?pestana=negocio', f'lugar:{lugar.id}:{tipo}')
+            except Exception as ex:                       # el aviso nunca debe dar error después de guardar
+                log.warning('No se pudo avisar al guía del lugar %s: %s', lugar.id, ex)
+
+    def rechazar_lugar(self, slug: str, motivo: str) -> str:
+        """Administración rechaza una propuesta de guía con un motivo; se avisa al guía. Solo propuestas aún en revisión."""
+        motivo = (motivo or '').strip()
+        if not 3 <= len(motivo) <= 200:
+            raise DatosLugarInvalidos('Escribe el motivo del rechazo (de 3 a 200 caracteres).')
+        for l, e in self.repositorio.listar_admin():
+            if l.slug == slug:
+                if not l.aportado_por or e != 'en_revision':
+                    raise DatosLugarInvalidos('Solo se rechazan propuestas de guías que esperan revisión.')
+                self.repositorio.rechazar(l.id, motivo)
+                self._avisar_guia(l, 'lugar_rechazado', 'Tu lugar no fue publicado', f'«{l.nombre}»: {motivo}')
+                return 'rechazado'
+        raise LugarNoEncontrado(slug)
 
     def cambiar_estado_lugar(self, slug: str, publicado: bool) -> str:
         for l, _ in self.repositorio.listar_admin():
             if l.slug == slug:
                 estado = 'publicado' if publicado else 'retirado'
+                antes = next(e for x, e in self.repositorio.listar_admin() if x.id == l.id)
                 self.repositorio.cambiar_estado(l.id, estado)
+                if publicado and l.aportado_por and antes in ESTADOS_APORTE:
+                    self._avisar_guia(l, 'lugar_publicado', 'Tu lugar ya está publicado', f'«{l.nombre}» ya se ve en LlegueYa. Gracias por aportar.')
                 return estado
         raise LugarNoEncontrado(slug)
 

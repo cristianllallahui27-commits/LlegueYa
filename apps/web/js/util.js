@@ -1,5 +1,5 @@
 // Lógica pura de la interfaz (sin DOM): se prueba con Jest. Los textos salen de i18n.js (español por defecto).
-import { diaMesCorto, etiquetaDiaSemana, fechaLarga, formatoNumero, fechaLimaLarga, nombreMes, rangoCorto, rangoLargo, t, tp } from './i18n.js';
+import { DICCIONARIOS, diaMesCorto, etiquetaDiaSemana, fechaLarga, formatoNumero, fechaLimaLarga, nombreMes, rangoCorto, rangoLargo, t, tp } from './i18n.js';
 
 // Las etiquetas cambian con el idioma: cada lectura de TIPOS[tipo] devuelve el nombre en el idioma actual.
 export const TIPOS = {};
@@ -9,6 +9,12 @@ for (const k of ['arqueologico', 'natural', 'cultural', 'gastronomia', 'artesani
 
 export function etiquetaTipo(tipo) {
   return Object.hasOwn(TIPOS, tipo) ? TIPOS[tipo] : TIPOS.otro;
+}
+
+// Nombre de un rubro de negocio en el idioma actual (claves `rubro.<id>`); un id desconocido usa el nombre que dio la API.
+export function nombreRubro(id, respaldo = '') {
+  const clave = `rubro.${id}`;
+  return Object.hasOwn(DICCIONARIOS.es, clave) ? t(clave) : (respaldo || String(id || ''));
 }
 
 export function iniciales(nombre) {

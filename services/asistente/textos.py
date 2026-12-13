@@ -430,6 +430,8 @@ NOMBRES_GUSTO = {
     'el mundo inca': ('the Inca world', '印加世界', 'mundo inca', 'inka kawsay'),
     'viajar en familia': ('traveling with family', '与家人同行', 'viajar em família', 'ayllúwan puriy'),
     'viajar con niños': ('traveling with children', '带孩子出行', 'viajar com crianças', 'wawakunawan puriy'),
+    'la gastronomía': ('gastronomy', '美食', 'gastronomia', 'mikuy'),
+    'las fiestas': ('festivals', '节庆', 'festas', 'raymikuna'),
     'algo tranquilo': ('something relaxed', '轻松惬意的行程', 'algo tranquilo', 'hawka puriy'),
 }
 _COLUMNA = {'en': 0, 'zh': 1, 'pt': 2, 'qu': 3}

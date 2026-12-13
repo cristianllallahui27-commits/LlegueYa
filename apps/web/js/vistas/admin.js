@@ -7,13 +7,14 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { estado } from '../estado.js';
 import { MAX_DIAS_PROGRAMA, TIPOS, diasConTextoFuera, diasEntre, etiquetaDia, hrefSeguro, precioPlan, precioSoles, programaParaEnviar, rangoFechas, sincronizarPrograma, tiempoRelativo } from '../util.js';
 import { mensajePreparando, prepararParaSubir } from '../imagen.js';
-import { fechaHoraLima, t } from '../i18n.js';
+import { fechaHoraLima, idioma, t } from '../i18n.js';
 import { extrasNegocio, resumenSuscripcion } from './negocio.js';
-import { linkIzipayValido } from '../negocio-logica.js';
+import { linkIzipayValido, tamanoLegible } from '../negocio-logica.js';
 import { selectorUbicacion } from './mapa.js';
 import { musicaAdmin } from './admin-musica.js';
+import { ventanaEditarFicha } from '../guia-ficha.js';
 
-const PESTANAS = ['lugares', 'terminales', 'eventos', 'moderacion', 'reportes', 'contenido', 'cuentas', 'negocios', 'planes', 'musica'];
+const PESTANAS = ['lugares', 'terminales', 'eventos', 'moderacion', 'reportes', 'contenido', 'cuentas', 'negocios', 'guias', 'planes', 'musica'];
 
 function cifra(n, texto) {
   return el('li', {}, el('b', {}, n), el('span', {}, texto));
@@ -323,19 +324,48 @@ async function eventos(panel) {
         } }, icono('papelera'), t('adm.eliminar'))))) : vacio(t('adm.sin_eventos'), t('adm.agrega_primero')));
 }
 
+let soloGuias = false;   // filtro de la lista: solo los lugares que aportaron guías acreditados
 async function lugares(panel) {
-  const [{ items }, { destinos }] = await Promise.all([api.admin.lugares(), api.destinos()]);
-  const nombresDestino = [...new Set([...destinos.map(d => d.nombre), ...items.map(l => l.destino)])];
+  const [{ items: todos }, { destinos }] = await Promise.all([api.admin.lugares(), api.destinos()]);
+  const propuestos = todos.filter(l => l.estado === 'en_revision');                   // propuestas de guías que esperan revisión
+  const items = (soloGuias ? todos.filter(l => l.aportado_por_guia) : todos).filter(l => l.estado !== 'en_revision');
+  const deGuias = todos.filter(l => l.aportado_por_guia).length;
+  const nombresDestino = [...new Set([...destinos.map(d => d.nombre), ...todos.map(l => l.destino)])];
   const recargar = () => lugares(panel);
   const abrirFormulario = lugar => {
     vaciar(panel, formularioLugar(lugar, nombresDestino, r => { recargar(); if (r) location.hash = '#/admin?seccion=lugares'; }));
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const publicados = items.filter(l => l.estado === 'publicado').length;
-  const demos = items.filter(l => l.demostracion).length;
+  const publicados = todos.filter(l => l.estado === 'publicado').length;
+  const demos = todos.filter(l => l.demostracion).length;
+  const publicarPropuesta = async l => {
+    if (!(await confirmar({ titulo: t('adm.prop_publicar_titulo'), mensaje: t('adm.prop_publicar_msg', { nombre: l.nombre, guia: l.aportado_por_guia || '' }), aceptar: t('adm.publicar') }))) return;
+    try { await api.admin.estadoLugar(l.slug, true); avisar(t('adm.prop_publicada')); recargar(); } catch (e) { avisar(e.message); }
+  };
+  const rechazarPropuesta = async l => {
+    const motivo = await pedirTexto({ titulo: t('adm.prop_rechazar'), mensaje: t('adm.prop_rechazar_msg', { nombre: l.nombre }), aceptar: t('adm.prop_rechazar'), peligro: true, ayuda: t('adm.prop_motivo'), vacio: t('adm.prop_motivo_vacio') });
+    if (!motivo) return;
+    try { await api.admin.rechazarLugar(l.slug, motivo); avisar(t('adm.prop_rechazada')); recargar(); } catch (e) { avisar(e.message); }
+  };
   vaciar(panel,
+    propuestos.length ? el('section', { class: 'propuestos-guias', 'aria-label': t('adm.propuestos_titulo') },
+      el('h3', { class: 'titulo-bloque' }, `${t('adm.propuestos_titulo')} (${propuestos.length})`),
+      el('p', { class: 'nota' }, t('adm.propuestos_texto')),
+      propuestos.map(l => el('article', { class: 'admin-fila tarjeta fila-lugar' },
+        el('div', { class: 'crece' }, el('strong', {}, l.nombre),
+          el('span', { class: 'nota fila-tipo' }, iconoTipo(l.tipo, 'ico ico-mini'), `${TIPOS[l.tipo] || l.tipo} · ${l.destino}`),
+          el('span', { class: 'etiqueta-estado revision' }, t('adm.aportado_guia', { nombre: l.aportado_por_guia || '' })),
+          el('p', { class: 'nota' }, l.descripcion),
+          l.como_llegar ? el('p', { class: 'nota' }, l.como_llegar) : null,
+          el('div', { class: 'fotos-negocio' }, (l.fotos || []).map((f, i) => el('figure', { class: 'foto-negocio' }, el('img', { src: f.url, alt: t('neg.foto_alt', { n: i + 1 }) }))))),
+        el('div', { class: 'post-pie' },
+          el('button', { class: 'boton boton-borde', type: 'button', onclick: () => abrirFormulario(l) }, t('adm.editar')),
+          el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => publicarPropuesta(l) }, t('adm.publicar')),
+          el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: () => rechazarPropuesta(l) }, t('adm.prop_rechazar')))))) : null,
     el('div', { class: 'admin-cabecera barra-lugares' },
-      el('p', { class: 'bajada crece' }, t('adm.lugares_bajada', { pub: publicados, ret: items.length - publicados })),
+      el('p', { class: 'bajada crece' }, t('adm.lugares_bajada', { pub: publicados, ret: todos.length - publicados })),
+      deGuias || soloGuias ? el('button', { class: 'boton boton-borde', type: 'button', 'aria-pressed': String(soloGuias),
+        onclick: () => { soloGuias = !soloGuias; recargar(); } }, icono('escudo'), t('adm.filtro_guias', { n: deGuias })) : null,
       demos ? el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: async ev => {
         if (!(await confirmar({ titulo: t('adm.quitar_demo_titulo'), mensaje: t('adm.quitar_demo_msg', { n: demos }), aceptar: t('adm.si_eliminar'), peligro: true }))) return;
         const b = ev.currentTarget; b.disabled = true;
@@ -344,12 +374,13 @@ async function lugares(panel) {
       } }, icono('papelera'), t('adm.quitar_demo', { n: demos })) : null,
       el('button', { class: 'boton boton-principal', type: 'button', onclick: () => abrirFormulario(null) }, icono('mas'), t('adm.agregar_lugar'))),
     items.length ? items.map(l => {
-      const retirado = l.estado === 'retirado';
+      const retirado = l.estado !== 'publicado';
       return el('article', { class: `admin-fila tarjeta fila-lugar${retirado ? ' retirado' : ''}` },
         foto(l.portada, l.tipo, { alt: '', ancho: 200 }),
         el('div', { class: 'crece' }, el('strong', {}, l.nombre),
           el('span', { class: 'nota fila-tipo' }, iconoTipo(l.tipo, 'ico ico-mini'), `${TIPOS[l.tipo] || l.tipo} · ${l.destino}${l.lat === null ? ` · ${t('adm.sin_ubicacion')}` : ''}`),
-          retirado ? el('span', { class: 'etiqueta-estado demo' }, t('adm.retirado')) : null,
+          retirado ? el('span', { class: 'etiqueta-estado demo' }, l.estado === 'rechazado' ? `${t('adm.estado_rechazado')}${l.motivo_rechazo ? ` · ${l.motivo_rechazo}` : ''}` : t('adm.retirado')) : null,
+          l.aportado_por_guia ? el('span', { class: 'etiqueta-estado' }, t('adm.aportado_guia', { nombre: l.aportado_por_guia })) : null,
           l.demostracion ? el('span', { class: 'etiqueta-estado demo' }, t('adm.demostracion')) : null),
         el('div', { class: 'post-pie' },
           retirado ? null : el('a', { class: 'boton boton-texto', href: `#/lugar/${l.slug}` }, t('adm.ver')),
@@ -367,12 +398,14 @@ async function lugares(panel) {
             try { await api.admin.eliminarLugar(l.slug); avisar(t('adm.lugar_eliminado')); recargar(); }
             catch (e) { b.disabled = false; avisar(e.message); }
           } }, icono('papelera'), t('adm.eliminar'))));
-    }) : vacio(t('adm.sin_lugares'), t('adm.agrega_primero')));
+    }) : soloGuias ? vacio(t('adm.sin_aportes_guias'), t('adm.sin_aportes_guias_texto')) : vacio(t('adm.sin_lugares'), t('adm.agrega_primero')));
 }
 
 async function pedirMotivo(texto) {
   return (await pedirTexto({ titulo: t('adm.suspender_cuenta'), mensaje: texto, aceptar: t('adm.suspender'), peligro: true, ayuda: t('adm.motivo'), vacio: t('adm.motivo_vacio') })) || '';
 }
+
+const verIdentidad = autor => (autor && autor.id ? el('button', { class: 'boton boton-texto', type: 'button', onclick: () => dialogoIdentidad(autor.id) }, t('adm.identidad_ver')) : null);
 
 async function reportes(panel) {
   const { items } = await api.admin.reportes();
@@ -406,12 +439,12 @@ async function reportes(panel) {
         r.detalle ? el('p', { class: 'nota' }, `«${r.detalle}»`) : null,
         r.tipo === 'comentario' ? el('div', { class: 'reporte-contenido' },
           el('span', { class: 'etiqueta-estado' }, t('adm.es_comentario')),
-          com ? [el('div', { class: 'cuenta-fila' }, com.autor ? avatar(com.autor) : null, el('strong', {}, (com.autor && com.autor.nombre) || t('adm.la_cuenta'))),
+          com ? [el('div', { class: 'cuenta-fila' }, com.autor ? avatar(com.autor) : null, el('strong', {}, (com.autor && com.autor.nombre) || t('adm.la_cuenta')), verIdentidad(com.autor)),
             el('p', {}, com.texto || '')] : el('p', { class: 'nota' }, t('adm.com_no_existe')),
           p ? el('p', { class: 'nota' }, t('adm.en_publicacion_de', { nombre: p.autor ? p.autor.nombre : '', texto: (p.texto || t('adm.solo_foto')).slice(0, 140) }),
             p.lugar_slug ? [' ', el('a', { class: 'enlace-suave', href: `#/lugar/${encodeURIComponent(p.lugar_slug)}` }, t('adm.ver_publicacion'))] : null) : null)
         : p ? el('div', { class: 'reporte-contenido' },
-          el('div', { class: 'cuenta-fila' }, avatar(p.autor), el('strong', {}, p.autor.nombre)),
+          el('div', { class: 'cuenta-fila' }, avatar(p.autor), el('strong', {}, p.autor.nombre), verIdentidad(p.autor)),
           p.foto_url ? el('img', { class: 'admin-foto', src: p.foto_url, alt: t('adm.foto_reportada') }) : null,
           el('p', {}, p.texto || t('adm.solo_foto'))) : el('p', { class: 'nota' }, t('adm.pub_no_existe')),
         acciones);
@@ -443,6 +476,40 @@ async function contenido(panel) {
         p.texto ? el('p', {}, p.texto) : null, acciones);
       return tarjeta;
     })) : vacio(t('adm.nada_publicado'), t('adm.nada_publicado_texto')));
+}
+
+// Identidad de una cuenta (solo administración): quién es la persona real detrás del perfil y el historial de su seudónimo.
+async function quitarSeudonimo(id, alias, recargar) {
+  if (!(await confirmar({ titulo: t('adm.identidad_quitar'), mensaje: t('adm.identidad_quitar_msg', { alias }), aceptar: t('adm.identidad_quitar'), peligro: true }))) return false;
+  try { await api.admin.quitarAlias(id); avisar(t('adm.identidad_quitado')); recargar(); return true; }
+  catch (e) { avisar(e.estado === 409 ? t('adm.identidad_ocupada') : e.estado === 404 ? t('adm.identidad_sin_alias') : e.message); return false; }
+}
+
+async function dialogoIdentidad(id, recargar) {
+  let f;
+  try { f = await api.admin.identidad(id); }
+  catch (e) { avisar(e.estado === 404 ? t('adm.identidad_no_existe') : e.message); return; }
+  const fila = (k, v) => el('div', { class: 'identidad-fila' }, el('dt', {}, t(`adm.identidad_${k}`)), el('dd', {}, v || '—'));
+  const fecha = v => (v ? fechaHoraLima(v) : '—');
+  const d = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'identidad-titulo' },
+    el('header', { class: 'negocio-modal-cab' }, el('h2', { id: 'identidad-titulo' }, t('adm.identidad_titulo')),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('btn.cerrar'), onclick: () => d.close() }, icono('cerrar'))),
+    el('div', { class: 'negocio-modal-cuerpo' },
+      el('dl', { class: 'identidad-datos' }, fila('real', f.nombre_real), fila('correo', f.correo), fila('alias', f.alias), fila('publico', f.nombre_publico),
+        fila('metodo', f.metodo), fila('creado', fecha(f.creado_en)), fila('ultimo', fecha(f.ultimo_acceso)),
+        fila('estado', f.suspendida ? t('adm.suspendida', { motivo: f.motivo_suspension }) : t('adm.identidad_activa'))),
+      el('h3', { class: 'subtitulo' }, t('adm.identidad_historial')),
+      f.historial.length ? el('table', { class: 'tabla-identidad' },
+        el('thead', {}, el('tr', {}, ['fecha', 'alias', 'por', 'retirado'].map(k => el('th', { scope: 'col' }, t(`adm.identidad_h_${k}`))))),
+        el('tbody', {}, f.historial.map(h => el('tr', {}, el('td', {}, fecha(h.fecha)), el('td', {}, h.alias || t('adm.identidad_quitado_txt')),
+          el('td', {}, h.por || '—'), el('td', {}, h.retirado ? t('adm.identidad_si') : t('adm.identidad_no')))))) : el('p', { class: 'nota' }, t('adm.identidad_sin_historial')),
+      f.alias ? el('div', { class: 'negocio-acciones' }, el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: async () => {
+        if (await quitarSeudonimo(id, f.alias, recargar || (() => {}))) d.close();
+      } }, t('adm.identidad_quitar'))) : null));
+  d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); d.remove(); });
+  document.body.append(d);
+  document.body.classList.add('modal-abierto');
+  d.showModal();
 }
 
 async function cuentas(panel) {
@@ -485,12 +552,35 @@ async function cuentas(panel) {
         : el('input', { type: 'checkbox', 'aria-label': t('adm.seleccionar', { nombre: c.nombre }), onchange: ev => { if (ev.target.checked) elegidas.add(c.id); else elegidas.delete(c.id); actualizar(); } });
       return el('article', { class: 'admin-fila tarjeta cuenta-fila' }, caja, avatar(c),
         el('div', { class: 'crece' }, el('strong', {}, c.nombre),
+          c.alias || c.nombre_real || c.correo ? el('small', { class: 'identidad-linea' }, [c.alias, c.nombre_real, c.correo].filter(Boolean).join(' · ')) : null,
           el('span', {}, t('adm.n_pubs', { n: c.publicaciones }), c.suspendida ? ` · ${t('adm.suspendida', { motivo: c.motivo })}` : '')),
+        el('button', { class: 'boton boton-borde', type: 'button', onclick: () => dialogoIdentidad(c.id, () => cuentas(panel)) }, icono('ojo'), t('adm.identidad_boton')),
+        c.alias ? el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: () => quitarSeudonimo(c.id, c.alias, () => cuentas(panel)) }, t('adm.identidad_quitar')) : null,
         boton);
     }) : vacio(t('adm.sin_cuentas'), t('adm.sin_cuentas_texto')));
 }
 
 const CONSULTA_RUC = 'https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp';
+
+// Credencial del guía de turismo: es privada, solo la ven el dueño y administración. Sin ella no se debe aprobar.
+const RUTA_ACRED = /^\/api\/v1\/publicidad\/acreditaciones\/[\w.-]+$/;
+function acreditacionGuia(s) {
+  if (s.rubro !== 'guia') return null;
+  const a = s.acreditacion;
+  if (!a || !RUTA_ACRED.test(a.url || '')) return el('p', { class: 'aviso-plan', role: 'status' }, t('adm.acred_falta'));
+  // Todo junto para verificar a la persona antes de aprobar: nombre completo, carné, RUC (se comprueba en SUNAT a mano) y certificado.
+  return el('div', { class: 'aviso-plan aviso-pago' },
+    el('strong', {}, t('adm.guia_ident_titulo')),
+    el('ul', { class: 'lista-simple' },
+      el('li', {}, `${t('neg.acred_nombre')}: ${a.nombre_completo || '—'}`),
+      el('li', {}, `${t('neg.acred_carne')}: ${a.carne || '—'}`),
+      el('li', {}, `${t('neg.ruc')}: ${s.ruc || '—'}`)),
+    el('p', { class: 'nota' }, t('adm.guia_sunat'), ' ',
+      el('a', { href: hrefSeguro('https://e-consultaruc.sunat.gob.pe'), target: '_blank', rel: 'noopener noreferrer' }, t('adm.guia_sunat_enlace'))),
+    el('strong', {}, t('adm.acred_titulo')),
+    el('p', { class: 'nota' }, `${a.nombre} · ${tamanoLegible(a.bytes, idioma())} · ${t('adm.acred_privada')}`),
+    el('a', { class: 'boton boton-borde', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icono('ojo'), t('adm.acred_ver')));
+}
 
 function tarjetaSolicitud(s, recargar) {
   const requisitos = el('ul', { class: 'requisitos' }, Object.entries(s.requisitos).map(([nombre, cumple]) => {
@@ -551,6 +641,7 @@ function tarjetaSolicitud(s, recargar) {
     carruselNegocio(s.fotos, s.negocio),
     el('p', {}, s.descripcion),
     extrasNegocio(s),
+    acreditacionGuia(s),
     el('p', { class: 'nota' }, t('adm.contacto', { contacto: s.contacto }), s.whatsapp ? ` · WhatsApp +${s.whatsapp}` : '', hrefSeguro(s.enlace) ? [' · ', el('a', { href: hrefSeguro(s.enlace), target: '_blank', rel: 'noopener' }, s.enlace)] : null),
     el('p', { class: 'nota' }, t('adm.plan_linea', { nivel: s.plan.nivel_nombre, plan: s.plan.nombre, precio: precioPlan(s.plan), pago })),
     resumenSuscripcion(s),
@@ -582,6 +673,44 @@ async function negocios(panel) {
     resueltas.length ? [el('h2', { class: 'titulo-bloque' }, t('adm.resueltas')), resueltas.map(s => tarjetaSolicitud(s, recargar))] : null);
 }
 
+// Guías de turismo: ficha, acreditación privada, plan y reseñas. Administración puede editar todo (mismos límites que el guía).
+async function guias(panel) {
+  const { items } = await api.admin.solicitudes();
+  const lista = items.filter(s => s.rubro === 'guia');
+  const recargar = () => guias(panel);
+  const resenasDe = async (s, caja) => {
+    vaciar(caja, el('p', { class: 'cargando' }, t('adm.cargando')));
+    try {
+      const r = await api.admin.resenasGuia(s.id);
+      vaciar(caja, r.items.length ? el('ul', { class: 'resenas' }, r.items.map(i => el('li', {},
+        el('span', { class: 'resena-estrellas' }, '★'.repeat(i.estrellas) + '☆'.repeat(5 - i.estrellas)), el('strong', {}, ` ${i.autor}`),
+        i.comentario ? el('p', {}, i.comentario) : null,
+        el('button', { class: 'boton boton-borde peligro', type: 'button', onclick: async () => {
+          if (!(await confirmar({ titulo: t('adm.guia_quitar_resena'), mensaje: t('adm.guia_quitar_resena_msg', { autor: i.autor }), aceptar: t('adm.guia_quitar_resena'), peligro: true }))) return;
+          try { await api.admin.quitarResena(s.id, i.usuario_id); avisar(t('adm.guia_resena_quitada')); resenasDe(s, caja); } catch (e) { avisar(e.message); }
+        } }, t('adm.guia_quitar_resena'))))) : el('p', { class: 'nota' }, t('guia.sin_resenas')));
+    } catch (e) { vaciar(caja, el('p', { class: 'nota' }, e.message)); }
+  };
+  vaciar(panel,
+    el('p', { class: 'bajada' }, t('adm.guias_bajada')),
+    el('p', { class: 'nota' }, t('adm.guias_nota')),
+    lista.length ? lista.map(s => {
+      const f = s.ficha;
+      const cajaResenas = el('div', { class: 'resenas-admin', hidden: true });
+      return el('article', { class: 'admin-fila tarjeta' },
+        el('div', { class: 'admin-cabecera' }, icono('escudo'),
+          el('div', { class: 'crece' }, el('strong', {}, s.negocio), el('span', {}, `${s.solicitante} · ${s.suscripcion ? s.suscripcion.plan.nombre : s.plan.nombre}${s.suscripcion && s.suscripcion.fin ? ` · ${fechaHoraLima(s.suscripcion.fin)}` : ''}`)),
+          el('span', { class: `etiqueta-estado ${s.estado === 'aprobada' ? 'verificado' : 'revision'}` }, s.estado)),
+        acreditacionGuia(s),
+        f ? el('p', { class: 'nota' }, `${f.apodo} · ${(f.servicios || []).map(id => t(`guia.srv.${id}`)).join(', ')}${f.plus ? ` · «${f.plus}»` : ''}`) : el('p', { class: 'nota' }, t('adm.guia_sin_ficha')),
+        el('div', { class: 'post-pie' },
+          s.estado !== 'rechazada' ? el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => ventanaEditarFicha(s, recargar, { admin: true }) }, t('guia.editar_ficha')) : null,
+          s.estado === 'aprobada' ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => { cajaResenas.hidden = !cajaResenas.hidden; if (!cajaResenas.hidden) resenasDe(s, cajaResenas); } }, t('adm.guia_resenas')) : null,
+          el('a', { class: 'boton boton-texto', href: '#/admin?seccion=lugares' }, t('adm.guia_ver_lugares'))),
+        cajaResenas);
+    }) : vacio(t('adm.guias_vacio'), t('adm.guias_vacio_texto')));
+}
+
 async function planes(panel) {
   const { planes: lista } = await api.admin.solicitudes();
   const form = el('form', { class: 'tarjeta form-plan' },
@@ -595,16 +724,26 @@ async function planes(panel) {
         el('option', { value: 'PEN' }, t('adm.soles')), el('option', { value: 'USD' }, t('adm.dolares'))))),
     el('div', { class: 'fila-campos' },
       el('div', {}, el('label', { class: 'etiqueta', for: 'plan-precio' }, t('adm.precio')), el('input', { id: 'plan-precio', name: 'precio', type: 'number', min: 0, step: '0.01', required: true })),
-      el('div', {}, el('label', { class: 'etiqueta', for: 'plan-dias' }, t('adm.duracion')), el('input', { id: 'plan-dias', name: 'duracion_dias', type: 'number', min: 1, max: 365, value: 30, required: true }))),
+      el('div', {}, el('label', { class: 'etiqueta', for: 'plan-dias' }, t('adm.duracion')), el('input', { id: 'plan-dias', name: 'duracion_dias', type: 'number', min: 1, max: 365, value: 30, required: true }),
+        el('p', { class: 'nota', id: 'plan-dias-nota', hidden: true }, t('adm.sin_fecha_limite')))),
     el('label', { class: 'casilla' }, el('input', { type: 'checkbox', name: 'destacado' }), t('adm.destacado')),
     el('button', { class: 'boton boton-principal', type: 'submit' }, t('adm.crear_plan')));
+  // El plan Básico no tiene fecha límite: sin días que elegir.
+  const nivelNuevo = form.querySelector('#plan-nivel'), diasNuevo = form.querySelector('#plan-dias'), notaDias = form.querySelector('#plan-dias-nota');
+  const sincronizarDias = () => {
+    const basico = nivelNuevo.value === 'basico';
+    diasNuevo.disabled = basico; diasNuevo.required = !basico; diasNuevo.hidden = basico; notaDias.hidden = !basico;
+    if (!basico && !diasNuevo.value) diasNuevo.value = 30;
+  };
+  nivelNuevo.addEventListener('change', sincronizarDias);
+  sincronizarDias();
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     const d = new FormData(form);
     if (!(await confirmar({ titulo: t('adm.crear_plan'), mensaje: t('adm.crear_plan_msg', { nombre: d.get('nombre') }), aceptar: t('adm.crear_plan') }))) return;
     try {
       await api.admin.crearPlan({ nombre: d.get('nombre'), descripcion: d.get('descripcion'), precio: d.get('precio'),
-        duracion_dias: Number(d.get('duracion_dias')), destacado: d.get('destacado') === 'on', nivel: d.get('nivel'), moneda: d.get('moneda') });
+        duracion_dias: d.get('nivel') === 'basico' ? 0 : Number(d.get('duracion_dias')), destacado: d.get('destacado') === 'on', nivel: d.get('nivel'), moneda: d.get('moneda') });
       avisar(t('adm.plan_creado')); planes(panel);
     } catch (e) { avisar(e.message); }
   });
@@ -613,13 +752,13 @@ async function planes(panel) {
     lista.map(p => el('article', { class: `admin-fila tarjeta admin-cabecera${p.activo ? '' : ' inactivo'}` },
       el('span', { class: `etiqueta-estado nivel-plan nivel-${p.nivel}` }, p.nivel_nombre),
       el('div', { class: 'crece' }, el('strong', {}, `${p.nombre} · ${precioPlan(p)}`),
-        el('span', {}, `${t('adm.n_dias', { n: p.duracion_dias })}${p.destacado ? ` · ${t('adm.destacado_min')}` : ''}${p.gratuidad_inicial ? ` · ${t('adm.una_vez_negocio')}` : ''}${p.activo ? '' : ` · ${t('adm.desactivado')}`}`)),
+        el('span', {}, `${p.nivel === 'basico' ? t('adm.sin_fecha_limite') : t('adm.n_dias', { n: p.duracion_dias })}${p.destacado ? ` · ${t('adm.destacado_min')}` : ''}${p.gratuidad_inicial ? ` · ${t('adm.una_vez_negocio')}` : ''}${p.activo ? '' : ` · ${t('adm.desactivado')}`}`)),
       el('button', { class: 'boton boton-borde', type: 'button', onclick: async () => {
         if (!(await confirmar({ titulo: p.activo ? t('adm.desactivar_plan') : t('adm.activar_plan'), mensaje: p.activo ? t('adm.desactivar_msg', { nombre: p.nombre }) : t('adm.activar_msg', { nombre: p.nombre }), aceptar: p.activo ? t('adm.desactivar') : t('adm.activar'), peligro: p.activo }))) return;
         try { await api.admin.activarPlan(p.id, !p.activo); planes(panel); } catch (e) { avisar(e.message); }
       } }, p.activo ? t('adm.desactivar') : t('adm.activar')),
       editorPrecio(p, () => planes(panel)),
-      p.gratuidad_inicial || p.nivel === 'basico' ? null : editorLink(p, () => planes(panel)))),
+      p.gratuidad_inicial || p.nivel === 'basico' || p.nivel === 'guia_prueba' ? null : editorLink(p, () => planes(panel)))),
     form);
 }
 
@@ -642,17 +781,20 @@ function editorLink(p, recargar) {
 
 // Cambiar precio, moneda y duración de un plan existente. Los negocios ya aprobados conservan lo que pagaron.
 function editorPrecio(p, recargar) {
-  const precio = el('input', { type: 'number', min: 0, step: '0.01', value: p.precio, 'aria-label': t('adm.precio_de', { nombre: p.nombre }), disabled: p.gratuidad_inicial || null });
+  // El Básico gratuito no tiene fecha límite ni precio que editar.
+  if (p.nivel === 'basico' && p.gratuidad_inicial) return el('p', { class: 'nota editor-precio' }, t('adm.sin_fecha_limite'));
+  const basico = p.nivel === 'basico';
+  const precio = el('input', { type: 'number', min: 0, step: '0.01', value: p.precio, 'aria-label': t('adm.precio_de', { nombre: p.nombre }), disabled: p.gratuidad_inicial || p.nivel === 'guia_prueba' || null });
   const moneda = el('select', { 'aria-label': t('adm.moneda_de', { nombre: p.nombre }) },
     el('option', { value: 'PEN', selected: p.moneda === 'PEN' || null }, 'S/'), el('option', { value: 'USD', selected: p.moneda === 'USD' || null }, 'US$'));
-  const dias = el('input', { type: 'number', min: 1, max: 365, value: p.duracion_dias, 'aria-label': t('adm.dias_de', { nombre: p.nombre }) });
-  const form = el('form', { class: 'editor-precio' }, moneda, precio, dias, el('span', { class: 'nota' }, t('adm.dias')),
+  const dias = basico ? null : el('input', { type: 'number', min: 1, max: 365, value: p.duracion_dias, 'aria-label': t('adm.dias_de', { nombre: p.nombre }) });
+  const form = el('form', { class: 'editor-precio' }, moneda, precio, dias || el('span', { class: 'nota' }, t('adm.sin_fecha_limite')), dias ? el('span', { class: 'nota' }, t('adm.dias')) : null,
     el('button', { class: 'boton boton-secundario', type: 'submit' }, t('adm.guardar_precio')));
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
-    const nuevo = { precio: precio.value, moneda: moneda.value, duracion_dias: Number(dias.value) };
-    if (!(await confirmar({ titulo: t('adm.cambiar_precio'), mensaje: t('adm.cambiar_precio_msg', { nombre: p.nombre, precio: precioPlan(nuevo) }), aceptar: t('btn.guardar_cambios') }))) return;
-    try { await api.admin.editarPlan(p.id, p.gratuidad_inicial ? { duracion_dias: nuevo.duracion_dias } : nuevo); avisar(t('adm.precio_actualizado')); recargar(); }
+    const nuevo = { precio: precio.value, moneda: moneda.value, ...(basico ? {} : { duracion_dias: Number(dias.value) }) };
+    if (!(await confirmar({ titulo: t('adm.cambiar_precio'), mensaje: t('adm.cambiar_precio_msg', { nombre: p.nombre, precio: precioPlan({ duracion_dias: p.duracion_dias, ...nuevo }) }), aceptar: t('btn.guardar_cambios') }))) return;
+    try { await api.admin.editarPlan(p.id, p.gratuidad_inicial || p.nivel === 'guia_prueba' ? { duracion_dias: nuevo.duracion_dias } : nuevo); avisar(t('adm.precio_actualizado')); recargar(); }
     catch (e) { avisar(e.message); }
   });
   return form;
@@ -749,7 +891,7 @@ async function terminalesAdmin(panel) {
         } }, icono('papelera'), t('adm.eliminar'))))) : vacio(t('adm.sin_terminales'), t('adm.agrega_primero')));
 }
 
-const SECCIONES = { lugares, terminales: terminalesAdmin, eventos, moderacion, reportes, contenido, cuentas, negocios, planes, musica: musicaAdmin };
+const SECCIONES = { lugares, terminales: terminalesAdmin, eventos, moderacion, reportes, contenido, cuentas, negocios, guias, planes, musica: musicaAdmin };
 
 export async function render(vista, ruta) {
   if (!estado.usuario || !estado.usuario.admin) {
@@ -764,7 +906,7 @@ export async function render(vista, ruta) {
   const pendiente = (n, texto, seccion, icn) => el(n ? 'a' : 'div', { class: `admin-cifra${n ? ' con-pendientes' : ''}`, href: n ? `#/admin?seccion=${seccion}` : null },
     icono(icn, 'ico'), el('b', {}, n), el('span', {}, texto));
   const ICONOS = { lugares: 'explorar', terminales: 'bus', eventos: 'calendario', moderacion: 'escudo', reportes: 'bandera',
-    contenido: 'foto', cuentas: 'perfil', negocios: 'tienda', planes: 'estrella', musica: 'volumen' };
+    contenido: 'foto', cuentas: 'perfil', negocios: 'tienda', guias: 'escudo', planes: 'estrella', musica: 'volumen' };
   vaciar(vista, el('section', { class: 'ancho admin' },
     el('h1', { class: 'titulo-vista' }, t('adm.titulo')),
     el('div', { class: 'admin-cifras-tarjetas' },

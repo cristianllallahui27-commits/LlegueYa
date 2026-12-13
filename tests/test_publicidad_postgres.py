@@ -99,7 +99,7 @@ class Servidor:
 def test_negocio_con_fotos_plan_y_planes_editados_sobreviven_al_reinicio(dsn):
     a = Servidor(dsn)
     n_planes = len(a.pub.planes(solo_activos=False))
-    assert n_planes == 3
+    assert n_planes == 5
     premium = a.plan('premium')
     a.pub.editar_plan(premium.id, precio='65', moneda='usd', duracion_dias=300, nombre='Premium editado', activo=True)
     f1, f2 = a.pub.subir_foto('u1', JPG), a.pub.subir_foto('u1', JPG)
@@ -221,9 +221,9 @@ def test_siembra_perezosa_con_ids_fijos_no_duplica_y_no_conecta_al_arrancar(dsn)
     Publicidad(RepositorioPostgres('postgresql://nadie@127.0.0.1:1/no_existe?connect_timeout=1'), almacen=AlmacenMemoria())
     a, b = Servidor(dsn), Servidor(dsn)
     a.pub.planes(), b.pub.planes(), a.pub.planes(solo_activos=False)
-    assert sorted(p.id for p in a.repo.planes()) == ['basico', 'plus', 'premium']
+    assert sorted(p.id for p in a.repo.planes()) == ['basico', 'guia', 'guia_prueba', 'plus', 'premium']
     a.repo.sembrar_planes([a.plan('plus')])                            # sembrar otra vez no duplica ni pisa
-    assert len(b.repo.planes()) == 3
+    assert len(b.repo.planes()) == 5
 
 
 def test_referencia_y_solicitud_se_guardan_juntas_o_ninguna(dsn):

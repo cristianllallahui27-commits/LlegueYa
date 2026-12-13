@@ -61,3 +61,8 @@ data/
 # Configuración local del asistente (no se publica)
 .claude/
 CLAUDE.md
+
+# Informe y PPT del curso: viven en Descargas, fuera del repositorio
+docs/09-informe-arquitectura/
+*.docx
+*.pptx

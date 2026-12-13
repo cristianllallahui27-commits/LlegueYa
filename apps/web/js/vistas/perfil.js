@@ -4,7 +4,7 @@ import { avatar, error, foto, insigniaConfianza, postViajero, vacio } from '../c
 import { confirmar } from '../confirmar.js';
 import { avisar, el, icono, vaciar } from '../dom.js';
 import { actualizarUsuario, estado, pedirAcceso } from '../estado.js';
-import { precioPlan } from '../util.js';
+import { nombreRubro, precioPlan } from '../util.js';
 import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
 import { gestionCarta } from '../negocio-extra.js';
 import { cambiarSonido, cambiarSonidoAviso, cambiarVibracion, sonar, sonarChaski, sonidoActivo, sonidoAvisoActivo, vibracionActiva, vibrarAviso, EVENTO_PREFERENCIAS } from '../sonido.js';
@@ -20,7 +20,7 @@ function miViaje(viajes, recargar) {
   if (!viajes.length) {
     return vacio(t('perfil.sin_plan'), t('perfil.sin_plan_texto'),
       el('button', { class: 'boton boton-secundario', type: 'button',
-        onclick: () => document.dispatchEvent(new CustomEvent('willaq:preguntar', { detail: t('willaq.sug1') })) }, t('perfil.pedir_plan')));
+        onclick: () => document.dispatchEvent(new CustomEvent('willaq:plan')) }, t('perfil.pedir_plan')));
   }
   return viajes.map(v => el('article', { class: 'tarjeta plan-viaje plan-guardado' },
     el('div', { class: 'admin-cabecera' }, el('h3', { class: 'crece' }, v.titulo),
@@ -32,11 +32,11 @@ function miViaje(viajes, recargar) {
       d.lugares.length ? el('ul', {}, d.lugares.map(l => el('li', {}, el('a', { href: `#/lugar/${l.slug}` }, l.nombre), ` — ${l.resumen}`))) : el('p', {}, t('willaq.dia_libre')))))));
 }
 
-function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
+function miNegocio(solicitudes, rubros, planes, niveles, recargar, planesGuia = []) {
   const estados = { pendiente: t('negocio.est_pendiente'), aprobada: t('negocio.est_aprobada'), rechazada: t('negocio.est_rechazada') };
   return [
     solicitudes.map(s => el('article', { class: 'tarjeta admin-fila' },
-      el('div', { class: 'admin-cabecera' }, icono('tienda'), el('div', { class: 'crece' }, el('strong', {}, s.negocio), el('span', {}, s.rubro_nombre)),
+      el('div', { class: 'admin-cabecera' }, icono('tienda'), el('div', { class: 'crece' }, el('strong', {}, s.negocio), el('span', {}, nombreRubro(s.rubro, s.rubro_nombre))),
         el('span', { class: `etiqueta-estado ${s.estado === 'pendiente' ? 'revision' : s.estado === 'rechazada' ? 'demo' : ''}` }, estados[s.estado])),
       galeria(s.fotos, s.negocio),
       el('p', { class: 'nota' }, t('negocio.plan_precio', { plan: s.plan.nombre, precio: precioPlan(s.plan) }),
@@ -46,7 +46,7 @@ function miNegocio(solicitudes, rubros, planes, niveles, recargar) {
       resumenSuscripcion(s, recargar),
       gestionCarta(s, niveles, recargar),
       s.estado === 'aprobada' ? el('div', { class: 'post-pie' }, el('button', { class: 'boton boton-borde', type: 'button',
-        onclick: () => ventanaCambioPlan(s, planes.filter(p => p.activo !== false), niveles, recargar) }, icono('estrella'), t('negocio.cambiar_plan'))) : null)),
+        onclick: () => ventanaCambioPlan(s, (s.rubro === 'guia' ? planesGuia : planes).filter(p => p.activo !== false), niveles, recargar) }, icono('estrella'), t('negocio.cambiar_plan'))) : null)),
     formularioNegocio(rubros, planes, niveles, recargar),
   ];
 }
@@ -60,6 +60,49 @@ async function migrarFotoAntigua(u, cambiarFoto) {
   migracionOfrecida = true;
   if (!(await confirmar({ titulo: t('perfil.migrar_titulo'), mensaje: t('perfil.migrar_msg'), aceptar: t('perfil.migrar_ok') }))) return;
   await cambiarFoto(async () => { await api.subirFotoPerfil(dataUrlABlob(antigua)); guardarAvatar(u.id, null); }, t('perfil.foto_en_cuenta'));
+}
+
+// Nombre público (seudónimo): así te ven los demás; administración conoce siempre tu nombre real. El servidor valida y limita los cambios.
+function nombrePublico(u) {
+  const campo = el('input', { id: 'perfil-alias', name: 'alias', type: 'text', maxlength: 30, autocomplete: 'off', placeholder: t('perfil.alias_ph'),
+    value: u.alias || '', 'aria-describedby': 'perfil-alias-ayuda' });
+  const errorCampo = el('p', { class: 'error', role: 'alert', hidden: true });
+  const mostrarError = texto => { errorCampo.textContent = texto || ''; errorCampo.hidden = !texto; };
+  const guardar = el('button', { class: 'boton boton-secundario', type: 'submit' }, t('btn.guardar_cambios'));
+  const usarReal = el('button', { class: 'boton boton-texto', type: 'button', hidden: !(u.alias || u.neutro) || null }, t('perfil.alias_usar_real'));
+  const aplicar = async (alias, exito) => {
+    guardar.disabled = usarReal.disabled = true;
+    mostrarError('');
+    try {
+      await api.cambiarAlias(alias);
+      await actualizarUsuario();
+      campo.value = u.alias || '';
+      usarReal.hidden = !(u.alias || u.neutro);
+      avisar(exito);
+    } catch (e) { mostrarError(e.message); }
+    finally { guardar.disabled = usarReal.disabled = false; }
+  };
+  const form = el('form', { class: 'tarjeta form-plan', novalidate: true },
+    el('h3', { class: 'titulo-bloque' }, t('perfil.alias_titulo')),
+    el('p', { class: 'nota', id: 'perfil-alias-ayuda' }, t('perfil.alias_nota')),
+    el('label', { for: 'perfil-alias' }, t('perfil.alias_etiqueta')), campo,
+    el('p', { class: 'nota' }, t('perfil.alias_ayuda')),
+    u.nombre_real ? el('p', { class: 'nota' }, t('perfil.alias_real_visible', { nombre: u.nombre_real })) : null,
+    errorCampo,
+    el('div', { class: 'post-pie' }, guardar, usarReal));
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const alias = campo.value.trim().replace(/\s{2,}/g, ' ');
+    if (!alias) { mostrarError(t('perfil.alias_vacio')); return; }
+    if (alias === (u.alias || '')) { mostrarError(t('perfil.alias_igual')); return; }
+    if (!(await confirmar({ titulo: t('perfil.alias_confirmar_titulo'), mensaje: t('perfil.alias_confirmar_msg', { alias }), aceptar: t('btn.guardar_cambios') }))) return;
+    await aplicar(alias, t('perfil.alias_guardado'));
+  });
+  usarReal.addEventListener('click', async () => {
+    if (!(await confirmar({ titulo: t('perfil.alias_real_titulo'), mensaje: t('perfil.alias_real_msg', { nombre: u.nombre_real || u.nombre }), aceptar: t('btn.guardar_cambios') }))) return;
+    await aplicar(null, t('perfil.alias_real_ok'));
+  });
+  return form;
 }
 
 function miCuenta(u) {
@@ -145,6 +188,7 @@ function miCuenta(u) {
       borrarIntereses(); avisar(t('perfil.intereses_borrados'));
     } }, t('perfil.borrar_intereses')));
   return el('div', {},
+    nombrePublico(u),
     preferencias,
     el('section', { class: 'tarjeta form-plan' },
       el('h3', { class: 'titulo-bloque' }, t('perfil.mi_foto')), vista,
@@ -173,15 +217,20 @@ export async function render(vista, ruta, ctx) {
     return;
   }
   vaciar(vista, el('p', { class: 'cargando' }, t('perfil.cargando')));
-  let mio, favoritos, viajes, solicitudes, rubros, planes;
+  let mio, favoritos, viajes, solicitudes, rubros, planes, planesGuia = [];
   try {
     [mio, favoritos, viajes, solicitudes, rubros, planes] = await Promise.all([api.miComunidad(), api.favoritos(),
       api.misViajes(), api.misSolicitudes(), api.rubros(), api.planes()]);
+    if (solicitudes.items.some(s => s.rubro === 'guia')) planesGuia = (await api.planes('guia')).planes;   // los planes de guía solo para sus solicitudes
   }
   catch (e) { vaciar(vista, error(e.message, () => render(vista, ruta, ctx))); return; }
 
   const u = estado.usuario;
   const panel = el('div', { role: 'tabpanel' });
+  // «Mi negocio» solo aparece si ya hay alguna solicitud (en cualquier estado) o si la persona llega a propósito para registrar uno
+  // (botón «Registrar mi negocio» de Servicios, que enlaza con ?pestana=negocio); si no, se cae en la primera pestaña.
+  const pestanaPedida = ruta.filtros && ruta.filtros.pestana;
+  const conNegocio = solicitudes.items.length > 0 || pestanaPedida === 'negocio';
   const pestanas = [
     [t('perfil.publicaciones'), () => mio.publicaciones.length
       ? el('div', { class: 'muro' }, mio.publicaciones.map(p => postViajero(p, { alComentar: ctx.abrirComentarios, alReportar: ctx.abrirReporte, lugares: ctx.lugares })))
@@ -194,7 +243,7 @@ export async function render(vista, ruta, ctx) {
       : vacio(t('perfil.sin_lugares'), t('perfil.sin_lugares_texto'), el('a', { class: 'boton boton-secundario', href: '#/explorar' }, t('nav.explorar')))],
     [t('perfil.mi_viaje'), () => miViaje(viajes.items, () => render(vista, { ...ruta, filtros: { pestana: 'viaje' } }, ctx))],
     [t('perfil.mi_cuenta'), () => miCuenta(u)],
-    [t('perfil.mi_negocio'), () => miNegocio(solicitudes.items, rubros.rubros, planes.planes, planes.niveles, () => render(vista, { ...ruta, filtros: { pestana: 'negocio' } }, ctx))],
+    ...(conNegocio ? [[t('perfil.mi_negocio'), () => miNegocio(solicitudes.items, rubros.rubros, planes.planes, planes.niveles, () => render(vista, { ...ruta, filtros: { pestana: 'negocio' } }, ctx), planesGuia)]] : []),
   ];
   const barra = el('div', { class: 'pestanas', role: 'tablist' });
   const elegir = i => {
@@ -213,7 +262,12 @@ export async function render(vista, ruta, ctx) {
           el('li', {}, el('b', {}, mio.reputacion ? mio.reputacion.likes : 0), el('span', {}, t('perfil.n_likes')))))),
     el('br'), barra, panel));
   const cab = vista.querySelector('.perfil-cabecera');
-  document.addEventListener('ly:avatar', () => { if (cab.isConnected) cab.firstElementChild.replaceWith(avatar(u)); });
-  elegir({ viaje: 3, cuenta: 4, negocio: 5 }[ruta.filtros && ruta.filtros.pestana] || 0);
+  document.addEventListener('ly:avatar', () => {
+    if (!cab.isConnected) return;
+    cab.firstElementChild.replaceWith(avatar(u));
+    cab.querySelector('h1').textContent = u.nombre;   // el seudónimo nuevo se ve al instante
+  });
+  const inicial = { viaje: 3, cuenta: 4, negocio: 5 }[pestanaPedida];
+  elegir(inicial < pestanas.length ? inicial : 0);
   if (ruta.filtros && ruta.filtros.pago) verificarRetorno(ruta.filtros.pago, vista.firstElementChild, () => render(vista, { ...ruta, filtros: { pestana: 'negocio' } }, ctx));
 }

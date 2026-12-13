@@ -1,12 +1,14 @@
 // Piezas de la ficha del negocio: calificación con estrellas y carta en archivo (PDF o imagen) según el rubro.
+import { bloqueResenas } from './guia-ficha.js';
 import { api } from './api.js';
 import { confirmar } from './confirmar.js';
 import { avisar, el, icono, vaciar } from './dom.js';
 import { estado, pedirAcceso } from './estado.js';
 import { idioma, t } from './i18n.js';
-import { esImagenCarta, lecturaCalificacion, problemaArchivoCarta, promedioTexto, tamanoLegible } from './negocio-logica.js';
+import { bloqueGuia } from './guia-turismo.js';
+import { carneGuia, esImagenCarta, lecturaCalificacion, problemaArchivoCarta, promedioTexto, tamanoLegible } from './negocio-logica.js';
 
-export const rotuloCarta = rubro => t(`neg.rotulo.${['restaurante', 'hospedaje', 'operador', 'transporte', 'artesania', 'otro'].includes(rubro) ? rubro : 'vacio'}`);
+export const rotuloCarta = rubro => t(`neg.rotulo.${['restaurante', 'hospedaje', 'operador', 'transporte', 'artesania', 'guia', 'otro'].includes(rubro) ? rubro : 'vacio'}`);
 const minuscula = texto => texto.charAt(0).toLocaleLowerCase(idioma()) + texto.slice(1);
 
 // ---------------------------------------------------------------- Estrellas
@@ -19,7 +21,9 @@ export function lecturaEstrellas(cal) {
   texto || t('estr.sin'));
 }
 
-function votoEstrellas(n, alCambiar) {
+// Las mismas estrellas para todos los servicios. Con `alElegir` (reseñas de guías, que llevan comentario) elegir solo marca la estrella y
+// el envío lo hace el formulario de la reseña; sin él, elegir pide confirmación y califica al instante.
+export function votoEstrellas(n, alCambiar, { alElegir = null } = {}) {
   let mia = n.mi_calificacion || null;
   const botones = [1, 2, 3, 4, 5].map(v => el('button', { class: 'estrella-btn', type: 'button', role: 'radio',
     'aria-label': v === 1 ? t('estr.aria_1') : t('estr.aria_n', { n: v }), onclick: () => elegir(v) }, icono('estrella')));
@@ -34,9 +38,10 @@ function votoEstrellas(n, alCambiar) {
       b.setAttribute('aria-checked', String(mia === i + 1));
       b.tabIndex = (mia ? mia === i + 1 : i === 0) ? 0 : -1;
     });
-    quitar.hidden = mia === null;
+    quitar.hidden = mia === null || (!!alElegir && !n.mi_calificacion);
   };
   async function elegir(v) {
+    if (alElegir) { mia = v; pintar(); alElegir(v); return; }
     const mensaje = v === 1 ? t('estr.confirmar_1', { negocio: n.negocio }) : t('estr.confirmar', { negocio: n.negocio, n: v });
     if (!(await confirmar({ titulo: t('estr.confirmar_titulo'), mensaje, aceptar: t('estr.aceptar') }))) return;
     try { alCambiar(await api.calificar(n.id, v)); avisar(t('estr.gracias')); } catch (e) { avisar(e.message); }
@@ -57,6 +62,7 @@ function votoEstrellas(n, alCambiar) {
 // null si el negocio no es Plus ni Premium (el Básico no se califica).
 export function bloqueCalificacion(n) {
   if (!n.calificacion) return null;
+  if (n.ficha) return bloqueResenas(n);        // el guía: estrellas con comentario corto y sus últimas reseñas
   const caja = el('div', { class: 'calificacion-negocio' });
   const pintar = () => {
     const voto = estado.usuario && !n.es_mio ? votoEstrellas(n, r => {
@@ -126,8 +132,65 @@ export function campoCartaArchivo() {
   };
 }
 
-// «Mi negocio»: cambiar o quitar la carta de un negocio ya creado (solo si su plan vigente la incluye).
+// Acreditación del guía de turismo (carné o credencial en PDF o imagen). Solo se muestra con el rubro «guia», donde es obligatoria.
+// El archivo es privado: lo ven el dueño y administración, nunca el público.
+export function campoAcreditacion() {
+  let archivo = null;
+  const entrada = el('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png,image/webp', hidden: true });
+  const vista = el('div', { class: 'carta-vista' });
+  const subir = el('button', { class: 'boton boton-borde', type: 'button', onclick: () => entrada.click() }, icono('subir'), t('neg.acred_subir'));
+  const pintar = () => {
+    vaciar(vista, archivo ? el('div', { class: 'carta-archivo-fila' }, icono('guardar', 'ico ico-grande'),
+      el('span', { class: 'crece' }, el('strong', {}, archivo.name), el('small', {}, tamanoLegible(archivo.size, idioma()))),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('neg.carta_quitar_aria', { archivo: archivo.name }),
+        onclick: () => { archivo = null; pintar(); } }, icono('cerrar'))) : null);
+    subir.hidden = !!archivo;
+  };
+  entrada.addEventListener('change', () => {
+    const f = entrada.files[0];
+    entrada.value = '';
+    if (!f) return;
+    const problema = problemaArchivoCarta(f);
+    if (problema) { avisar(problema === 'grande' ? t('neg.carta_grande') : t('neg.carta_tipo')); return; }
+    archivo = f; pintar();
+  });
+  // Identificación obligatoria desde el inicio (también en la prueba gratuita): nombre completo como figura en el carné y número de carné.
+  const nombreCompleto = el('input', { id: 'acred-nombre', name: 'acred_nombre', maxlength: 80, autocomplete: 'off', placeholder: t('neg.acred_nombre_ph') });
+  const carne = el('input', { id: 'acred-carne', name: 'acred_carne', maxlength: 24, autocomplete: 'off', placeholder: t('neg.acred_carne_ph') });
+  const identidad = el('div', { class: 'fila-campos' },
+    el('div', { class: 'campo' }, el('label', { class: 'etiqueta', for: 'acred-nombre' }, t('neg.acred_nombre')), nombreCompleto),
+    el('div', { class: 'campo' }, el('label', { class: 'etiqueta', for: 'acred-carne' }, t('neg.acred_carne')), carne,
+      el('p', { class: 'nota' }, t('neg.acred_carne_ayuda'))));
+  const nodo = el('fieldset', { class: 'grupo', hidden: true, disabled: true }, el('legend', { class: 'etiqueta' }, t('neg.acred')),
+    el('p', { class: 'nota' }, t('neg.acred_nota')), identidad, el('p', { class: 'nota nota-estafas' }, icono('escudo', 'ico ico-mini'), ` ${t('neg.acred_estafas')}`), el('p', { class: 'nota' }, icono('candado', 'ico ico-mini'), ` ${t('neg.acred_privada')}`),
+    vista, subir, entrada);
+  pintar();
+  return {
+    nodo,
+    cambiarRubro: id => { nodo.hidden = nodo.disabled = id !== 'guia'; },
+    requerida: () => !nodo.hidden,
+    hayArchivo: () => !!archivo,
+    // Sube el archivo elegido y devuelve lo que espera la solicitud ({ url, nombre }).
+    async subirSiHay() {
+      if (!archivo) return null;
+      const r = await api.subirAcreditacion(archivo);
+      return { url: r.url, nombre: archivo.name, carne: carneGuia(carne.value), nombre_completo: nombreCompleto.value.trim() };
+    },
+    // 'nombre' | 'carne' | 'archivo' | null: lo primero que falta de la identificación del guía.
+    problema: () => (nombreCompleto.value.trim().length < 5 ? 'nombre' : !carneGuia(carne.value) ? 'carne' : !archivo ? 'archivo' : null),
+    limpiar: () => { archivo = null; nombreCompleto.value = carne.value = ''; pintar(); },
+  };
+}
+
+// «Mi negocio»: carta del negocio y, si es un guía de turismo, su acreditación y «Proponer un lugar».
 export function gestionCarta(s, niveles, recargar) {
+  const carta = gestionCartaArchivo(s, niveles, recargar);
+  const guia = bloqueGuia(s);
+  return carta && guia ? el('div', {}, carta, guia) : carta || guia;
+}
+
+// Cambiar o quitar la carta de un negocio ya creado (solo si su plan vigente la incluye).
+function gestionCartaArchivo(s, niveles, recargar) {
   const nivel = niveles.find(x => x.id === s.nivel);
   if (s.estado === 'rechazada') return null;
   const r = rotuloCarta(s.rubro);
