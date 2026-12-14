@@ -27,6 +27,8 @@ class RepositorioComunidad(Protocol):
     def comentario(self, id: str, viewer: Optional[str]) -> Optional[Comentario]: ...
     def comentario_admin(self, id: str) -> Optional[Comentario]: ...
     def retirar_comentario_propio(self, usuario: str, id: str) -> bool: ...
+    def editar_publicacion_propia(self, usuario: str, id: str, texto: str, lugar_slug: Optional[str], instante) -> bool: ...
+    def retirar_publicacion_propia(self, usuario: str, id: str) -> bool: ...
     def comentarios(self, publicacion_id: str, viewer: Optional[str]) -> list: ...
     def contar_comentarios(self, ids: list, viewer: Optional[str]) -> dict: ...
     def dar_like(self, usuario: str, tipo: str, objetivo: str) -> None: ...
@@ -63,6 +65,8 @@ class VistaComentario:
     comentario: Comentario
     likes: int
     me_gusta: bool
+
+SIN_CAMBIO = object()          # «no tocar el lugar» al editar, distinto de None («quitar el lugar»)
 
 
 def ahora():
@@ -110,8 +114,7 @@ class Comunidad:
     def publicar(self, autor: Autor, texto: str, lugar_slug: Optional[str] = None,
                  foto: Optional[bytes] = None) -> VistaPublicacion:
         texto = limpiar_texto(texto, TEXTO_MAXIMO, obligatorio=not foto)
-        if lugar_slug is not None and (len(lugar_slug) > 80 or not lugar_slug.replace('-', '').isalnum()):
-            raise ReglaVulnerada('El lugar indicado no es válido.')
+        self._validar_lugar(lugar_slug)
         self.repo.guardar_autor(autor)
         foto_id = None
         if foto:
@@ -124,6 +127,36 @@ class Comunidad:
         pub = Publicacion(self.nuevo_id(), autor, texto, lugar_slug, foto_id, estado, self.reloj())
         self.repo.crear_publicacion(pub)
         return VistaPublicacion(pub, 0, False, 0, False)
+
+    @staticmethod
+    def _validar_lugar(lugar_slug: Optional[str]) -> None:
+        if lugar_slug is not None and (len(lugar_slug) > 80 or not lugar_slug.replace('-', '').isalnum()):
+            raise ReglaVulnerada('El lugar indicado no es válido.')
+
+    def editar_publicacion(self, usuario_id: str, publicacion_id: str, texto: str,
+                           lugar_slug: Optional[str] = SIN_CAMBIO) -> VistaPublicacion:
+        """Solo su autor edita el texto y el lugar (la foto no cambia). No altera el estado de publicación."""
+        p = self._propia(usuario_id, publicacion_id)
+        texto = limpiar_texto(texto, TEXTO_MAXIMO, obligatorio=not p.foto_id)
+        lugar = p.lugar_slug if lugar_slug is SIN_CAMBIO else (lugar_slug or None)
+        self._validar_lugar(lugar)
+        if not self.repo.editar_publicacion_propia(usuario_id, publicacion_id, texto, lugar, self.reloj()):
+            raise NoEncontrado(publicacion_id)
+        return self._vistas([self.repo.publicacion(publicacion_id, usuario_id)], usuario_id)[0]
+
+    def eliminar_publicacion(self, usuario_id: str, publicacion_id: str) -> None:
+        """Borrado lógico (estado «retirado»): ni filas ni fotos se eliminan. Solo su autor."""
+        self._propia(usuario_id, publicacion_id)
+        if not self.repo.retirar_publicacion_propia(usuario_id, publicacion_id):
+            raise NoEncontrado(publicacion_id)
+
+    def _propia(self, usuario_id: str, publicacion_id: str) -> Publicacion:
+        p = self.repo.publicacion(publicacion_id, usuario_id)
+        if p is None or p.estado not in ('publicado', 'en_revision'):
+            raise NoEncontrado(publicacion_id)
+        if p.autor.id != usuario_id:
+            raise SinPermiso('Solo puedes cambiar tus propias publicaciones.')
+        return p
 
     def comentar(self, autor: Autor, publicacion_id: str, texto: str, padre_id: Optional[str] = None) -> VistaComentario:
         texto = limpiar_texto(texto, COMENTARIO_MAXIMO)

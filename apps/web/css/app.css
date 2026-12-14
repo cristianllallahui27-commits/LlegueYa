@@ -483,6 +483,10 @@ textarea { resize: vertical; }
 .cuenta > .boton { width: 100%; margin-top: 8px; }
 
 /* ------------------------------------------------------------- Reportes */
+.post-editado { color: var(--texto-2); font-style: italic; }
+.post-gestion { display: inline-flex; gap: 2px; margin-left: auto; }
+.post-gestion .boton-icono { width: 34px; height: 34px; color: var(--texto-2); }
+.post-gestion .ico { width: 18px; height: 18px; }
 .post-reportar { width: 34px; height: 34px; color: var(--texto-2); margin-left: auto; }
 .post-reportar .ico { width: 18px; height: 18px; }
 .motivos { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 2px; }
@@ -1021,6 +1025,7 @@ button, .perfil-boton, .riel a, .post-media, .marca, img, svg { -webkit-user-sel
 .confirmar-icono .ico { width: 26px; height: 26px; }
 .confirmar h2 { font: 700 1.25rem/1.15 var(--display); margin: 2px 0 0; }
 .confirmar p { margin: 0; color: var(--texto-2, #6B5444); max-width: 36ch; }
+.confirmar-campo.confirmar-campo-largo { height: auto; min-height: 9em; padding: 10px 14px; font-family: inherit; resize: vertical; }
 .confirmar-campo { width: 100%; height: 46px; border-radius: 12px; border: 1.5px solid rgba(90, 56, 37, .28); padding: 0 14px; font-size: 1rem; box-sizing: border-box; }
 .confirmar-nota { color: #B3321F; min-height: 1.1em; }
 .confirmar-acciones { display: flex; gap: 10px; width: 100%; margin-top: 8px; }

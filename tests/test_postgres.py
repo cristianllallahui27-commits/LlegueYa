@@ -225,3 +225,34 @@ def test_catalogo_admin_con_rls(dsn):
         assert con.execute("update catalogo.lugar set nombre='x' where slug=%s", (l.slug,)).rowcount == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             con.execute("insert into catalogo.destino(nombre, zona, estado) values ('Falso', 'Ayacucho', 'publicado')")
+
+
+def test_autor_edita_y_elimina_su_publicacion_con_rls(dsn, tmp_path):
+    from services.comunidad.aplicacion import Comunidad
+    from services.comunidad.dominio import Autor, NoEncontrado, SinPermiso
+    from services.comunidad.infraestructura import AlmacenLocal, RepositorioPostgres
+    repo = RepositorioPostgres(dsn['comunidad'])
+    c = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=True)
+    ana, beto = (Autor(str(uuid.uuid4()), n) for n in ('Ana Edita', 'Beto Edita'))
+    p = c.publicar(ana, 'Texto original', 'quinua').publicacion
+    otra = c.publicar(ana, 'Otra publicación').publicacion
+    with pytest.raises(SinPermiso):
+        c.editar_publicacion(beto.id, p.id, 'Ajeno')
+    with pytest.raises(SinPermiso):
+        c.eliminar_publicacion(beto.id, p.id)
+    assert not repo.editar_publicacion_propia(beto.id, p.id, 'Ajeno', None, c.reloj())         # y la política tampoco lo deja
+    assert not repo.retirar_publicacion_propia(beto.id, p.id)
+    v = c.editar_publicacion(ana.id, p.id, 'Texto corregido')
+    assert v.publicacion.texto == 'Texto corregido' and v.publicacion.lugar_slug == 'quinua'
+    assert v.publicacion.estado == 'publicado' and v.publicacion.editado_en is not None
+    assert repo.publicacion(otra.id, ana.id).texto == 'Otra publicación' and repo.publicacion(otra.id, ana.id).editado_en is None
+    c.eliminar_publicacion(ana.id, p.id)
+    assert repo.publicacion_admin(p.id).estado == 'retirado'                                    # la fila sigue
+    assert [x.publicacion.id for x in c.muro(None) if x.publicacion.id in (p.id, otra.id)] == [otra.id]
+    with pytest.raises(NoEncontrado):
+        c.eliminar_publicacion(ana.id, p.id)
+    # El disparador impide que el autor salte la moderación aunque tenga permiso de UPDATE sobre estado.
+    import psycopg
+    en_revision = Comunidad(repo, AlmacenLocal(tmp_path), autopublicar=False).publicar(ana, 'En revisión').publicacion
+    with pytest.raises(psycopg.Error):
+        repo._run(ana.id, lambda cur: cur.execute("update comunidad.publicacion set estado='publicado' where id=%s", (en_revision.id,)))

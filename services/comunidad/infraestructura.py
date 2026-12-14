@@ -4,7 +4,9 @@ import secrets
 from dataclasses import replace
 import threading
 from typing import Optional
+import time
 from services.compartido.almacen import AlmacenDisco
+from services.compartido.errores import FuncionEnPreparacion
 from .dominio import Autor, Comentario, Publicacion, Reporte
 
 
@@ -145,6 +147,20 @@ class RepositorioMemoria:
         self.coms[id] = replace(c, estado='retirado')
         return True
 
+    def editar_publicacion_propia(self, usuario, id, texto, lugar_slug, instante):
+        p = self.pubs.get(id)
+        if p is None or p.autor.id != usuario or p.estado not in ('publicado', 'en_revision'):
+            return False
+        self.pubs[id] = replace(p, texto=texto, lugar_slug=lugar_slug, editado_en=instante)
+        return True
+
+    def retirar_publicacion_propia(self, usuario, id):
+        p = self.pubs.get(id)
+        if p is None or p.autor.id != usuario or p.estado not in ('publicado', 'en_revision'):
+            return False
+        self.pubs[id] = replace(p, estado='retirado')
+        return True
+
     def retirar_de_autor(self, autor_id):
         n = 0
         for col in (self.pubs, self.coms):
@@ -265,24 +281,43 @@ class RepositorioPostgres:
             (p.id, p.autor.id, p.texto, p.estado, p.creado_en if p.estado == 'publicado' else None,
              p.creado_en, p.lugar_slug, p.foto_id)))
 
-    SELECT_PUB = """select p.id::text, p.autor_id::text, coalesce(a.nombre_visible,'Viajero'), a.avatar_url, p.texto,
-                    p.lugar_slug, p.foto_id::text, p.estado, p.creado_en
+    _SELECT_PUB = """select p.id::text, p.autor_id::text, coalesce(a.nombre_visible,'Viajero'), a.avatar_url, p.texto,
+                    p.lugar_slug, p.foto_id::text, p.estado, p.creado_en, {editado}
                     from comunidad.publicacion p left join comunidad.autor a on a.usuario_id=p.autor_id"""
+    _editado_ok = None            # ¿la base ya tiene comunidad.publicacion.editado_en (migración 20261214000100)?
+    _editado_revisado = 0.0
+
+    def _con_editado(self, c) -> bool:
+        """Se consulta una vez y se recuerda; si aún no existe, se vuelve a mirar cada minuto (no hace falta reiniciar tras migrar).
+        Así el código puede llegar a producción antes que la migración sin romper la lectura del muro."""
+        if self._editado_ok is None or (not self._editado_ok and time.monotonic() - self._editado_revisado > 60):
+            c.execute("select 1 from information_schema.columns where table_schema='comunidad' and table_name='publicacion' "
+                      "and column_name='editado_en'")
+            self._editado_ok = c.fetchone() is not None
+            self._editado_revisado = time.monotonic()
+        return self._editado_ok
+
+    def _select_pub(self, c) -> str:
+        return self._SELECT_PUB.format(editado='p.editado_en' if self._con_editado(c) else 'null::timestamptz')
+
+    def _exigir_editado(self, c):
+        if not self._con_editado(c):
+            raise FuncionEnPreparacion('Función en preparación. Inténtalo más tarde.')
 
     @staticmethod
     def _pub(f):
-        return Publicacion(f[0], Autor(f[1], f[2], f[3]), f[4], f[5], f[6], f[7], f[8])
+        return Publicacion(f[0], Autor(f[1], f[2], f[3]), f[4], f[5], f[6], f[7], f[8], f[9])
 
     def publicacion(self, id, viewer):
         def q(c):
-            c.execute(self.SELECT_PUB + ' where p.id=%s', (id,))
+            c.execute(self._select_pub(c) + " where p.id=%s and p.estado in ('publicado','en_revision')", (id,))
             f = c.fetchone()
             return self._pub(f) if f else None
         return self._run(viewer, q)
 
     def publicaciones(self, viewer, desde, limite, lugar=None, autor=None, con_foto=False):
         def q(c):
-            c.execute(self.SELECT_PUB + """ where (%s::text is null or p.lugar_slug=%s) and (%s::uuid is null or p.autor_id=%s::uuid)
+            c.execute(self._select_pub(c) + """ where (%s::text is null or p.lugar_slug=%s) and (%s::uuid is null or p.autor_id=%s::uuid)
                       and (not %s or p.foto_id is not null)
                       and p.estado in ('publicado','en_revision') order by p.creado_en desc offset %s limit %s""",
                       (lugar, lugar, autor, autor, con_foto, desde, limite))
@@ -441,7 +476,7 @@ class RepositorioPostgres:
     def por_estado(self, tipo, estado):
         def q(c):
             if tipo == 'publicacion':
-                c.execute(self.SELECT_PUB + ' where p.estado=%s order by p.creado_en', (estado,))
+                c.execute(self._select_pub(c) + ' where p.estado=%s order by p.creado_en', (estado,))
                 return [self._pub(f) for f in c.fetchall()]
             c.execute(self.SELECT_COM + " where k.estado=%s and k.objetivo_tipo='publicacion' order by k.creado_en", (estado,))
             return [self._com(f) for f in c.fetchall()]
@@ -479,6 +514,25 @@ class RepositorioPostgres:
                 return False
             raise
 
+    def editar_publicacion_propia(self, usuario, id, texto, lugar_slug, instante):
+        # La política publicacion_autor_edicion y el grant por columnas limitan esto a texto, lugar y fecha de edición.
+        def q(c):
+            self._exigir_editado(c)
+            c.execute("""update comunidad.publicacion set texto=%s, lugar_slug=%s, editado_en=%s
+                         where id=%s and autor_id=%s and estado in ('publicado','en_revision')""",
+                      (texto, lugar_slug, instante, id, usuario))
+            return c.rowcount == 1
+        return self._run(usuario, q)
+
+    def retirar_publicacion_propia(self, usuario, id):
+        # La política publicacion_autor_baja solo deja al autor pasar su publicación a «retirado» (borrado lógico).
+        def q(c):
+            self._exigir_editado(c)
+            c.execute("""update comunidad.publicacion set estado='retirado'
+                         where id=%s and autor_id=%s and estado in ('publicado','en_revision')""", (id, usuario))
+            return c.rowcount == 1
+        return self._run(usuario, q)
+
     def retirar_de_autor(self, autor_id):
         def q(c):
             c.execute("update comunidad.publicacion set estado='retirado' where autor_id=%s and estado<>'retirado'", (autor_id,))
@@ -489,7 +543,7 @@ class RepositorioPostgres:
 
     def publicacion_admin(self, id):
         def q(c):
-            c.execute(self.SELECT_PUB + ' where p.id=%s', (id,))
+            c.execute(self._select_pub(c) + ' where p.id=%s', (id,))
             f = c.fetchone()
             return self._pub(f) if f else None
         return self._admin(q)
@@ -555,7 +609,8 @@ class RepositorioPostgres:
     def foto(self, id, viewer, es_admin=False):
         def q(c):
             c.execute("""select o.clave_aleatoria, o.mime_validado from comunidad.objeto o
-                         join comunidad.publicacion p on p.foto_id=o.id where o.id=%s and o.estado='validado'""", (id,))
+                         join comunidad.publicacion p on p.foto_id=o.id where o.id=%s and o.estado='validado'
+                         and (%s or p.estado in ('publicado','en_revision'))""", (id, es_admin))
             f = c.fetchone()
             return (f[0], f[1]) if f else None
         # Administración (verificada en la capa HTTP) puede ver fotos de publicaciones en revisión.

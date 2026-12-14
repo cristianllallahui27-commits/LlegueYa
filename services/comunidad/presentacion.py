@@ -5,7 +5,8 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from services.compartido.sesion import VerificadorSesion
-from .aplicacion import Comunidad
+from services.compartido.errores import FuncionEnPreparacion
+from .aplicacion import SIN_CAMBIO, Comunidad
 from .dominio import (FOTO_BYTES_MAXIMO, MOTIVOS_REPORTE, NIVELES, Autor, NoEncontrado, ReglaVulnerada, SinPermiso,
                       nivel_de_confianza)
 
@@ -28,7 +29,8 @@ def pub_json(v, usuario_id=None):
     p = v.publicacion
     return {'id': p.id, 'autor': autor_json(p.autor), 'texto': p.texto, 'lugar_slug': p.lugar_slug,
             'foto_url': f'/api/v1/comunidad/fotos/{p.foto_id}' if p.foto_id else None,
-            'estado': p.estado, 'creado_en': p.creado_en.isoformat(), 'likes': v.likes,
+            'estado': p.estado, 'creado_en': p.creado_en.isoformat(),
+            'editado_en': p.editado_en.isoformat() if p.editado_en else None, 'likes': v.likes,
             'me_gusta': v.me_gusta, 'comentarios': v.comentarios, 'guardada': v.guardada,
             'autor_reputacion': reputacion_json(v.autor_likes),
             'es_mia': usuario_id is not None and p.autor.id == usuario_id}
@@ -52,6 +54,11 @@ class LikeEntrada(BaseModel):
 class ComentarioEntrada(BaseModel):
     texto: str = Field(max_length=1200)
     padre_id: Optional[str] = Field(default=None, max_length=40)
+
+
+class PublicacionEdicion(BaseModel):
+    texto: str = Field(max_length=2000)
+    lugar: Optional[str] = Field(default=None, max_length=80)
 
 
 class ReporteEntrada(BaseModel):
@@ -97,6 +104,41 @@ def crear_router(comunidad: Comunidad, verificar: VerificadorSesion) -> APIRoute
         except (ReglaVulnerada, NoEncontrado) as e:
             return error(e)
         return JSONResponse(pub_json(v, u.id), status_code=201)
+
+    @router.put('/publicaciones/{pid}')
+    async def editar_publicacion(pid: str, request: Request, entrada: PublicacionEdicion):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION_REQUERIDA, status_code=401)
+        try:
+            if not ID_VALIDO.match(pid):
+                raise NoEncontrado(pid)
+            lugar = (entrada.lugar or None) if 'lugar' in entrada.model_fields_set else SIN_CAMBIO
+            v = comunidad.editar_publicacion(u.id, pid[:40], entrada.texto, lugar)
+        except SinPermiso as e:
+            return JSONResponse({'detail': str(e)}, status_code=403)
+        except FuncionEnPreparacion as e:
+            return JSONResponse({'detail': str(e)}, status_code=503)
+        except (ReglaVulnerada, NoEncontrado) as e:
+            return error(e)
+        return pub_json(v, u.id)
+
+    @router.delete('/publicaciones/{pid}', status_code=204)
+    async def eliminar_publicacion(pid: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION_REQUERIDA, status_code=401)
+        try:
+            if not ID_VALIDO.match(pid):
+                raise NoEncontrado(pid)
+            comunidad.eliminar_publicacion(u.id, pid[:40])
+        except SinPermiso as e:
+            return JSONResponse({'detail': str(e)}, status_code=403)
+        except FuncionEnPreparacion as e:
+            return JSONResponse({'detail': str(e)}, status_code=503)
+        except NoEncontrado as e:
+            return error(e)
+        return Response(status_code=204)
 
     @router.post('/likes')
     async def like(request: Request, entrada: LikeEntrada):

@@ -1,10 +1,11 @@
 // Piezas visuales reutilizables: publicaciones, tarjetas de lugar, avatar, foto.
 import { compartir as compartirEnlace } from './compartir.js';
 import { api } from './api.js';
-import { avisar, el, icono } from './dom.js';
+import { avisar, el, icono, vaciar } from './dom.js';
 import { conSesion, estado, pedirAcceso } from './estado.js';
 import { dibujoPersona, esFotoSubida, leerAvatar } from './avatarlocal.js';
 import { registrarInteres } from './preferencias.js';
+import { confirmar, pedirTexto } from './confirmar.js';
 import { t } from './i18n.js';
 import { TIPOS, conteo, duracionEvento, entradaDelDia, esTituloAutomatico, etiquetaComentarios, etiquetaDia, etiquetaLikes, etiquetaTipo, hrefSeguro, iniciales, nombreRubro, rangoFechas, textosFoto, tiempoRelativo } from './util.js';
 
@@ -310,23 +311,48 @@ export function postViajero(p, { alComentar, alReportar, lugares = new Map() } =
   const comentar = botonConteo('comentario', etiquetaComentarios, p.comentarios || 0, null, () => abrir());
   const abrir = () => alComentar && alComentar(p, n => comentar.pintar(n));
 
+  // Solo su autor edita o elimina su publicación (el servidor lo vuelve a comprobar). Se actualiza la tarjeta sin recargar.
+  const esMia = !!(estado.usuario && estado.usuario.id === p.autor.id);
+  const textoNodo = el('p', { class: 'post-texto' }, el('strong', {}, p.autor.nombre), p.texto || '');
+  const editado = el('span', { class: 'post-editado', hidden: !p.editado_en || null }, ` · ${t('post.editado')}`);
+  const cuerpo = el('div', { class: 'post-cuerpo', hidden: !p.texto || null }, textoNodo);
+  const pintarTexto = () => { vaciar(textoNodo, [el('strong', {}, p.autor.nombre), p.texto || '']); cuerpo.hidden = !p.texto; editado.hidden = !p.editado_en; };
+  const articulo = () => document.querySelector(`.post[data-id="${CSS.escape(p.id)}"]`);
+  const editar = async () => {
+    const nuevo = await pedirTexto({ titulo: t('post.editar_titulo'), mensaje: t('post.editar_msg'), aceptar: t('btn.guardar_cambios'), multilinea: true, max: 2000, valor: p.texto || '', vacio: t('crear.escribe_algo'), puedeVacio: !!p.foto_url });
+    if (nuevo === null || nuevo === (p.texto || '')) return;   // null: canceló
+    if (!(await confirmar({ titulo: t('post.editar_conf_titulo'), mensaje: t('post.editar_conf_msg'), aceptar: t('btn.guardar_cambios') }))) return;
+    try {
+      const r = await api.editarPublicacion(p.id, nuevo);
+      p.texto = r.texto; p.editado_en = r.editado_en; pintarTexto(); avisar(t('post.editada'));
+    } catch (e) { avisar(e.message); }
+  };
+  const eliminar = async () => {
+    if (!(await confirmar({ titulo: t('post.eliminar_titulo'), mensaje: t('post.eliminar_msg'), aceptar: t('post.eliminar'), peligro: true }))) return;
+    try { await api.eliminarPublicacion(p.id); articulo()?.remove(); avisar(t('post.eliminada')); }
+    catch (e) { avisar(e.message); }
+  };
+
   const rep = p.autor_reputacion;
   return el('article', { class: `post${rep && rep.nivel ? ` post-${rep.nivel}` : ''}`, dataset: { id: p.id } },
     el('header', { class: 'post-cabecera' }, avatar(p.autor),
       el('div', { class: 'post-autor' },
         el('strong', {}, p.autor.nombre), insigniaConfianza(rep),
         el('span', { class: 'post-meta' },
-          el('time', { datetime: p.creado_en }, tiempoRelativo(p.creado_en)),
+          el('time', { datetime: p.creado_en }, tiempoRelativo(p.creado_en)), editado,
           lugar ? [' · ', el('a', { href: `#/lugar/${lugar.slug}` }, lugar.nombre)] : null)),
       p.estado === 'en_revision' ? el('span', { class: 'etiqueta-estado revision', title: t('post.solo_tu') }, t('com.en_revision')) : null,
-      alReportar && !(estado.usuario && estado.usuario.id === p.autor.id)
+      esMia ? el('div', { class: 'post-gestion' },
+        el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('post.editar'), title: t('post.editar'), onclick: editar }, icono('editar')),
+        el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('post.eliminar'), title: t('post.eliminar'), onclick: eliminar }, icono('papelera'))) : null,
+      alReportar && !esMia
         ? el('button', { class: 'boton-icono post-reportar', type: 'button', 'aria-label': t('post.reportar_de', { nombre: p.autor.nombre }), title: t('post.reportar'), onclick: () => alReportar(p) }, icono('bandera'))
         : null),
     p.foto_url ? el('div', { class: 'post-media' }, el('img', { src: p.foto_url, alt: t('post.foto_de', { nombre: p.autor.nombre }), loading: 'lazy' })) : null,
     el('div', { class: 'post-acciones post-acciones-ig' }, meGusta, comentar,
       botonAccion('compartir', t('compartir.titulo'), false, () => compartirEnlace({ tipo: 'publicacion', ref: p.id, etiqueta: t('post.de', { nombre: p.autor.nombre }) })),
       guardar),
-    p.texto ? el('div', { class: 'post-cuerpo' }, el('p', { class: 'post-texto' }, el('strong', {}, p.autor.nombre), p.texto)) : null);
+    cuerpo);
 }
 
 export function vacio(titulo, texto, accion) {

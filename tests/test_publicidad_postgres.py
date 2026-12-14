@@ -12,7 +12,7 @@ import pytest
 from services.notificaciones.aplicacion import Notificaciones
 from services.notificaciones.infraestructura import RepositorioPostgres as NotificacionesPostgres
 from services.publicidad.aplicacion import Publicidad
-from services.publicidad.dominio import ReglaPublicidad
+from services.publicidad.dominio import PlanVigente, ReglaPublicidad
 from services.publicidad.infraestructura import AlmacenMemoria, RepositorioPostgres
 from tests.datos_negocio import HUAMANGA
 
@@ -375,3 +375,20 @@ def test_carta_calificacion_y_pago_reportado_sobreviven_al_reinicio(dsn):
         cur.execute('delete from publicidad.solicitud_negocio where id = %s', (s.id,))
         cur.execute('select count(*) from publicidad.calificacion_negocio where negocio_id = %s', (s.id,))
         assert cur.fetchone()[0] == 0
+
+
+def test_baja_del_dueno_y_edicion_de_datos_sobreviven_al_reinicio(dsn):
+    a = Servidor(dsn)
+    plus = a.negocio('u-baja-1', 'plus')
+    with pytest.raises(PlanVigente):
+        a.pub.dar_de_baja('u-baja-1', plus.id)
+    b = a.reiniciar(dsn)
+    s = b.pub.cambiar_datos('u-baja-1', plus.id, {'negocio': 'Nombre editado', 'whatsapp': '51966123456'})
+    assert (s.negocio, s.whatsapp, s.estado) == ('Nombre editado', '51966123456', 'aprobada')
+    basico = b.negocio('u-baja-2', 'basico')
+    b.pub.dar_de_baja('u-baja-2', basico.id)                           # el CHECK de estado admite «retirada»
+    c = b.reiniciar(dsn)
+    assert c.repo.solicitud(basico.id).estado == 'retirada' and basico.id not in [x.id for x in c.pub.directorio()]
+    assert [x.id for x in c.pub.mis_solicitudes('u-baja-2')] == []
+    c.t[0] = plus.fin + timedelta(days=1)                              # plan vencido: ya se puede dar de baja
+    assert c.pub.dar_de_baja('u-baja-1', plus.id).estado == 'retirada'

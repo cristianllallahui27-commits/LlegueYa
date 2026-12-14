@@ -60,4 +60,20 @@ describe('Comunidad (RF06-RF12, EQ-05)', () => {
     expect(r.json.retirado).toBe(true);
     expect(await enMuro(pub.json.id)).toBe(false);
   });
+
+  test('solo el autor edita y elimina su publicación (baja lógica)', async () => {
+    const pub = await ana.publicar('Texto original');
+    await admin.post(`/api/v1/admin/moderacion/publicacion/${pub.json.id}`, { aprobar: true });
+    const ruta = `/api/v1/comunidad/publicaciones/${pub.json.id}`;
+    expect((await beto.put(ruta, { texto: 'Ajeno' })).status).toBe(403);
+    expect((await beto.del(ruta)).status).toBe(403);
+    const editada = await ana.put(ruta, { texto: 'Texto corregido' });
+    expect(editada.status).toBe(200);
+    expect(editada.json.texto).toBe('Texto corregido');
+    expect(editada.json.editado_en).toBeTruthy();
+    expect((await ana.put(ruta, { texto: 'x'.repeat(2401) })).status).toBe(422);
+    expect((await ana.del(ruta)).status).toBe(204);
+    expect(await enMuro(pub.json.id)).toBe(false);
+    expect((await ana.del(ruta)).status).toBe(404);
+  });
 });

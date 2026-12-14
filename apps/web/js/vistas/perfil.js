@@ -7,6 +7,7 @@ import { actualizarUsuario, estado, pedirAcceso } from '../estado.js';
 import { nombreRubro, precioPlan } from '../util.js';
 import { formularioNegocio, galeria, resumenSuscripcion, ventanaCambioPlan } from './negocio.js';
 import { gestionCarta } from '../negocio-extra.js';
+import { gestionNegocio } from '../negocio-editar.js';
 import { cambiarSonido, cambiarSonidoAviso, cambiarVibracion, sonar, sonarChaski, sonidoActivo, sonidoAvisoActivo, vibracionActiva, vibrarAviso, EVENTO_PREFERENCIAS } from '../sonido.js';
 import { soportaVibracion } from '../avisos-dispositivo.js';
 import { abrirGuia } from '../guia.js';
@@ -45,6 +46,7 @@ function miNegocio(solicitudes, rubros, planes, niveles, recargar, planesGuia = 
       s.motivo ? el('p', { class: 'nota' }, t('negocio.motivo', { motivo: s.motivo })) : null,
       resumenSuscripcion(s, recargar),
       gestionCarta(s, niveles, recargar),
+      gestionNegocio(s, niveles, recargar),
       s.estado === 'aprobada' ? el('div', { class: 'post-pie' }, el('button', { class: 'boton boton-borde', type: 'button',
         onclick: () => ventanaCambioPlan(s, (s.rubro === 'guia' ? planesGuia : planes).filter(p => p.activo !== false), niveles, recargar) }, icono('estrella'), t('negocio.cambiar_plan'))) : null)),
     formularioNegocio(rubros, planes, niveles, recargar),

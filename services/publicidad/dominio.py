@@ -203,6 +203,10 @@ class ConflictoVersion(ReglaPublicidad):
         super().__init__('Otro cambio se aplicó al mismo tiempo en este negocio. Vuelve a intentarlo.')
 
 
+class PlanVigente(ReglaPublicidad):
+    """La baja del negocio espera a que termine el plan pagado (409)."""
+
+
 class PermisoDenegado(ReglaPublicidad):
     """La persona no puede hacer esto en este negocio (p. ej. calificar el propio)."""
 

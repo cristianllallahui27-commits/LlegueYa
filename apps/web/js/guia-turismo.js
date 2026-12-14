@@ -138,7 +138,7 @@ export function bloqueGuia(s) {
     el('p', { class: 'nota' }, estado),
     s.en_prueba ? el('p', { class: 'aviso-plan', role: 'status' }, icono('campana', 'ico ico-mini'), ` ${t('guia.prueba_quedan', { n: diasDePrueba(s) ?? 0 })} `, textoPlanGuia('guia.prueba_pagar')) : null,
     el('div', { class: 'post-pie' }, ver,
-      s.estado !== 'rechazada' ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => ventanaEditarFicha(s, () => { location.reload(); }) }, t('guia.editar_ficha')) : null,
+      !['rechazada', 'retirada'].includes(s.estado) ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => ventanaEditarFicha(s, () => { location.reload(); }) }, t('guia.editar_ficha')) : null,
       s.guia_acreditado ? el('button', { class: 'boton boton-principal', type: 'button',
         onclick: () => ventanaProponer(s, () => cargarPropuestas()) }, icono('mas'), t('guia.proponer')) : null),
     propuestas);

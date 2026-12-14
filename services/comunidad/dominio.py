@@ -51,9 +51,12 @@ class Publicacion:
     foto_id: Optional[str]
     estado: str
     creado_en: datetime
+    editado_en: Optional[datetime] = None
 
     def visible_para(self, usuario_id: Optional[str]) -> bool:
-        return self.estado == 'publicado' or (usuario_id is not None and self.autor.id == usuario_id)
+        # Lo retirado o rechazado no se ve ni siquiera para su autor; lo que espera revisión, solo él.
+        return self.estado == 'publicado' or (usuario_id is not None and self.autor.id == usuario_id
+                                              and self.estado == 'en_revision')
 
 
 @dataclass(frozen=True)

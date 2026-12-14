@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import time
 from .dominio import (LIMITES_AYACUCHO, LINKS_INICIALES, MAX_OFERTAS, NIVELES, OPERACION, PLANES_INICIALES, PREFIJO_ACRED, SERVICIOS_GUIA, NIVELES_GUIA, HITOS_PRUEBA_GUIA, GUIA_SIN_LOCAL, codigo_solicitud as _codigo, PREFIJO_CARTA, REQUISITOS, RUBROS, ArchivoGrande,
-                      ConflictoVersion, NoEncontrada, NotificacionInvalida, PermisoDenegado, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
+                      ConflictoVersion, NoEncontrada, NotificacionInvalida, PermisoDenegado, PlanVigente, ZONA, OrdenPago, Plan, ReglaPublicidad, Solicitud, activar_periodo, aplicar_vencimiento, dias_restantes, fecha_es, hito_aviso,
                       ruc_valido, codigo_solicitud)
 
 PRECIO_PREMIUM = Decimal('100')   # planes creados sin nivel: desde este monto (S/) cuentan como premium
@@ -594,8 +594,8 @@ class Publicidad:
         s = self.repo.solicitud(solicitud_id)
         if s is None or s.usuario_id != usuario_id:
             raise NoEncontrada(solicitud_id)
-        if s.estado == 'rechazada':
-            raise ReglaPublicidad('Este negocio fue rechazado: no se puede cambiar su carta.')
+        if s.estado in ('rechazada', 'retirada'):
+            raise ReglaPublicidad('Este negocio fue rechazado o dado de baja: no se puede cambiar su carta.')
         nueva = self._carta_archivo(usuario_id, valor, NIVELES[self.nivel(s)], s.id)
         anterior = s.carta_archivo
         s.carta_archivo = nueva
@@ -684,7 +684,7 @@ class Publicidad:
         return etiqueta_plan(next((p for p in self._pls() if p.nivel == 'guia'), None))
 
     def es_guia(self, usuario_id) -> bool:
-        return any(s.usuario_id == usuario_id and s.rubro == 'guia' and s.estado != 'rechazada' for s in self.repo.solicitudes())
+        return any(s.usuario_id == usuario_id and s.rubro == 'guia' and s.estado not in ('rechazada', 'retirada') for s in self.repo.solicitudes())
 
     @staticmethod
     def _plan_del_rubro(rubro, plan):
@@ -711,8 +711,8 @@ class Publicidad:
         s = self.repo.solicitud(solicitud_id)
         if s is None or s.rubro != 'guia' or (usuario_id is not None and s.usuario_id != usuario_id):
             raise NoEncontrada(solicitud_id)
-        if s.estado == 'rechazada':
-            raise ReglaPublicidad('Esta solicitud fue rechazada: no se puede cambiar su ficha.')
+        if s.estado in ('rechazada', 'retirada'):
+            raise ReglaPublicidad('Esta solicitud fue rechazada o dada de baja: no se puede cambiar su ficha.')
         nivel = self.nivel(s)
         prueba = nivel == 'guia_prueba'
         plan_txt = self._plan_guia_txt()
@@ -760,7 +760,7 @@ class Publicidad:
             raise ReglaPublicidad('El RUC no es válido: son 11 dígitos y empieza con 10, 15, 17 o 20. Revísalo.')
         if rubro == 'guia' and ruc[:2] not in ('10', '20'):
             raise ReglaPublicidad('El RUC de un guía empieza con 10 (persona natural) o 20 (empresa). Revísalo.')
-        if any(s.ruc == ruc and s.usuario_id != usuario_id and s.estado != 'rechazada' for s in self.repo.solicitudes()):
+        if any(s.ruc == ruc and s.usuario_id != usuario_id and s.estado not in ('rechazada', 'retirada') for s in self.repo.solicitudes()):
             raise ReglaPublicidad('Ese RUC ya está registrado por otra cuenta. Si es tu negocio, escríbenos para verificarlo.')
         return ruc
 
@@ -794,8 +794,112 @@ class Publicidad:
 
     def mis_solicitudes(self, usuario_id) -> list:
         solicitudes, resumen, mias = self.repo.solicitudes_con_calificaciones(usuario_id)
-        return sorted((self._con_estrellas(self.vista(s), resumen, mias) for s in solicitudes if s.usuario_id == usuario_id),
+        return sorted((self._con_estrellas(self.vista(s), resumen, mias) for s in solicitudes if s.usuario_id == usuario_id and s.estado != 'retirada'),
                       key=lambda s: s.creada_en, reverse=True)
+
+    # --- edición y baja por el dueño ---------------------------------------------------------------------
+    CAMPOS_DATOS = ('negocio', 'descripcion', 'contacto', 'enlace', 'lugar_slug', 'direccion', 'lat', 'lon', 'ofertas',
+                    'fotos', 'videos', 'whatsapp', 'horario', 'carta', 'servicios', 'habitaciones', 'capacidad')
+
+    def cambiar_datos(self, usuario_id, solicitud_id, campos: dict) -> Solicitud:
+        """El dueño corrige los datos de su negocio (solo los que envía; el resto queda igual). Cada campo se valida como al
+        solicitar y según el nivel del plan que tiene HOY. Un negocio aprobado sigue publicado, igual que al cambiar su carta
+        o su ficha; administración ve los cambios en su panel. El RUC, el rubro y el plan no se cambian aquí."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.usuario_id != usuario_id or s.estado not in ('pendiente', 'aprobada'):
+            raise NoEncontrada(solicitud_id)
+        if s.rubro == 'guia':
+            raise ReglaPublicidad('Los guías de turismo editan su ficha de guía.')
+        if not campos or set(campos) - set(self.CAMPOS_DATOS):
+            raise ReglaPublicidad('No hay nada que guardar o hay datos que no se pueden cambiar aquí.')
+        plan = self._pl(self.vista(s).plan_id)
+        nivel = NIVELES[plan.nivel]
+        n, c = replace(s), campos
+        if 'negocio' in c:
+            n.negocio = texto(c['negocio'], 120, 'Nombre del negocio')
+        if 'descripcion' in c:
+            n.descripcion = texto(c['descripcion'], nivel.descripcion, 'Descripción')
+        if 'contacto' in c:
+            n.contacto = texto(c['contacto'], 120, 'Contacto')
+        if 'lugar_slug' in c:
+            n.lugar_slug = c['lugar_slug'] or None
+        if 'direccion' in c:
+            n.direccion = texto(c['direccion'], 160, 'Dirección')
+            if len(n.direccion) < 8:
+                raise ReglaPublicidad('Escribe la dirección completa de tu negocio (calle, número y distrito).')
+        if 'lat' in c or 'lon' in c:
+            n.lat, n.lon = ubicacion(c.get('lat', s.lat), c.get('lon', s.lon))
+        if 'enlace' in c:
+            n.enlace = texto(c['enlace'], 200, 'Enlace', False)
+            if n.enlace and not re.match(r'^https://[^\s<>"]+$', n.enlace):
+                raise ReglaPublicidad('El enlace debe empezar con https://')
+            self._por_nivel(n.enlace, nivel.completo, 'Página o red social', 'Premium')
+        if 'ofertas' in c:
+            n.ofertas = ofertas_validas(c['ofertas'], nivel.ofertas)
+        if 'fotos' in c:
+            n.fotos = self._fotos(usuario_id, c['fotos'], nivel, plan)
+        if 'videos' in c:
+            videos = lista(c['videos'], 'Videos')
+            if len(videos) > nivel.videos:
+                raise ReglaPublicidad(f'El plan {plan.nombre} permite {nivel.videos} video(s).' if nivel.videos
+                                      else 'Videos: disponible desde el plan Plus.')
+            if not all(isinstance(v, str) and VIDEO.match(v.strip()) for v in videos):
+                raise ReglaPublicidad('El video debe ser un enlace https de YouTube, Facebook, TikTok, Instagram o Vimeo.')
+            n.videos = [v.strip() for v in videos]
+        if 'whatsapp' in c:
+            n.whatsapp = self._por_nivel(whatsapp_valido(c['whatsapp']), nivel.contacto, 'WhatsApp', 'Plus')
+        if 'horario' in c:
+            n.horario = self._por_nivel(texto(c['horario'], 120, 'Horario', False), nivel.completo, 'Horario', 'Premium')
+        if 'carta' in c:
+            carta = lista(c['carta'], 'Carta')
+            self._por_nivel(carta, nivel.carta, 'Carta o tarifario', 'Premium')
+            n.carta = ofertas_validas(carta, nivel.carta, 'ítems en la carta')
+        if 'servicios' in c:
+            servicios = lista(c['servicios'], 'Servicios')
+            self._por_nivel(servicios, nivel.servicios, 'Servicios incluidos', 'Premium')
+            if len(servicios) > nivel.servicios:
+                raise ReglaPublicidad(f'Agrega hasta {nivel.servicios} servicios.')
+            n.servicios = [texto(x, 40, 'Servicio') if isinstance(x, str) else texto(None, 40, 'Servicio') for x in servicios]
+        if 'habitaciones' in c:
+            n.habitaciones = self._por_nivel(entero(c['habitaciones'], 'Habitaciones'), nivel.capacidad, 'Habitaciones', 'Premium')
+        if 'capacidad' in c:
+            n.capacidad = self._por_nivel(entero(c['capacidad'], 'Aforo'), nivel.capacidad, 'Aforo', 'Premium')
+        self.repo.guardar_solicitud(n)
+        return n
+
+    def baja_info(self, solicitud: Solicitud) -> dict:
+        """Si el dueño puede dar de baja el negocio ahora. Se bloquea (motivo) con un pago en curso ('pago') o con un plan DE PAGO
+        vigente ('plan', con la fecha en `desde`). El Básico, la Prueba Guía (gratis) y un plan ya vencido no bloquean."""
+        v = self.vista(solicitud)
+        if v.estado not in ('pendiente', 'aprobada'):
+            return {'permitida': False, 'desde': None, 'motivo': None}
+        s = solicitud
+        ahora_utc = self.reloj().astimezone(timezone.utc)
+        # Una orden «creada» abandonada no bloquea para siempre: solo cuenta las últimas 24 h (como MAX_ORDENES_ABIERTAS).
+        orden_abierta = any(o.estado == 'en_proceso' or (o.estado == 'creada' and ahora_utc - o.creada_en < timedelta(hours=24))
+                            for o in self.repo.ordenes_de(s.id))
+        if (s.estado == 'pendiente' and s.pago == 'registrado') or s.pago_reportado or s.cambio_pago == 'registrado' \
+                or orden_abierta:
+            return {'permitida': False, 'desde': None, 'motivo': 'pago'}
+        if v.estado == 'aprobada' and v.fin is not None and v.vigente(self.reloj()) and self._pl(v.plan_id).precio > 0:
+            return {'permitida': False, 'desde': v.fin, 'motivo': 'plan'}
+        return {'permitida': True, 'desde': None, 'motivo': None}
+
+    def dar_de_baja(self, usuario_id, solicitud_id) -> Solicitud:
+        """Baja LÓGICA (estado «retirada»; no se borra ninguna fila ni archivo). No se permite con un pago en curso ni mientras
+        haya un plan de pago vigente; el Básico, la Prueba Guía o un plan ya vencido sí."""
+        s = self.repo.solicitud(solicitud_id)
+        if s is None or s.usuario_id != usuario_id or s.estado not in ('pendiente', 'aprobada'):
+            raise NoEncontrada(solicitud_id)
+        info = self.baja_info(s)
+        if info['motivo'] == 'pago':
+            raise PlanVigente('No puedes darlo de baja mientras tengas un pago en curso. Espera a que administración lo verifique.')
+        if not info['permitida']:
+            raise PlanVigente('Podrás darlo de baja cuando termine tu plan (' + info['desde'].astimezone(ZONA).strftime('%d/%m/%Y') + ').')
+        s.estado = 'retirada'
+        s.limpiar_cambio()
+        self.repo.guardar_solicitud(s)
+        return s
 
     # --- calificación con estrellas (Plus y Premium) ---------------------------------------------------
     def _con_estrellas(self, v: Solicitud, resumen, mias) -> Solicitud:

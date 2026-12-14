@@ -627,7 +627,7 @@ function tarjetaSolicitud(s, recargar) {
   const acciones = el('div', { class: 'post-pie' });
   const rep = s.pago_reportado;            // pago hecho con el link de Izipay que el dueño avisó y falta verificar
   const montoRep = rep ? `${rep.moneda === 'USD' ? 'US$' : 'S/'} ${rep.monto}` : '';
-  if (rep && s.estado !== 'rechazada') {
+  if (rep && !['rechazada', 'retirada'].includes(s.estado)) {
     acciones.append(
       el('button', { class: 'boton boton-secundario', type: 'button', onclick: async () => {
         if (!(await confirmar({ titulo: t('adm.confirmar_pago'), mensaje: t('adm.confirmar_pago_msg', { negocio: s.negocio, op: rep.operacion, monto: montoRep }), aceptar: t('adm.confirmar_pago') }))) return;
@@ -737,7 +737,7 @@ async function guias(panel) {
         acreditacionGuia(s),
         f ? el('p', { class: 'nota' }, `${f.apodo} · ${(f.servicios || []).map(id => t(`guia.srv.${id}`)).join(', ')}${f.plus ? ` · «${f.plus}»` : ''}`) : el('p', { class: 'nota' }, t('adm.guia_sin_ficha')),
         el('div', { class: 'post-pie' },
-          s.estado !== 'rechazada' ? el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => ventanaEditarFicha(s, recargar, { admin: true }) }, t('guia.editar_ficha')) : null,
+          !['rechazada', 'retirada'].includes(s.estado) ? el('button', { class: 'boton boton-secundario', type: 'button', onclick: () => ventanaEditarFicha(s, recargar, { admin: true }) }, t('guia.editar_ficha')) : null,
           s.estado === 'aprobada' ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => { cajaResenas.hidden = !cajaResenas.hidden; if (!cajaResenas.hidden) resenasDe(s, cajaResenas); } }, t('adm.guia_resenas')) : null,
           el('a', { class: 'boton boton-texto', href: '#/admin?seccion=lugares' }, t('adm.guia_ver_lugares'))),
         cajaResenas);

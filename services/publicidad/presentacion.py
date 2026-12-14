@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from services.compartido.limite import LimiteSimple
 from services.compartido.sesion import VerificadorSesion
 from .aplicacion import CARTA_MAX_BYTES, FOTO_MAX_BYTES, UUID_ORDEN, Publicidad
-from .dominio import (NIVELES, NIVELES_GUIA, REQUISITOS, ROTULO_CARTA, RUBROS, ArchivoGrande, ConflictoVersion, NoEncontrada, NotificacionInvalida,
+from .dominio import (NIVELES, NIVELES_GUIA, REQUISITOS, ROTULO_CARTA, RUBROS, ArchivoGrande, ConflictoVersion, NoEncontrada, NotificacionInvalida, PlanVigente,
                       PermisoDenegado, ReglaPublicidad, codigo_solicitud, ruc_publico)
 from .pagina_simulador import pagina_error, pagina_pago
 
@@ -60,6 +60,10 @@ def calificacion_json(s, nivel):
     return {'promedio': s.calificacion[0], 'total': s.calificacion[1]}
 
 
+def baja_json(b):
+    return {'permitida': b['permitida'], 'desde': b['desde'].isoformat() if b['desde'] else None, 'motivo': b['motivo']}
+
+
 def solicitud_json(s, pub, admin=False):
     data = {'id': s.id, 'negocio': s.negocio, 'rubro': s.rubro, 'rubro_nombre': RUBROS[s.rubro],
             'descripcion': s.descripcion, 'contacto': s.contacto, 'enlace': s.enlace, 'lugar_slug': s.lugar_slug,
@@ -76,7 +80,7 @@ def solicitud_json(s, pub, admin=False):
             'en_prueba': pub.nivel(s) == 'guia_prueba',
             'calificacion': calificacion_json(s, NIVELES[pub.nivel(s)]),
             'codigo_pago': codigo_solicitud(s.id), 'pago_reportado': pago_reportado_json(s),
-            'suscripcion': suscripcion_json(pub.suscripcion(s))}
+            'suscripcion': suscripcion_json(pub.suscripcion(s)), 'baja': baja_json(pub.baja_info(s))}
     if admin:
         data.update({'solicitante': s.solicitante, 'usuario_id': s.usuario_id, 'referencia_pago': s.referencia_pago})
     return data
@@ -188,6 +192,27 @@ class SolicitudEntrada(BaseModel):
     ficha: Optional[dict] = None           # ficha del guía (obligatoria en el rubro guía); los límites los valida la aplicación
 
 
+class DatosEntrada(BaseModel):
+    """Solo se cambia lo que se envía. El RUC, el rubro, el plan y la carta en archivo tienen su propio trámite."""
+    negocio: Optional[str] = Field(default=None, max_length=150)
+    descripcion: Optional[str] = Field(default=None, max_length=1200)
+    contacto: Optional[str] = Field(default=None, max_length=150)
+    enlace: Optional[str] = Field(default=None, max_length=220)
+    lugar_slug: Optional[str] = Field(default=None, max_length=80)
+    direccion: Optional[str] = Field(default=None, max_length=200)
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    ofertas: Optional[list] = Field(default=None, max_length=20)
+    fotos: Optional[list] = Field(default=None, max_length=10)
+    videos: Optional[list] = Field(default=None, max_length=3)
+    whatsapp: Optional[str] = Field(default=None, max_length=20)
+    horario: Optional[str] = Field(default=None, max_length=140)
+    carta: Optional[list] = Field(default=None, max_length=40)
+    servicios: Optional[list] = Field(default=None, max_length=20)
+    habitaciones: Optional[int] = None
+    capacidad: Optional[int] = None
+
+
 class CartaEntrada(BaseModel):
     carta_archivo: Optional[dict] = None   # None quita la carta
 
@@ -269,6 +294,8 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return JSONResponse({'detail': 'No encontramos ese registro.'}, status_code=404)
         if isinstance(e, PermisoDenegado):
             return JSONResponse({'detail': str(e)}, status_code=403)
+        if isinstance(e, PlanVigente):
+            return JSONResponse({'detail': str(e)}, status_code=409)
         if isinstance(e, ArchivoGrande):
             return JSONResponse({'detail': str(e)}, status_code=413)
         return JSONResponse({'detail': str(e)}, status_code=422)
@@ -401,6 +428,26 @@ def crear_router(pub: Publicidad, verificar: VerificadorSesion, limite_pago: Opt
             return JSONResponse(SESION, status_code=401)
         try:
             return await run_in_threadpool(lambda: solicitud_json(pub.cambiar_carta(u.id, sid[:40], e.carta_archivo), pub))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.put('/mis-solicitudes/{sid}/datos')
+    async def cambiar_datos(sid: str, request: Request, e: DatosEntrada):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.cambiar_datos(u.id, sid[:40], {k: getattr(e, k) for k in e.model_fields_set}), pub))
+        except (ReglaPublicidad, NoEncontrada) as ex:
+            return error(ex)
+
+    @router.delete('/mis-solicitudes/{sid}')
+    async def dar_de_baja(sid: str, request: Request):
+        u = await verificar(request)
+        if u is None:
+            return JSONResponse(SESION, status_code=401)
+        try:
+            return await run_in_threadpool(lambda: solicitud_json(pub.dar_de_baja(u.id, sid[:40]), pub))
         except (ReglaPublicidad, NoEncontrada) as ex:
             return error(ex)
 

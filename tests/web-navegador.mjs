@@ -174,6 +174,37 @@ try {
     await page.getByRole('tab', { name: 'Mis lugares' }).click();
     await page.locator('.celda').first().waitFor();
   });
+  await paso('El autor edita y elimina su propia publicación (muro y Mi espacio)', async () => {
+    await page.goto(BASE + '/#/inicio');
+    await page.locator('.riel-crear').click();
+    await page.fill('#crear-texto', 'Publicación para editar y borrar.');
+    await page.locator('#form-crear button[type=submit]').click();
+    await confirmarEn(page);
+    const original = page.locator('.post', { hasText: 'Publicación para editar y borrar.' });
+    await original.first().waitFor();
+    await original.first().getByRole('button', { name: 'Editar' }).click();
+    const ventanaTexto = page.locator('dialog.confirmar');                  // ventana con el texto actual (multilínea)
+    assert.match(await ventanaTexto.locator('textarea.confirmar-campo').inputValue(), /Publicación para editar y borrar/);
+    await ventanaTexto.locator('textarea.confirmar-campo').fill('Publicación editada desde el navegador.');
+    await ventanaTexto.locator('.confirmar-acciones button').last().click();
+    await page.locator('dialog.confirmar .confirmar-campo').waitFor({ state: 'detached' });
+    await confirmarEn(page);                                                // confirmación de guardar
+    const editada = page.locator('.post', { hasText: 'Publicación editada desde el navegador.' });
+    await editada.first().locator('.post-editado').waitFor();
+    assert.equal(await original.count(), 0);
+    // Tras recargar sigue editada; en Mi espacio también se puede eliminar.
+    await page.goto(BASE + '/#/mi-espacio');
+    await page.reload();
+    const enEspacio = page.locator('.post', { hasText: 'Publicación editada desde el navegador.' });
+    await enEspacio.first().locator('.post-editado').waitFor();
+    await enEspacio.first().getByRole('button', { name: 'Eliminar' }).click();
+    await confirmarEn(page);
+    await page.waitForFunction(() => !document.body.textContent.includes('Publicación editada desde el navegador.'));
+    await page.goto(BASE + '/#/inicio');
+    await page.reload();
+    await page.locator('.post:not(.lugar)').first().waitFor();
+    assert.equal(await page.locator('.post', { hasText: 'Publicación editada desde el navegador.' }).count(), 0);
+  });
   await paso('Calendario: guardar una fecha avisa en la campanita', async () => {
     await page.goto(BASE + '/#/calendario');
     await page.locator('.hoja-calendario .hoja-dias').waitFor();
