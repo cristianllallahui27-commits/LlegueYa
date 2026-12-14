@@ -46,6 +46,15 @@ const entrarConGoogle = async (p, nombre) => {
   await p.locator('dialog.guia .guia-saludo', { hasText: `¡Hola, ${nombre.split(' ')[0]}!` }).waitFor();
   await cerrarAvisos(p);
 };
+// Una ventana no puede tener desplazamiento horizontal y sus campos deben caber dentro de ella.
+const sinDesplazamientoHorizontal = async d => assert.deepEqual(await d.evaluate(v => {
+  const r = v.getBoundingClientRect();
+  const cuerpos = [v, ...v.querySelectorAll('.dialogo-cuerpo, .negocio-modal-cuerpo')];
+  return {
+    desplaza: cuerpos.filter(c => c.scrollWidth > c.clientWidth + 1).length,
+    fuera: [...v.querySelectorAll('input:not(.oculto), textarea, select')].filter(c => c.offsetWidth > 0 && !c.closest('.leaflet-container') && (c.getBoundingClientRect().right > r.right + 1 || c.getBoundingClientRect().left < r.left - 1)).length,
+  };
+}), { desplaza: 0, fuera: 0 });
 const paso = async (nombre, fn) => { await fn(); pasos.push(nombre); console.log('✔', nombre); };
 
 // JPEG real de 16×12 px: la web ahora decodifica y reduce cada foto antes de subirla, así que unos bytes con solo la cabecera JPEG ya no sirven.
@@ -129,6 +138,7 @@ try {
     await page.locator('.riel-crear').click();
     await page.setInputFiles('#crear-foto', foto);
     await page.fill('#crear-texto', 'Llegamos a Wari temprano. Lleven agua.');
+    await sinDesplazamientoHorizontal(page.locator('#dialogo-crear'));
     await page.selectOption('#crear-lugar', 'complejo-arqueologico-wari');
     await page.locator('#form-crear button[type=submit]').click();
     await confirmarEn(page);
@@ -256,6 +266,14 @@ try {
     await ventana.waitFor({ state: 'detached' });
     await neg.locator('.plan-tarjeta.plan-premium').click();
     await ventana.waitFor();
+    // Cada plan muestra solo sus campos: Premium los suyos; Básico ni campos de otros planes ni textos de bloqueo.
+    for (const c of ['#neg-whatsapp', '#neg-horario', '#neg-enlace', '#neg-habitaciones']) assert.equal(await ventana.locator(c).isVisible(), true, c);
+    assert.equal(await ventana.getByText(/Disponible desde el plan/).count(), 0);
+    await ventana.locator('#neg-plan').selectOption({ label: await ventana.locator('#neg-plan option', { hasText: 'Básico' }).first().innerText() });
+    for (const c of ['#neg-whatsapp', '#neg-horario', '#neg-enlace', '#neg-habitaciones', '#neg-capacidad']) assert.equal(await ventana.locator(c).isVisible(), false, c);
+    assert.equal(await ventana.getByText(/Disponible desde|Lo que muestran los planes superiores|En Premium/).count(), 0);
+    await ventana.locator('#neg-plan').selectOption({ label: await ventana.locator('#neg-plan option', { hasText: 'Premium' }).first().innerText() });
+    assert.equal(await ventana.locator('#neg-horario').isVisible(), true);
     await ventana.getByRole('button', { name: 'Enviar solicitud' }).click();   // incompleto: el aviso debe verse ENCIMA de la ventana
     const aviso = neg.locator('#aviso');
     await aviso.getByText('Completa nombre').waitFor({ state: 'visible' });
@@ -450,6 +468,7 @@ try {
   await paso('Administración agrega, edita y retira un lugar con su ubicación', async () => {
     await page.goto(BASE + '/#/admin?seccion=lugares');
     await page.getByRole('button', { name: 'Agregar lugar' }).click();
+    await sinDesplazamientoHorizontal(page.locator('dialog.dialogo-negocio'));
     await page.fill('#lugar-nombre', 'Mirador de Acuchimay');
     await page.selectOption('#lugar-tipo', 'cultural');
     await page.fill('#lugar-destino', 'Huamanga');
@@ -490,6 +509,57 @@ try {
     await page.locator('.mapa-grande .pin-etiqueta').first().waitFor();
     await page.screenshot({ path: path.join(out, 'web-mapa.png') });
   });
+  await paso('Cómo llegar verifica la ubicación: pide permiso, explica si falla y deja seguir con permiso', async () => {
+    const ctx = page.context();
+    await ctx.route(/google\.com\/maps/, r => r.abort());
+    const abrirTarjeta = async () => {
+      await page.goto(BASE + '/#/mapa');
+      await page.reload();
+      await page.locator('.mapa-grande .pin-etiqueta.tipo-arqueologico').first().click();
+      return page.locator('.mapa-tarjeta a', { hasText: 'Google Maps' });
+    };
+    const dialogo = page.locator('dialog.confirmar [data-ubic-ventana]');
+    // 1) Sin permiso concedido: explica para qué se usa y deja decir «Ahora no» sin abrir nada.
+    let enlace = await abrirTarjeta();
+    let abrio = false; const alAbrir = () => { abrio = true; }; ctx.on('page', alAbrir);
+    await enlace.click();
+    await dialogo.getByRole('heading', { name: 'Activa tu ubicación para ir a este sitio' }).waitFor();
+    await dialogo.getByRole('button', { name: 'Ahora no' }).click();
+    await dialogo.waitFor({ state: 'detached' });
+    await page.waitForTimeout(300);
+    assert.equal(abrio, false);
+    // 2) Acepta pero el equipo no da la ubicación: se explica cómo activarla y se ofrece marcar el punto en el mapa.
+    await enlace.click();
+    await dialogo.getByRole('button', { name: 'Permitir ubicación' }).click();
+    await dialogo.getByRole('button', { name: 'Marcar mi punto en el mapa' }).waitFor();
+    await dialogo.getByRole('button', { name: 'Abrir Google Maps igual' }).waitFor();
+    await dialogo.getByRole('button', { name: 'Marcar mi punto en el mapa' }).click();
+    await page.locator('.check-manual input').waitFor();
+    assert.equal(await page.locator('.check-manual input').isChecked(), true);
+    ctx.off('page', alAbrir);
+    // 2b) Acepta en el diálogo y el navegador la concede: como ya hubo espera, aparece «Abrir la ruta» (enlace real) y al pulsarlo se abre la pestaña.
+    enlace = await abrirTarjeta();
+    await enlace.click();
+    await dialogo.getByRole('button', { name: 'Permitir ubicación' }).waitFor();
+    await ctx.grantPermissions(['geolocation'], { origin: new URL(BASE).origin });
+    await ctx.setGeolocation({ latitude: -13.1588, longitude: -74.2239 });
+    await dialogo.getByRole('button', { name: 'Permitir ubicación' }).click();
+    const abrirLa = dialogo.getByRole('link', { name: 'Abrir la ruta' });
+    await abrirLa.waitFor();
+    assert.equal(await abrirLa.getAttribute('target'), '_blank');
+    const [pestana] = await Promise.all([ctx.waitForEvent('page'), abrirLa.click()]);
+    await pestana.close();
+    await ctx.clearPermissions();
+    // 3) Con la ubicación concedida el enlace sigue directo, sin diálogo, y el botón del mapa muestra que está activa.
+    await ctx.grantPermissions(['geolocation'], { origin: new URL(BASE).origin });
+    await ctx.setGeolocation({ latitude: -13.1588, longitude: -74.2239 });
+    enlace = await abrirTarjeta();
+    await page.locator('.barra-fila .boton[data-ubic="activa"]').waitFor();
+    const [abierta] = await Promise.all([ctx.waitForEvent('page'), enlace.click()]);
+    assert.equal(await dialogo.count(), 0);
+    await abierta.close();
+    await ctx.clearPermissions();
+  });
   await paso('Guía de turismo: acreditación privada obligatoria, aprobación y propuesta de un lugar', async () => {
     await page.goto(BASE + '/#/mi-espacio?pestana=negocio');
     assert.equal(await page.locator('.planes-negocio .plan-guia, .planes-negocio .plan-guia_prueba').count(), 0);   // el público no ve los planes de guía
@@ -504,8 +574,9 @@ try {
     assert.equal(opciones.length, 2);                                                                              // solo los planes de guía
     assert.ok(opciones[0].startsWith('Prueba Guía') && opciones[1].startsWith('Plan Guía'));
     assert.equal(await page.locator('#neg-plan').inputValue(), 'guia_prueba');
-    await ventana.getByText('Disponible con el Plan Guía').first().waitFor();                  // la prueba bloquea fotos, local, libro y enlace
-    assert.equal(await page.locator('#gf-enlace').isDisabled(), true);
+    assert.equal(await ventana.getByText(/Disponible con el Plan Guía/).count(), 0);            // la prueba no muestra bloqueos: oculta fotos, local, libro y enlace
+    assert.equal(await page.locator('#gf-enlace').isVisible(), false);
+    assert.equal(await page.locator('#gf-libro').isVisible(), false);
     await page.fill('#neg-nombre', 'Wilber Quispe, guía oficial');
     await page.fill('#neg-ruc', '20100055237');
     await page.fill('#neg-desc', 'Guía oficial en Huamanga, Wari y Vilcashuamán.');

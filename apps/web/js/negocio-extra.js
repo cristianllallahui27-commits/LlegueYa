@@ -115,7 +115,6 @@ export function campoCartaArchivo() {
     archivo = f; pintar();
   });
   const nodo = el('fieldset', { class: 'grupo seccion-plan', dataset: { desde: 'Plus' } }, rotulo,
-    el('p', { class: 'seccion-bloqueada-aviso' }, icono('candado', 'ico ico-mini'), ` ${t('neg.desde_plan', { plan: 'Plus' })}`),
     nota, vista, subir, entrada);
   pintar();
   return {

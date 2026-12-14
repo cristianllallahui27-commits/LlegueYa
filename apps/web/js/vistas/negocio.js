@@ -87,11 +87,9 @@ function leerFilas(fd, nombre, ids) {
   return columnas[0].map((_, i) => Object.fromEntries(ids.map((id, j) => [id, String(columnas[j][i] || '').trim()])));
 }
 
-// Sección que solo se habilita desde cierto nivel. Si el plan no la incluye, se ve bloqueada con la invitación a subir.
+// Sección de un nivel concreto. Si el plan elegido no la incluye, se oculta y se deshabilita (no se envía): nunca se muestra bloqueada.
 function seccion(titulo, desde, ...hijos) {
-  const aviso = el('p', { class: 'seccion-bloqueada-aviso' }, icono('candado', 'ico ico-mini'), ` ${t('neg.desde_plan', { plan: desde })}`);
-  const fs = el('fieldset', { class: 'grupo seccion-plan', dataset: { desde } }, el('legend', { class: 'etiqueta' }, titulo), aviso, ...hijos);
-  return fs;
+  return el('fieldset', { class: 'grupo seccion-plan', dataset: { desde } }, el('legend', { class: 'etiqueta' }, titulo), ...hijos);
 }
 
 // ---------------------------------------------------------------- Formulario
@@ -169,7 +167,6 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     el('input', { id: 'neg-whatsapp', name: 'whatsapp', type: 'tel', inputmode: 'numeric', maxlength: 15, placeholder: '9XX XXX XXX' }),
     el('span', { class: 'etiqueta' }, icono('video', 'ico ico-mini'), ` ${t('neg.video_redes')}`), videos);
   const contactoPremium = seccion(t('neg.tel_horario_web'), 'Premium',
-    el('p', { class: 'nota' }, t('neg.prem_telefono')),
     el('label', { class: 'etiqueta', for: 'neg-horario' }, t('neg.horario')),
     el('input', { id: 'neg-horario', name: 'horario', maxlength: 120, placeholder: t('neg.horario_ej') }),
     el('label', { class: 'etiqueta', for: 'neg-enlace' }, t('neg.enlace')),
@@ -182,17 +179,14 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
       el('div', {}, el('label', { class: 'etiqueta', for: 'neg-capacidad' }, t('neg.aforo')), el('input', { id: 'neg-capacidad', name: 'capacidad', type: 'number', min: 0, max: 5000 }))));
   const seccionCarta = seccion(t('neg.carta'), 'Premium', el('p', { class: 'nota' }, t('neg.carta_nota')), carta.nodo);
   const premium = [contactoPremium, servicios, capacidad, seccionCarta];
-  const bloqueSuperiores = el('div', { class: 'bloque-superiores' }, el('h3', { class: 'subtitulo' }, t('neg.superiores')), contactoPlus, cartaArch.nodo, ...premium);
+  const bloqueSuperiores = el('div', { class: 'bloque-superiores' }, contactoPlus, cartaArch.nodo, ...premium);
   const bloqueOfertas = el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.productos_precio')), ofertas.nodo);
   const bloqueFotos = el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('neg.fotos_local')), notaFotos, miniaturas, botonFotos, elegirFotos);
-  const bloqueoFotos = el('p', { class: 'guia-bloqueo', hidden: true }, icono('candado', 'ico ico-mini'), ' ', textoPlanGuia('guia.solo_plan'));
-  bloqueFotos.prepend(bloqueoFotos);
   const rucAyuda = el('p', { class: 'nota', hidden: true }, icono('candado', 'ico ico-mini'), ` ${t('neg.ruc_ayuda_guia')}`);   // solo para guías
   const dirEtiqueta = el('label', { class: 'etiqueta', for: 'neg-direccion' }, t('neg.direccion'));
   const dirInput = el('input', { id: 'neg-direccion', name: 'direccion', required: true, minlength: 8, maxlength: 160, placeholder: t('neg.direccion_ej') });
   const legendUbic = el('legend', { class: 'etiqueta' }, t('neg.ubicacion'));
-  const bloqueoUbic = el('p', { class: 'guia-bloqueo', hidden: true }, icono('candado', 'ico ico-mini'), ' ', textoPlanGuia('guia.solo_plan'));
-  const bloqueUbic = el('fieldset', { class: 'grupo' }, legendUbic, bloqueoUbic, selectorUbicacion({ ayuda: t('neg.ubicacion_ayuda') }));
+  const bloqueUbic = el('fieldset', { class: 'grupo' }, legendUbic, selectorUbicacion({ ayuda: t('neg.ubicacion_ayuda') }));
   const bloqueDireccion = el('div', { class: 'campo' }, dirEtiqueta, dirInput);
 
   const resumenPlan = el('p', { class: 'plan-elegido', role: 'status', 'aria-live': 'polite' }, t('neg.elige_plan_ver'));
@@ -203,17 +197,18 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     const l = nivel.limites;
     resumenPlan.textContent = `${t('neg.resumen', { plan: plan.nombre, fotos: l.fotos, productos: l.ofertas })}${l.videos ? `, ${t('neg.res_videos', { n: l.videos })}` : ''}${l.contacto ? `, ${t('neg.res_wa')}` : ''}${l.completo ? `, ${t('neg.res_completo')}` : ''}.`;
     desc.maxLength = l.descripcion; contar();
-    const bloquear = (fs, activo) => { fs.disabled = !activo; fs.classList.toggle('seccion-bloqueada', !activo); };
+    const bloquear = (fs, activo) => { fs.disabled = !activo; fs.hidden = !activo; };   // lo que el plan no permite ni se ve ni se envía
     bloquear(contactoPlus, l.contacto);
     bloquear(contactoPremium, l.completo);
     bloquear(servicios, l.servicios > 0);
     bloquear(capacidad, l.capacidad);
     bloquear(seccionCarta, l.carta > 0);
     bloquear(cartaArch.nodo, !!l.carta_archivo);
+    bloqueSuperiores.hidden = esGuia || ![l.contacto, l.completo, l.servicios > 0, l.capacidad, l.carta > 0, l.carta_archivo].some(Boolean);
     const prueba = nivel.id === 'guia_prueba';
     fichaGuia.usarPrueba(prueba);
-    bloqueoFotos.hidden = bloqueoUbic.hidden = !prueba;
-    bloqueUbic.disabled = bloqueDireccion.classList.toggle('seccion-bloqueada', prueba) && prueba;
+    for (const b of [bloqueFotos, bloqueUbic, bloqueDireccion]) b.hidden = prueba;   // la Prueba Guía no lleva fotos, local ni dirección
+    bloqueUbic.disabled = bloqueFotos.disabled = prueba;
     dirInput.disabled = prueba;
     pintarVideos(); pintarFotos();
     ofertas.revisar(); carta.revisar();
@@ -236,16 +231,17 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     el('label', { class: 'etiqueta', for: 'neg-contacto' }, t('neg.contacto')),
     el('input', { id: 'neg-contacto', name: 'contacto', required: true, maxlength: 120 }),
     el('p', { class: 'nota' }, t('neg.contacto_nota')),
-    bloqueSuperiores,
-    el('div', { class: 'negocio-acciones' },
-      el('button', { class: 'boton boton-borde', type: 'button', onclick: alCancelar }, t('btn.cancelar')),
-      el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, t('neg.enviar'))));
+    bloqueSuperiores);
+  // Cancelar y Enviar van en un pie fijo: siempre se ven, aunque el formulario sea largo.
+  const pie = el('div', { class: 'negocio-modal-pie' }, el('div', { class: 'negocio-acciones' },
+    el('button', { class: 'boton boton-borde', type: 'button', onclick: alCancelar }, t('btn.cancelar')),
+    el('button', { class: 'boton boton-principal boton-grande', type: 'submit' }, t('neg.enviar'))));
 
   // Se aceptan espacios y guiones al pegar «20 100 113 610»: se limpian al escribir.
   const ruc = detalle.querySelector('#neg-ruc');
   ruc.addEventListener('input', () => { ruc.value = ruc.value.replace(/[\s-]/g, ''); });
 
-  // Selector de plan: se puede cambiar sin perder lo escrito (los campos no cambian, solo se habilitan o bloquean).
+  // Selector de plan: se puede cambiar sin perder lo escrito (los campos de cada plan se muestran u ocultan; lo oculto no se envía).
   const orden = { basico: 0, plus: 1, guia_prueba: 1, premium: 2, guia: 3 };
   const selectorPlan = el('select', { id: 'neg-plan', name: 'plan_id', required: true });
   const pintarPlanes = (lista, elegido) => {
@@ -274,8 +270,10 @@ function construirFormulario(rubros, planes, niveles, planInicial, alEnviar, alC
     aplicarNivel(actual);
   }
 
-  const form = el('form', { class: 'form-plan form-negocio', novalidate: true },
-    el('label', { class: 'etiqueta', for: 'neg-plan' }, t('neg.tu_plan')), selectorPlan, resumenPlan, detalle);
+  const form = el('form', { class: 'form-plan form-negocio form-modal', novalidate: true },
+    el('div', { class: 'negocio-modal-cuerpo' },
+      el('label', { class: 'etiqueta', for: 'neg-plan' }, t('neg.tu_plan')), selectorPlan, resumenPlan, detalle),
+    pie);
 
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -365,10 +363,10 @@ function abrirVentana(rubros, planes, niveles, plan, alEnviar, rubroInicial = nu
     el('header', { class: 'negocio-modal-cab' },
       el('h2', { id: 'negocio-titulo' }, t('neg.registrar')),
       el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('btn.cerrar'), onclick: pedirCierre }, icono('cerrar'))),
-    el('div', { class: 'negocio-modal-cuerpo' },
-      el('p', { class: 'nota' }, t('neg.intro')),
-      form));
+    form);
+  form.querySelector('.negocio-modal-cuerpo').prepend(el('p', { class: 'nota' }, t('neg.intro')));
   d.addEventListener('cancel', ev => { ev.preventDefault(); pedirCierre(); });   // Escape
+  d.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); pedirCierre(); } });   // un segundo Escape seguido no cierra sin preguntar
   d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); limpiar(); d.remove(); });
   document.body.append(d);
   document.body.classList.add('modal-abierto');      // sin scroll de la página de fondo

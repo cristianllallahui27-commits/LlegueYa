@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { error, foto, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { enlaceGoogleMaps } from '../rutas.js';
-import { pedirUbicacion, ubicacion, ubicacionVigente } from '../ubicacion.js';
+import { enlaceRuta, pedirUbicacion, ubicacion, ubicacionVigente } from '../ubicacion.js';
 import { formatoNumero, t } from '../i18n.js';
 
 function distancia(a, b) {   // metros en línea recta
@@ -55,7 +55,7 @@ export async function render(vista, ruta, ctx) {
           })),
           el('p', { class: 'nota' }, `${t('term.referencia')} `, term.referencia)) : null,
         el('div', { class: 'terminal-botones' },
-          el('a', { class: 'boton boton-terminal', href: enlaceTerminal(term), target: '_blank', rel: 'noopener noreferrer' }, icono('mapa'), t('lugar.como_llegar')),
+          enlaceRuta(enlaceTerminal(term), { class: 'boton boton-terminal' }, [icono('mapa'), t('lugar.como_llegar')]),
           el('a', { class: 'boton-icono', href: `#/mapa?terminal=${term.id}`, 'aria-label': t('term.ver_en_mapa', { nombre: term.nombre }), title: t('transp.ver_mapa') }, icono('pin')))));
   };
   const pintar = () => {

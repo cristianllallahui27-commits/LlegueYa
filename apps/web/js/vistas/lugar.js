@@ -4,6 +4,7 @@ import { avisar, el, icono, vaciar } from '../dom.js';
 import { conSesion, estado, pedirAcceso } from '../estado.js';
 import { TIPOS, sinRepetir } from '../util.js';
 import { enlaceGoogleMaps } from '../rutas.js';
+import { enlaceRuta } from '../ubicacion.js';
 import { compartir } from '../compartir.js';
 import { crearMapa, marcar } from './mapa.js';
 import { registrarInteres } from '../preferencias.js';
@@ -114,8 +115,7 @@ export async function render(vista, ruta, ctx) {
     tieneCoord ? opcion(!tr, 'pin', t('lugar.en_auto'), t('lugar.ruta_desde'),
       l.como_llegar && !tr ? el('p', {}, l.como_llegar) : null,
       mapa,
-      el('a', { class: 'boton boton-secundario', href: enlaceGoogleMaps(l.lat, l.lon), target: '_blank', rel: 'noopener noreferrer' },
-        icono('pin'), t('lugar.abrir_ruta')),
+      enlaceRuta(enlaceGoogleMaps(l.lat, l.lon), { class: 'boton boton-secundario' }, [icono('pin'), t('lugar.abrir_ruta')]),
       el('p', { class: 'nota' }, t('lugar.otro_pais'))) : (l.como_llegar && !tr ? el('p', {}, l.como_llegar) : null),
     tr ? opcion(true, 'bus', t('lugar.en_publico'), t('lugar.desde_donde'),
       bloqueTransporte(tr, transporte.aviso, l, transporte.por_tu_cuenta)) : null);

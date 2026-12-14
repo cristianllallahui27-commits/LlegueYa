@@ -3,6 +3,7 @@
 import { api } from '../api.js';
 import { error, vacio } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
+import { enlaceRuta } from '../ubicacion.js';
 import { estado, pedirAcceso } from '../estado.js';
 import { enlaceComoLlegar, hrefSeguro, nombreRubro, precioSoles } from '../util.js';
 import { crearMapa, marcarNegocio } from './mapa.js';
@@ -46,7 +47,7 @@ export function fichaNegocio(n, alUbicar) {
       el('span', { class: 'oferta-precio' }, precio(o))))) : null,
     el('div', { class: 'negocio-pie' }, contacto(n),
       n.lat !== null && alUbicar ? el('button', { class: 'boton boton-borde', type: 'button', onclick: () => alUbicar(n) }, icono('pin'), t('transp.ver_mapa')) : null,
-      n.lat !== null ? el('a', { class: 'boton boton-texto', href: enlaceComoLlegar(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, t('lugar.como_llegar')) : null,
+      n.lat !== null ? enlaceRuta(enlaceComoLlegar(n.lat, n.lon), { class: 'boton boton-texto' }, t('lugar.como_llegar')) : null,
       n.lugar_slug ? el('a', { class: 'boton boton-texto', href: `#/lugar/${n.lugar_slug}` }, t('negocio.lugar_cercano')) : null));
 }
 

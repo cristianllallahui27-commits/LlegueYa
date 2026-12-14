@@ -16,3 +16,19 @@ test('Modo válido se respeta y uno inventado vuelve a vehículo', () => {
   assert.match(enlaceGoogleMaps('-13.1', '-74.2', 'walking'), /travelmode=walking$/);
   assert.match(enlaceGoogleMaps(-13.1, -74.2, 'x&origin=1'), /travelmode=driving$/);
 });
+
+import { decidirUbicacion } from '../../../apps/web/js/rutas.js';
+
+test('Ubicación antes de dar indicaciones: permiso concedido, sin preguntar, bloqueado o punto marcado', () => {
+  assert.equal(decidirUbicacion({ permiso: 'granted', vigente: true }), 'seguir');
+  assert.equal(decidirUbicacion({ permiso: 'granted', vigente: false }), 'leer');
+  assert.equal(decidirUbicacion({ permiso: 'prompt' }), 'explicar');
+  assert.equal(decidirUbicacion({}), 'explicar');
+  assert.equal(decidirUbicacion({ permiso: 'denied' }), 'bloqueada');
+  assert.equal(decidirUbicacion({ soporte: false, permiso: 'prompt' }), 'bloqueada');
+});
+
+test('Un punto marcado a mano cuenta como ubicación aunque el permiso esté denegado', () => {
+  assert.equal(decidirUbicacion({ permiso: 'denied', marcada: true }), 'seguir');
+  assert.equal(decidirUbicacion({ permiso: 'prompt', marcada: true }), 'seguir');
+});

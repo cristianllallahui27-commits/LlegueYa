@@ -5,9 +5,15 @@ import { api } from '../api.js';
 import { error, foto } from '../componentes.js';
 import { el, icono, vaciar } from '../dom.js';
 import { etiquetaTipo, nombreRubro } from '../util.js';
-import { ubicacion, ubicacionVigente } from '../ubicacion.js';
+import { enlaceRuta, ubicacion, ubicacionVigente } from '../ubicacion.js';
 import { enlaceGoogleMaps } from '../rutas.js';
 import { formatoNumero, t } from '../i18n.js';
+
+// «Marcar mi punto tocando el mapa» de la barra de ubicación, para ofrecerlo como alternativa cuando no hay permiso.
+// Un punto marcado a mano cuenta como ubicación solo mientras el Mapa está a la vista.
+let marcarManual = null;
+const opcionesRuta = () => (marcarManual && marcarManual.nodo.isConnected
+  ? { alMarcar: marcarManual.activar, marcada: marcarManual.marcada() } : {});
 
 const CENTRO = [-13.25, -74.15];
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
@@ -71,7 +77,7 @@ export function pin(clase) {
 
 function botonesRuta(lat, lon, nombre = '') {
   return el('div', { class: 'popup-acciones' },
-    el('a', { href: enlaceGoogleMaps(lat, lon), target: '_blank', rel: 'noopener noreferrer' }, icono('flecha', 'ico ico-giro'), t('lugar.como_llegar')));
+    enlaceRuta(enlaceGoogleMaps(lat, lon), {}, [icono('flecha', 'ico ico-giro'), t('lugar.como_llegar')], opcionesRuta));
 }
 
 export function marcar(mapa, m) {
@@ -143,7 +149,19 @@ function enLinea(a, b) { // distancia en línea recta (haversine), respaldo si n
 function controlUbicacion(mapa, marcadores, estado) {
   const L = window.L;
   const aviso = el('p', { class: 'nota', role: 'status' }, t('mapa.aviso_ubicacion'));
-  const btnGps = el('button', { class: 'boton', type: 'button' }, icono('pin', 'ico'), t('mapa.mi_ubicacion'));
+  const textoGps = el('span', {}, t('mapa.mi_ubicacion'));
+  const btnGps = el('button', { class: 'boton', type: 'button', 'data-ubic': 'inactiva' }, icono('pin', 'ico'), textoGps);
+  // El botón refleja el estado real: activa (hay posición), sin permiso (bloqueada en el navegador) o lista para pedirla.
+  let permisoActual = 'prompt';
+  const pintarBoton = () => {
+    const modo = permisoActual === 'denied' ? 'sin-permiso' : (estado.origenGps && ubicacionVigente() ? 'activa' : 'inactiva');
+    btnGps.dataset.ubic = modo;
+    textoGps.textContent = modo === 'activa' ? t('mapa.mi_ubicacion_activa') : modo === 'sin-permiso' ? t('mapa.mi_ubicacion_sin_permiso') : t('mapa.mi_ubicacion');
+    btnGps.classList.toggle('boton-principal', modo === 'activa');
+  };
+  try {
+    navigator.permissions?.query({ name: 'geolocation' }).then(p => { permisoActual = p.state; pintarBoton(); p.addEventListener('change', () => { permisoActual = p.state; pintarBoton(); }); }).catch(() => {});
+  } catch { /* sin Permissions API */ }
   const btnQuitar = el('button', { class: 'boton boton-texto', type: 'button', hidden: true }, t('mapa.quitar_punto'));
   const entrada = el('input', { type: 'search', placeholder: t('mapa.buscar_sitio_ph'), 'aria-label': t('mapa.buscar_sitio'), maxlength: '80' });
   const sugerencias = el('ul', { class: 'sugerencias', hidden: true });
@@ -152,6 +170,7 @@ function controlUbicacion(mapa, marcadores, estado) {
   const fijar = (lat, lon, precision, texto, gps = false) => {
     estado.origen = [lat, lon];
     estado.origenGps = gps;
+    pintarBoton();
     if (!punto) punto = L.marker([lat, lon], { title: t('mapa.mi_punto'), icon: L.divIcon({ className: 'mi-punto', iconSize: [18, 18], html: '<span></span>' }) }).addTo(mapa);
     else punto.setLatLng([lat, lon]);
     if (circulo) { circulo.remove(); circulo = null; }
@@ -166,6 +185,10 @@ function controlUbicacion(mapa, marcadores, estado) {
     estado.modoManual = true; chkManual.querySelector('input').checked = true; nodoMapaCursor(mapa, true);
     aviso.textContent = `${texto} ${t('mapa.alternativa')}`;
   };
+  marcarManual = { nodo: btnGps, marcada: () => !estado.origenGps && Boolean(estado.origen), activar: () => {
+    estado.modoManual = true; chkManual.querySelector('input').checked = true; nodoMapaCursor(mapa, true);
+    aviso.textContent = t('mapa.alternativa'); mapa.getContainer().scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } };
   const buscarUbicacion = async (automatico = false) => {
     if (!navigator.geolocation) { if (!automatico) alternativa(t('ubic.sin_soporte')); return; }
     try {
@@ -178,7 +201,7 @@ function controlUbicacion(mapa, marcadores, estado) {
     detener(); aviso.textContent = automatico ? t('mapa.buscando_auto') : t('mapa.buscando');
     let primero = true, fallas = 0;
     const alError = err => {
-      if (err.code === 1) alternativa(t('mapa.err_permiso'));
+      if (err.code === 1) { permisoActual = 'denied'; pintarBoton(); alternativa(t('mapa.err_permiso')); }
       else if (err.code === 3) alternativa(t('mapa.err_tiempo'));
       else alternativa(t('mapa.err_equipo'));
     };
@@ -205,7 +228,7 @@ function controlUbicacion(mapa, marcadores, estado) {
   // Si la persona ya dio permiso en otra visita, mostramos su punto sin que tenga que volver a pulsar.
   navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') buscarUbicacion(true); }).catch(() => {});
   btnQuitar.addEventListener('click', () => {
-    detener(); punto?.remove(); punto = null; circulo?.remove(); circulo = null; estado.origen = null; btnQuitar.hidden = true;
+    detener(); punto?.remove(); punto = null; circulo?.remove(); circulo = null; estado.origen = null; estado.origenGps = false; pintarBoton(); btnQuitar.hidden = true;
     aviso.textContent = t('mapa.quitaste'); estado.alCambiar?.();
   });
   // Doble clic/toque largo no hace falta: un clic en una zona vacía del mapa marca el punto manual.
@@ -282,7 +305,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
     let trazo = null;
     const rutaDesdeAqui = async (lat, lon, modo) => {
       const respaldo = texto => vaciar(infoRuta, texto, ' ',
-        el('a', { href: enlaceGoogleMaps(lat, lon), target: '_blank', rel: 'noopener noreferrer' }, t('mapa.abrir_google')));
+        enlaceRuta(enlaceGoogleMaps(lat, lon), {}, t('mapa.abrir_google'), opcionesRuta));
       infoRuta.hidden = false;
       if (!estado.origen) { respaldo(t('mapa.necesito_ubicacion')); return; }
       infoRuta.textContent = t('mapa.calculando');
@@ -320,7 +343,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
         acciones: [el('a', { class: 'enlace-flecha', href: `#/lugar/${m.slug}` }, `${t('mapa.abrir_ficha')} `, icono('siguiente', 'ico ico-mini')),
           estado.origen ? el('button', { class: 'btn-ruta', type: 'button', onclick: () => rutaDesdeAqui(m.lat, m.lon, 'driving') }, t('mapa.ruta_auto')) : null,
           estado.origen && !lejos ? el('button', { class: 'btn-ruta', type: 'button', onclick: () => rutaDesdeAqui(m.lat, m.lon, 'foot') }, t('mapa.ruta_pie')) : null,
-          el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(m.lat, m.lon), target: '_blank', rel: 'noopener noreferrer' }, t('mapa.abrir_google_corto')),
+          enlaceRuta(enlaceGoogleMaps(m.lat, m.lon), { class: 'btn-ruta' }, t('mapa.abrir_google_corto'), opcionesRuta),
           estado.origen ? null : el('span', { class: 'ruta-pista' }, t('mapa.activa_pista'))],
       });
     };
@@ -345,7 +368,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
           term.pasaje ? el('p', { class: 'mapa-tarjeta-pasaje' }, t('term.pasaje_ref', { pasaje: term.pasaje })) : null,
           destinos.length ? el('p', { class: 'popup-destinos' }, `${t('mapa.lleva_a')} `, destinos.map((d, i) => [i ? ', ' : '', el('a', { href: `#/lugar/${d.slug}` }, d.nombre)])) : null,
           el('p', { class: 'ruta-pista' }, terminalesDatos.por_tu_cuenta)),
-        acciones: [el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(term.lat, term.lon), target: '_blank', rel: 'noopener noreferrer' }, t('lugar.como_llegar')),
+        acciones: [enlaceRuta(enlaceGoogleMaps(term.lat, term.lon), { class: 'btn-ruta' }, t('lugar.como_llegar'), opcionesRuta),
           el('a', { class: 'enlace-flecha', href: '#/terminales' }, `${t('mapa.ver_terminales')} `, icono('siguiente', 'ico ico-mini'))],
       });
     };
@@ -364,7 +387,7 @@ export async function render(vista, ruta = { filtros: {} }, ctx = {}) {
           linea: [nombreRubro(n.rubro, n.rubro_nombre), cercania(n.lat, n.lon)].filter(Boolean).join(' · '),
           extra: n.direccion ? el('p', { class: 'nota' }, n.direccion) : null,
           acciones: [el('a', { class: 'enlace-flecha', href: `#/servicios?rubro=${n.rubro}` }, `${t('mapa.ver_servicios')} `, icono('siguiente', 'ico ico-mini')),
-            el('a', { class: 'btn-ruta', href: enlaceGoogleMaps(n.lat, n.lon), target: '_blank', rel: 'noopener noreferrer' }, t('lugar.como_llegar'))],
+            enlaceRuta(enlaceGoogleMaps(n.lat, n.lon), { class: 'btn-ruta' }, t('lugar.como_llegar'), opcionesRuta)],
         })).addTo(capaNegocios);
     }
 

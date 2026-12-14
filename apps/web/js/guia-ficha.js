@@ -31,7 +31,6 @@ export function textoPlanGuia(clave) {
   if (!planGuia) cargarPlanGuia().then(() => { nodo.textContent = t(clave, { precio: precioGuia() }); });
   return nodo;
 }
-const etiquetaBloqueo = () => el('p', { class: 'guia-bloqueo' }, icono('candado', 'ico ico-mini'), ' ', textoPlanGuia('guia.solo_plan'));
 
 // ---------------------------------------------------------------- Formulario de la ficha
 // `prueba`: Prueba Guía (todo lo básico es obligatorio; libro, enlace y local bloqueados). `inicial`: ficha ya guardada.
@@ -85,11 +84,9 @@ export function campoFichaGuia({ prueba = false, inicial = null, enlace = '' } =
   const bloqueables = el('div', { class: 'guia-bloqueables' },
     campo('gf-libro', t('guia.libro'), libroTitulo), campo('gf-libro-url', t('guia.libro_url'), libroUrl),
     campo('gf-enlace', t('guia.enlace'), enlaceServicios, t('guia.enlace_ayuda')));
-  const aviso = etiquetaBloqueo();
   const bloquear = () => {
     for (const c of [libroTitulo, libroUrl, enlaceServicios]) { c.disabled = esPrueba; if (esPrueba) c.value = ''; }
-    bloqueables.classList.toggle('seccion-bloqueada', esPrueba);
-    aviso.hidden = !esPrueba;
+    bloqueables.hidden = esPrueba;   // la Prueba Guía no muestra libro ni enlace
     anios.required = experiencia.required = plus.required = true;   // obligatorios también en el Plan Guía
   };
 
@@ -102,7 +99,7 @@ export function campoFichaGuia({ prueba = false, inicial = null, enlace = '' } =
     campo('gf-exp', t('guia.experiencia'), experiencia),
     el('div', { class: 'campo' }, el('span', { class: 'etiqueta' }, t('guia.lugares')), buscar, lista, notaLugares),
     campo('gf-plus', t('guia.plus'), plus, t('guia.plus_ayuda')),
-    aviso, bloqueables);
+    bloqueables);
   bloquear();
 
   const valor = () => {
@@ -151,10 +148,10 @@ export function ventanaEditarFicha(s, alGuardar, { admin = false } = {}) {
       }
     } catch (e) { avisar(e.message); } finally { botonFotos.disabled = false; pintarFotos(); }
   });
-  const bloqueFotos = el('fieldset', { class: 'grupo', disabled: prueba || null },
-    el('legend', { class: 'etiqueta' }, t('guia.fotos_ficha')), prueba ? etiquetaBloqueo() : null, notaFotos, miniaturas, botonFotos, elegir);
-  const bloqueLocal = el('fieldset', { class: 'grupo', disabled: prueba || null },
-    el('legend', { class: 'etiqueta' }, t('guia.local')), prueba ? etiquetaBloqueo() : null,
+  const bloqueFotos = el('fieldset', { class: 'grupo', disabled: prueba || null, hidden: prueba || null },
+    el('legend', { class: 'etiqueta' }, t('guia.fotos_ficha')), notaFotos, miniaturas, botonFotos, elegir);
+  const bloqueLocal = el('fieldset', { class: 'grupo', disabled: prueba || null, hidden: prueba || null },
+    el('legend', { class: 'etiqueta' }, t('guia.local')),
     campo('gf-dir', t('guia.local_dir'), direccion), ubic);
   const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
   // Administración también corrige la identificación privada (nombre completo, carné y RUC) al verificar a la persona.
@@ -199,7 +196,7 @@ export function ventanaEditarFicha(s, alGuardar, { admin = false } = {}) {
   const dialogo = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'ficha-titulo' },
     el('header', { class: 'negocio-modal-cab' }, el('h2', { id: 'ficha-titulo' }, t('guia.editar_ficha')),
       el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('btn.cerrar'), onclick: () => dialogo.close() }, icono('cerrar'))),
-    el('div', { class: 'negocio-modal-cuerpo' }, prueba ? el('p', { class: 'nota' }, t('guia.prueba_nota')) : null, form));
+    el('div', { class: 'negocio-modal-cuerpo' }, form));
   dialogo.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); dialogo.remove(); });
   document.body.append(dialogo);
   document.body.classList.add('modal-abierto');

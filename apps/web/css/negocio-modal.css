@@ -3,7 +3,7 @@ body.modal-abierto { overflow: hidden; }
 
 .plan-tarjeta:focus-visible { outline: 3px solid var(--mostaza); outline-offset: 3px; }
 
-.dialogo-negocio { border: 0; border-radius: 20px; padding: 0; width: min(780px, calc(100vw - 24px)); max-width: none;
+.dialogo-negocio { border: 0; border-radius: 20px; padding: 0; width: min(780px, calc(100vw - 24px)); max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 32px); background: var(--blanco, #fff); color: var(--texto);
   box-shadow: 0 30px 80px -30px rgba(10, 30, 26, .6); overflow: hidden; }
 .dialogo-negocio[open] { display: flex; flex-direction: column; }
@@ -15,13 +15,30 @@ body.modal-abierto { overflow: hidden; }
 
 .negocio-modal-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; }
 .dialogo-negocio .form-plan { margin-top: 8px; }
+.dialogo-negocio input, .dialogo-negocio textarea, .dialogo-negocio select { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.dialogo-negocio textarea { min-height: 5.5em; resize: vertical; }
+.negocio-modal-cuerpo { overflow-x: hidden; overflow-wrap: anywhere; }
+.negocio-modal-cuerpo > *, .dialogo-negocio .form-plan > *, .dialogo-negocio .campo, .dialogo-negocio .fila-campos > *,
+.dialogo-negocio .foto-fila > *, .dialogo-negocio .oferta-fila > *, .dialogo-negocio .grupo { min-width: 0; }
+.dialogo-negocio .grupo { max-width: 100%; }
+
+/* Formulario con pie fijo (p. ej. Agregar/Editar lugar): solo el cuerpo se desplaza, los botones siempre se ven. */
+.dialogo-negocio > form.form-modal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
+.form-modal > .negocio-modal-cuerpo { display: grid; gap: 6px; align-content: start; }
+.negocio-modal-pie { flex: none; display: grid; gap: 6px; padding: 10px 20px 14px; border-top: 1px solid var(--piedra); background: var(--blanco, #fff); }
+.negocio-modal-pie .nota { margin: 0; }
+.negocio-modal-pie .nota:empty { display: none; }
+.negocio-modal-pie .negocio-acciones { margin-top: 0; }
 
 .negocio-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .negocio-acciones .boton { margin-top: 0; justify-self: auto; }
 
 @media (max-width: 640px) {
-  .dialogo-negocio { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  .dialogo-negocio { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .negocio-modal-cuerpo { padding: 4px 14px 24px; }
+  .negocio-modal-pie { padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .dialogo-negocio .fila-campos { grid-template-columns: 1fr; }
+  .dialogo-negocio .foto-fila, .dialogo-negocio .oferta-fila { grid-template-columns: 1fr; }
   .negocio-acciones .boton { flex: 1 1 140px; }
 }
 

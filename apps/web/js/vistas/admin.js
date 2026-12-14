@@ -131,8 +131,8 @@ function formularioLugar(lugar, destinos, alTerminar) {
   const tipo = el('select', { id: 'lugar-tipo', name: 'tipo', required: true },
     Object.entries(TIPOS).map(([id, nombre]) => el('option', { value: id, selected: id === l.tipo || null }, nombre)));
   const nota = el('p', { class: 'nota', role: 'status', 'aria-live': 'polite' });
-  const form = el('form', { class: 'tarjeta form-plan form-lugar', novalidate: true },
-    el('h2', { class: 'titulo-bloque' }, lugar ? t('adm.editar_lugar', { nombre: l.nombre }) : t('adm.nuevo_lugar')),
+  const form = el('form', { class: 'form-plan form-lugar form-modal', novalidate: true },
+    el('div', { class: 'negocio-modal-cuerpo' },
     el('div', { class: 'fila-campos' },
       campo('lugar-nombre', t('adm.nombre'), el('input', { id: 'lugar-nombre', name: 'nombre', required: true, maxlength: 120, value: l.nombre || '' })),
       campo('lugar-tipo', t('adm.tipo'), tipo)),
@@ -151,11 +151,11 @@ function formularioLugar(lugar, destinos, alTerminar) {
     campo('lugar-recom', t('adm.recomendaciones'), el('textarea', { id: 'lugar-recom', name: 'recomendaciones', rows: 3 }, (l.recomendaciones || []).join('\n'))),
     campoEntrada(l.entrada || {}),
     el('fieldset', { class: 'grupo' }, el('legend', { class: 'etiqueta' }, t('adm.fotos_hasta')),
-      el('p', { class: 'nota' }, t('adm.fotos_nota')), fotos, agregarFoto),
-    nota,
-    el('div', { class: 'post-pie' },
-      el('button', { class: 'boton boton-principal', type: 'submit' }, lugar ? t('btn.guardar_cambios') : t('adm.publicar_lugar')),
-      el('button', { class: 'boton boton-texto', type: 'button', onclick: () => alTerminar(null) }, t('btn.cancelar'))));
+      el('p', { class: 'nota' }, t('adm.fotos_nota')), fotos, agregarFoto)),
+    el('div', { class: 'negocio-modal-pie' }, nota,
+      el('div', { class: 'negocio-acciones' },
+        el('button', { class: 'boton boton-borde', type: 'button', onclick: () => alTerminar(null) }, t('btn.cancelar')),
+        el('button', { class: 'boton boton-principal', type: 'submit' }, lugar ? t('btn.guardar_cambios') : t('adm.publicar_lugar')))));
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
     const d = new FormData(form);
@@ -332,9 +332,42 @@ async function lugares(panel) {
   const deGuias = todos.filter(l => l.aportado_por_guia).length;
   const nombresDestino = [...new Set([...destinos.map(d => d.nombre), ...todos.map(l => l.destino)])];
   const recargar = () => lugares(panel);
+  // El formulario vive en una ventana: cabecera y botones fijos, solo el cuerpo se desplaza.
   const abrirFormulario = lugar => {
-    vaciar(panel, formularioLugar(lugar, nombresDestino, r => { recargar(); if (r) location.hash = '#/admin?seccion=lugares'; }));
-    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    let sucio = false, preguntando = false;
+    const form = formularioLugar(lugar, nombresDestino, r => {
+      if (!r) { pedirCierre(); return; }
+      sucio = false; d.close(); recargar(); location.hash = '#/admin?seccion=lugares';
+    });
+    // Cualquier cambio cuenta: escribir, elegir, marcar el pin del mapa o tocar botones (quitar foto, usar como portada…).
+    form.addEventListener('input', () => { sucio = true; });
+    form.addEventListener('change', () => { sucio = true; });
+    form.addEventListener('click', ev => { if (ev.target.closest('.mapa-selector, .foto-fila button, .fotos-editor button')) sucio = true; });
+    const pedirCierre = async () => {
+      if (preguntando) return;
+      if (sucio) {
+        preguntando = true;
+        const descartar = await confirmar({ titulo: t('neg.descartar'), mensaje: t('neg.descartar_msg'), aceptar: t('neg.descartar_ok'), cancelar: t('neg.seguir'), peligro: true });
+        preguntando = false;
+        if (!descartar) return;
+      }
+      d.close();
+    };
+    const d = el('dialog', { class: 'dialogo-negocio', 'aria-labelledby': 'lugar-titulo' },
+      el('header', { class: 'negocio-modal-cab' },
+        el('h2', { id: 'lugar-titulo' }, lugar ? t('adm.editar_lugar', { nombre: lugar.nombre }) : t('adm.nuevo_lugar')),
+        el('button', { class: 'boton-icono', type: 'button', 'aria-label': t('btn.cerrar'), onclick: pedirCierre }, icono('cerrar'))),
+      form);
+    d.addEventListener('cancel', ev => { ev.preventDefault(); pedirCierre(); });   // Escape
+    d.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); pedirCierre(); } });   // un segundo Escape seguido no cierra sin preguntar
+    d.addEventListener('close', () => { document.body.classList.remove('modal-abierto'); d.remove(); });
+    document.body.append(d);
+    document.body.classList.add('modal-abierto');
+    d.showModal();
+    d.querySelector('#lugar-nombre').focus();
+    const medir = () => window.dispatchEvent(new Event('resize'));   // el mapa se mide al abrir la ventana
+    requestAnimationFrame(() => requestAnimationFrame(medir));
+    setTimeout(medir, 300);
   };
   const publicados = todos.filter(l => l.estado === 'publicado').length;
   const demos = todos.filter(l => l.demostracion).length;

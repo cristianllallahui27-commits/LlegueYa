@@ -222,7 +222,8 @@ async function reportarComentario(c) {
       el('fieldset', { class: 'motivos' }, el('legend', { class: 'etiqueta' }, t('com.reportar_pregunta')),
         el('div', {}, motivosComentario.map((m, i) => el('label', { class: 'casilla' },
           el('input', { type: 'radio', name: 'motivo', value: m, required: true, checked: i === 0 || null }), m)))),
-      el('label', { class: 'etiqueta', for: 'rc-detalle' }, t('rep.detalle')), detalle, nota,
+      el('label', { class: 'etiqueta', for: 'rc-detalle' }, t('rep.detalle')), detalle),
+    el('div', { class: 'dialogo-pie' }, nota,
       el('button', { class: 'boton boton-principal', type: 'submit' }, t('rep.enviar'))));
   const d = el('dialog', { class: 'dialogo dialogo-reporte', 'aria-labelledby': 'rc-titulo' }, form);
   const cerrar = () => { d.close(); d.remove(); };

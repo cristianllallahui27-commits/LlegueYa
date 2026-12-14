@@ -301,6 +301,8 @@
         <fieldset class="motivos"><legend class="etiqueta" data-i18n="rep.pregunta">¿Qué pasa con esta publicación?</legend><div id="reporte-motivos"></div></fieldset>
         <label class="etiqueta" for="reporte-detalle" data-i18n="rep.detalle">Detalle (opcional)</label>
         <textarea id="reporte-detalle" name="detalle" rows="3" maxlength="600"></textarea>
+      </div>
+      <div class="dialogo-pie">
         <p class="nota" id="reporte-estado" role="status"></p>
         <button class="boton boton-principal" type="submit" data-i18n="rep.enviar">Enviar reporte</button>
       </div>
@@ -313,6 +315,7 @@
         <h2 id="crear-titulo" data-i18n="crear.titulo">Compartir experiencia</h2>
         <button type="button" class="boton-icono" data-cerrar aria-label="Cerrar" data-i18n-aria-label="btn.cerrar"><svg class="ico"><use href="#i-cerrar"/></svg></button>
       </header>
+      <div class="dialogo-cuerpo">
       <label class="zona-foto" for="crear-foto">
         <img id="crear-vista-previa" alt="Vista previa de tu foto" data-i18n-alt="crear.vista_previa" hidden>
         <span id="crear-foto-texto"><svg class="ico ico-grande"><use href="#i-foto"/></svg><span data-i18n="crear.agrega_foto">Agrega una foto (JPG, PNG o WebP, hasta 5 MB)</span></span>
@@ -322,8 +325,11 @@
       <textarea id="crear-texto" name="texto" maxlength="2000" rows="4" placeholder="¿Qué descubriste? Un consejo para el próximo viajero vale oro." data-i18n-placeholder="crear.placeholder"></textarea>
       <label for="crear-lugar" class="etiqueta" data-i18n="crear.lugar">Lugar (opcional)</label>
       <select id="crear-lugar" name="lugar"><option value="" data-i18n="crear.sin_lugar">Sin lugar</option></select>
-      <p class="nota" id="crear-estado" role="status"></p>
-      <button class="boton boton-principal" type="submit" data-i18n="btn.publicar">Publicar</button>
+      </div>
+      <div class="dialogo-pie">
+        <p class="nota" id="crear-estado" role="status"></p>
+        <button class="boton boton-principal" type="submit" data-i18n="btn.publicar">Publicar</button>
+      </div>
     </form>
   </dialog>
 
