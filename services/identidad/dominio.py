@@ -73,13 +73,13 @@ def validar_clave(clave) -> str:
     return clave
 
 
-def validar_nombre(nombre) -> str:
+def validar_nombre(nombre, reservado_ok=False) -> str:
     nombre = (nombre or '').strip() if isinstance(nombre, str) else ''
     if not 2 <= len(nombre) <= 100:
         raise DatosInvalidos('Escribe tu nombre (2 a 100 caracteres).')
     if tiene_invisibles(nombre):
         raise DatosInvalidos('Tu nombre tiene caracteres invisibles o de control. Escríbelo con letras normales.')
-    if imita_a_la_plataforma(nombre):
+    if imita_a_la_plataforma(nombre) and not reservado_ok:
         raise DatosInvalidos('Ese nombre parece el de la plataforma o el de administración. Escribe tu nombre real.')
     return nombre
 
@@ -135,9 +135,11 @@ def _letra_latina(c: str) -> bool:
     return c.isalpha() and unicodedata.name(c, '').startswith('LATIN')
 
 
-def nombre_publico_de(real: str) -> str:
-    """Nombre que se muestra cuando no hay seudónimo: el real, salvo que imite a la plataforma o esconda caracteres invisibles."""
-    return NOMBRE_NEUTRO if imita_a_la_plataforma(real) or tiene_invisibles(real) else real
+def nombre_publico_de(real: str, reservado_ok=False) -> str:
+    """Nombre que se muestra cuando no hay seudónimo: el real, salvo que imite a la plataforma o esconda caracteres invisibles.
+
+    `reservado_ok` (solo cuentas de administración, decidido por su correo verificado) permite nombres como «Administración»."""
+    return NOMBRE_NEUTRO if (imita_a_la_plataforma(real) and not reservado_ok) or tiene_invisibles(real) else real
 
 
 def validar_alias(alias) -> str:

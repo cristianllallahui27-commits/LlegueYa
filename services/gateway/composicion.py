@@ -46,6 +46,8 @@ def crear_app(configuracion=None, reloj=None):
     origin, acceso = configuracion or leer_configuracion()
     es_admin = lista_admin(os.getenv('ADMIN_CORREOS', ''))
     verificar = verificador_local(acceso, es_admin)
+    if acceso is not None:
+        acceso.es_admin = es_admin   # las cuentas de ADMIN_CORREOS pueden llamarse «Administración»
     catalogo = crear_catalogo(os.getenv('DB_CATALOGO_DSN', ''), float(os.getenv('CATALOGO_CACHE_TTL', '60')))
     terminales = crear_terminales(os.getenv('DB_CATALOGO_DSN', ''))
     calendario = Calendario(crear_repositorio_eventos())   # PostgreSQL con DB_EVENTOS_DSN; si no, memoria

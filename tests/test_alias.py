@@ -300,3 +300,27 @@ def test_usuario_sin_datos_de_alias_sigue_funcionando():
     acceso = Acceso(GoogleDoble())
     u = acceso.publico(Usuario('x', 'Ana', None, None))
     assert (u.nombre, u.alias, u.nombre_real) == ('Ana', None, 'Ana')
+
+
+# ------------------------------------------------------------------ las cuentas de administración sí pueden llamarse «Administración»
+def test_admin_puede_registrarse_con_nombre_reservado_y_un_usuario_comun_no(tmp_path, monkeypatch):
+    monkeypatch.setenv('COMUNIDAD_FOTOS_DIR', str(tmp_path))
+    monkeypatch.setenv('ADMIN_CORREOS', 'admin@llegueya.test')
+    web = TestClient(crear_app((ORIGIN, Acceso(GoogleDoble()))), base_url=ORIGIN, follow_redirects=False)
+    comun = web.post('/api/v1/auth/registro', json={'nombre': 'Administración', 'correo': 'otra@llegueya.test', 'clave': 'ayacucho2026'}, headers=H)
+    assert comun.status_code == 422 and 'administración' in comun.json()['detail']
+    admin = web.post('/api/v1/auth/registro', json={'nombre': 'Administración', 'correo': 'admin@llegueya.test', 'clave': 'ayacucho2026'}, headers=H)
+    assert admin.status_code == 200
+    yo = web.get('/api/v1/auth/me').json()
+    assert (yo['nombre'], yo['admin']) == ('Administración', True)
+    # Los caracteres invisibles siguen prohibidos incluso para administración.
+    r = web.post('/api/v1/auth/registro', json={'nombre': 'Admin\u200bistración', 'correo': 'admin@llegueya.test', 'clave': 'ayacucho2026'}, headers=H)
+    assert r.status_code == 422
+
+
+def test_el_nombre_reservado_depende_del_correo_verificado_no_del_cliente():
+    acceso = Acceso(GoogleDoble())
+    acceso.es_admin = lambda correo: correo == 'admin@llegueya.test'
+    assert acceso.publico(Usuario('a', 'Administración', None, 'admin@llegueya.test')).nombre == 'Administración'
+    assert acceso.publico(Usuario('b', 'Administración', None, 'otra@llegueya.test')).nombre == 'Viajero'
+    assert acceso.publico(Usuario('c', 'Administración', None, None)).nombre == 'Viajero'

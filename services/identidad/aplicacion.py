@@ -73,6 +73,7 @@ class Acceso:
         self.historiales = {}   # usuario_id -> cambios de seudónimo (mismo respaldo)
         self.neutros = set()    # usuarios a quienes administración retiró el seudónimo (mismo respaldo)
         self.alias_en_curso = set()   # un solo cambio de seudónimo a la vez por persona
+        self.es_admin = lambda correo: False   # puerto: ¿este correo VERIFICADO es de administración? (lo fija la composición con ADMIN_CORREOS)
         self.al_cambiar_nombre = None   # puerto opcional: callable(usuario_id, nombre_publico) que actualiza las copias del nombre (Comunidad)
         self.fallos_codigo = {}  # correo -> (fallos, hasta) de códigos de verificación
         self.fallos_clave = {}   # correo -> (fallos, hasta): bloqueo por cuenta contra adivinar claves
@@ -140,7 +141,9 @@ class Acceso:
     # --- correo y clave ----------------------------------------------------
     async def registrar(self, correo, clave, nombre):
         """Crea la cuenta. Devuelve ('sesion', id) o ('confirmar', flujo) si Supabase pide confirmar el correo."""
-        correo, clave, nombre = validar_correo(correo), validar_clave(clave), validar_nombre(nombre)
+        correo, clave = validar_correo(correo), validar_clave(clave)
+        # Un nombre reservado solo se admite si el correo es de administración: esa cuenta no puede abrirse sin confirmar ese correo.
+        nombre = validar_nombre(nombre, reservado_ok=bool(self.es_admin(correo)))
         flow, challenge = self._nuevo_flujo(vigencia=24 * 3600)
         credencial = await self.proveedor.registrar(correo, clave, nombre, challenge)
         if credencial is None:
@@ -313,7 +316,7 @@ class Acceso:
         real = usuario.nombre_real or usuario.nombre
         alias = usuario.alias or self.aliases.get(usuario.id)
         neutro = not alias and (usuario.neutro or usuario.id in self.neutros)
-        return dataclasses.replace(usuario, nombre=alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(real)), alias=alias,
+        return dataclasses.replace(usuario, nombre=alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(real, bool(self.es_admin(usuario.correo)))), alias=alias,
                                    neutro=neutro, nombre_real=real, **({'avatar': url_foto(usuario.id, clave)} if clave else {}))
 
     def publico(self, usuario):
@@ -384,7 +387,7 @@ class Acceso:
             await self._guardar_alias(usuario.id, nuevo, historial)
         finally:
             self.alias_en_curso.discard(usuario.id)
-        publico = nuevo or nombre_publico_de(usuario.nombre_real or usuario.nombre)
+        publico = nuevo or nombre_publico_de(usuario.nombre_real or usuario.nombre, bool(self.es_admin(usuario.correo)))
         await self._avisar_nombre(usuario.id, publico)
         self.recientes = {k: v for k, v in self.recientes.items() if v[0].id != usuario.id}
         return dataclasses.replace(usuario, nombre=publico, alias=nuevo, neutro=False)
@@ -430,7 +433,7 @@ class Acceso:
                       'fecha': datetime.fromtimestamp(h['ts'], timezone.utc).isoformat()} for h in base['historial']]
         neutro = not alias and (base.get('neutro') or usuario_id in self.neutros)
         return {'id': usuario_id, 'nombre_real': base['nombre_real'], 'correo': base['correo'], 'alias': alias,
-                'nombre_publico': alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(base['nombre_real'])), 'metodo': base['metodo'], 'creado_en': base['creado'],
+                'nombre_publico': alias or (NOMBRE_NEUTRO if neutro else nombre_publico_de(base['nombre_real'], bool(self.es_admin(base['correo'])))), 'metodo': base['metodo'], 'creado_en': base['creado'],
                 'ultimo_acceso': base['ultimo_acceso'], 'suspendida': usuario_id in self.suspendidos,
                 'motivo_suspension': self.suspendidos.get(usuario_id, ''), 'historial': historial}
 

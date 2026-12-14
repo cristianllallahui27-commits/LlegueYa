@@ -209,6 +209,9 @@ function rejillaLugares(items) {
     foto(l.portada, l.tipo, { alt: '', ancho: 480 }), el('span', { class: 'celda-texto' }, el('strong', {}, l.nombre)))));
 }
 
+// Las recargas de «Mi espacio» (p. ej. al cerrar la ventana de un negocio) terminan tarde; si ya se abrió otra vista, no deben repintarla.
+const sigueEnMiEspacio = () => location.hash.startsWith('#/mi-espacio');
+
 export async function render(vista, ruta, ctx) {
   if (!estado.usuario) {
     vaciar(vista, el('section', {}, el('h1', { class: 'titulo-vista' }, t('perfil.mi_espacio')),
@@ -223,7 +226,8 @@ export async function render(vista, ruta, ctx) {
       api.misViajes(), api.misSolicitudes(), api.rubros(), api.planes()]);
     if (solicitudes.items.some(s => s.rubro === 'guia')) planesGuia = (await api.planes('guia')).planes;   // los planes de guía solo para sus solicitudes
   }
-  catch (e) { vaciar(vista, error(e.message, () => render(vista, ruta, ctx))); return; }
+  catch (e) { if (sigueEnMiEspacio()) vaciar(vista, error(e.message, () => render(vista, ruta, ctx))); return; }
+  if (!sigueEnMiEspacio()) return;   // la persona ya cambió de pantalla mientras cargaba: no pisar la vista nueva
 
   const u = estado.usuario;
   const panel = el('div', { role: 'tabpanel' });
